@@ -5,6 +5,8 @@ Inspired by combining ideas from Destroy All Humans and Hitman; meaning you're a
 
 The core of the game is that it is primarily a stealth game where your stealthiness is rewarded by how much subtle impact you make without making people freak out, or you can freak everyone out and cause chaos, your choice. As long as you reach your goal (and the simulation still keeps up).
 
+See ./SIMULATOR.md
+
 ## Additional Mechanics
 The game has some additional aspects to make gameplay interesting, like an ability to travel back in time and play the simulation over from the start, including the player's interferences and their calculated consequences.
 
