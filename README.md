@@ -9,13 +9,15 @@ The core of the game is that it is primarily a stealth game where your stealthin
 The game has some additional aspects to make gameplay interesting, like an ability to travel back in time and play the simulation over from the start, including the player's interferences and their calculated consequences.
 
 
-
 # Phases
 There are several phases to gradually expand the simulation, from the simplest prototype and proof of concept, to a city block simulation, to a full city simulation, and eventually scale it up to limitless proportions.
 
+0. Chronography Prototype
 1. Haunted Cabin Simulator
 2. The Island Hotel
-3. Coastal Desert City
-4. Planet Simulation
-5. ?
-6. Profit
+3. City Block Simulator
+4. Coastal Desert City
+5. Planet Simulation
+6. Solar System Sim
+7. ?
+8. Profit
