@@ -1,5 +1,6 @@
 # Init
 Read all md files first, then start at ARCHITECTURE.md and PLAN.md and rewrite anything that is inconsistent, superfluous, duplicate or unlear. Make the document and steps more structured where needed.
+Ask user for any clarification or essential choices that have cascading effects.
 
 Write any high level details learned from this into INDEX.md that will link to all documents or the root README.md of any folders present. In a way that the index file will serve as the high level entry for any reader where to find what.
 

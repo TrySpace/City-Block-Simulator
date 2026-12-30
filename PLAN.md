@@ -3,6 +3,7 @@ Update this document when steps have been executed, and edit when the executed s
 
 # PLAN
 Planning stages to gradually and incrementally hill-climb the simulation framework towards its goal of running as smoothly as digitally possible.
+The simulation will essentially run as a separate process like a dedicated server and talks directly to the engine layer that will be added later. This keeps the option for multiplayer/coop open for later iterations/expansions.
 
 # Specs
 It should be able to run on an older computer, albeit with graphics turned all the way down, the core should run smooth and minimally.
@@ -56,6 +57,8 @@ We add the player as a controllable (WASD) point with its own special color and 
 Consider if some deterministic entities can be/use particle systems or other clever tricks to offload the main thread, as long as they are not interfered with they can basically be very long animations etc.
 Test with really high numbers an track performance, determine where bottlenecks are and determine where simplification or efficiency should be applied. Try to reduce memory usage, detect memory leakage. See what causes CPU spikes; can we load some things gradually? Initial load doesn't need to be instant; can we use streaming strategies?
 What byte-level optimizations can we do?
+What compute shaders can we use to make parts of the simulation faster? Can we use HLSL for things now or later?
+Monitor and report.
 
 ## Stage Four - Obstacles
 Now we focus on physical paths; or rather areas that are accessible for which entities.
@@ -69,8 +72,13 @@ Each entity type has their own general areas where they will move; NPCs walk or 
 We implement a few different predetermined scenes we can switch between to test, tiny loop (minimal puzzle type protype), small map (house in forest), medium (hotel on island) and large map (City Block). We remember the one last selected.
 They all have mostly flat or wavy landscapes, except the city block is just flat concrete. The models have no complex textures or any lighting yet, just basic global illumination. The models are simple and mostly serve as placeholders, and have no hitdetection yet.
 
-## Stage Five - Affect types testing
+## Stage Six - Affect types testing
 Now interference with clicks have different effects. Now we simulate different degrees and types of affect we impose on enities like NPCs to test their response
+
+## Stage Seven - Optimization
+Another optimization pass. Push the sim to its limits.
+Look into coarse-grained parallelism and other strategies to utilize multi-cores without creating a debugging nightmare.
+Monitor and report.
 
 
 
