@@ -17,7 +17,7 @@ There are several phases to gradually expand the simulation, from the simplest p
 0. Chronography Prototype
 1. Haunted Cabin Simulator
 2. The Island Hotel
-3. City Block Simulator
+3. City Block Simulator - New York city type dense block
 4. Coastal Desert City
 5. Planet Simulation
 6. Solar System Sim

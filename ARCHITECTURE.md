@@ -1,4 +1,3 @@
-
 # Core Components
 Game Manager - Manages main simulation loop, schedules deterministic steps
 Replay Manager -	Stores initial game state, records & replays inputs for each playthrough

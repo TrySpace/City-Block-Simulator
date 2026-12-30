@@ -1,5 +1,10 @@
+Version 0.01
+Update this document when steps have been executed, and edit when the executed steps have deviated from the written content, or if additional or less steps have been done.
+
 # PLAN
 Planning stages to gradually and incrementally hill-climb the simulation framework towards its goal of running as smoothly as digitally possible.
+
+# Specs
 It should be able to run on an older computer, albeit with graphics turned all the way down, the core should run smooth and minimally.
 We build several layers:
 - The data layer
@@ -50,6 +55,7 @@ We add the player as a controllable (WASD) point with its own special color and 
 ## Stage Three - Optimization
 Consider if some deterministic entities can be/use particle systems or other clever tricks to offload the main thread, as long as they are not interfered with they can basically be very long animations etc.
 Test with really high numbers an track performance, determine where bottlenecks are and determine where simplification or efficiency should be applied. Try to reduce memory usage, detect memory leakage. See what causes CPU spikes; can we load some things gradually? Initial load doesn't need to be instant; can we use streaming strategies?
+What byte-level optimizations can we do?
 
 ## Stage Four - Obstacles
 Now we focus on physical paths; or rather areas that are accessible for which entities.
