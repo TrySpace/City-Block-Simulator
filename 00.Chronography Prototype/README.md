@@ -1,3 +1,4 @@
+# Prototype
 This prototype game will server as the basic proof of concept, focused on the timeloop mechanics and its potential. A test to see what would actually make a game like this fun and engaging to play.
 The main hook is the ability to loop back and realize you can plan and coordinate with your future self.
 More mechanics are likely to emerge while developing this literal gameplay loop.
