@@ -1,5 +1,5 @@
 # The Guardians of Timeloops & Chronography
-A super advanced etherial alien race has mastered time and space and have taken it upon themselves to act as sort of time-guardians and will investigate and try to solve anomalies concerning rifts in space-time and all related phenomena across the universe.
+A super advanced etherial alien race has mastered time and space and have taken it upon themselves to act as time-guardians and dispatch detectives to try to solve anomalies concerning rifts in space-time and related phenomena across the universe.
 
 ## Origins
 When they created the technology to master time and create timeloops there were were rigorous experiments and testing to finetune their toosl and techniques.

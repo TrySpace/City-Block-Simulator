@@ -4,6 +4,7 @@ Update this document when steps have been executed, and edit when the executed s
 # PLAN
 Planning stages to gradually and incrementally hill-climb the simulation framework towards its goal of running as smoothly as digitally possible.
 The simulation will essentially run as a separate process like a dedicated server and talks directly to the engine layer that will be added later. This keeps the option for multiplayer/coop open for later iterations/expansions.
+The end goal is to have a very configurable and iterable piece of software that is versatile and easy to improve on and modify once the core is setup.
 
 # Specs
 It should be able to run on an older computer, albeit with graphics turned all the way down, the core should run smooth and minimally.
@@ -82,5 +83,10 @@ Monitor and report.
 
 
 
-## Final Stage
+## Final Stages
 Implement simulation with the 3D layer of existing game engine. Probably want to test several to see how each one runs. Unreal, Unity, Godot, and three.js
+
+The first iteration will be a very simplified version; very abstract objects, entities and NPCs based in the alien experimentation/prototyping dimension.
+
+### Editor
+Make level editor to create and test different puzzle levels, to solve abstract problems
