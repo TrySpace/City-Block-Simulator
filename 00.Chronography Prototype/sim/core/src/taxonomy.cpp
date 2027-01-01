@@ -197,6 +197,17 @@ bool Taxonomy::addMap(std::string_view text, std::string& error, bool hashed) {
             map.things.push_back(std::move(thing));
         }
         if (file.contains("start")) map.start = point(file.at("start"));
+        map.daySeconds = std::min(file.value("daySeconds", 0u), kMaxLoopSeconds);
+        if (file.contains("clock")) {  // "17:00", and "hours" for how many a day covers
+            const std::string clock = file.at("clock").get<std::string>();
+            const auto colon = clock.find(':');
+            if (colon == std::string::npos) {
+                error = "map \"" + map.name + "\": a clock reads like 17:00";
+                return false;
+            }
+            map.clockStart = std::clamp(std::atoi(clock.c_str()) * 60 + std::atoi(clock.c_str() + colon + 1), 0, 24 * 60 - 1);
+            map.clockMinutes = std::clamp(static_cast<int>(file.value("hours", 24.0) * 60), 1, 24 * 60);
+        }
         if (!readCast(file, *this, map, error)) return false;
         maps_.push_back(std::move(map));
     } catch (const json::exception& problem) {

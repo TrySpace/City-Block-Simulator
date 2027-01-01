@@ -31,6 +31,7 @@ struct Ground {
     std::span<const int> sights;      // anchors worth strolling to
     std::span<const Room> rooms;      // per place; empty if nobody goes inside (the stress routine)
     std::span<const Interior> interiors;  // per place, beside rooms
+    bool evening = false;             // the day begins in the afternoon
 };
 
 // The way from one point to another, round things and in and out of buildings by their

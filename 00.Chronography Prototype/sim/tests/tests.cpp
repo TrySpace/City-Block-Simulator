@@ -504,9 +504,10 @@ void levelsWork() {
     CHECK(files.size() >= 3);
     for (auto map = static_cast<std::uint32_t>(builtin->maps().size()) + 1; map <= types->maps().size(); ++map) {
         const sim::MapData& level = types->maps()[map - 1];
+        const bool street = level.name.rfind("Level ", 0) == 0;  // A to C, which have a river and Ada
         // No spot is unclassified: the landscape under everything covers the whole map.
         const sim::MapThing& base = level.things.front();
-        CHECK((*types)[base.type].layer == 0 && base.shape == sim::Shape::Box);
+        CHECK((*types)[base.type].layer <= (street ? 0 : 2) && base.shape == sim::Shape::Box);
         CHECK(base.half.x * 2 >= level.sizeMetres * 1000 && base.half.y * 2 >= level.sizeMetres * 1000);
         const sim::Nav nav(level, *types);
         CHECK(level.start && !nav.blocked(*level.start));  // nobody begins in the water or a wall
@@ -516,7 +517,7 @@ void levelsWork() {
             const sim::Vec3i a = thing.points.front(), b = thing.points.back();
             const sim::Vec3i middle{(a.x + b.x) / 2, (a.y + b.y) / 2, 0};
             CHECK(nav.paved(middle));
-            CHECK(nav.blocked({middle.x + 6000, middle.y, 0}));
+            if (street) CHECK(nav.blocked({middle.x + 6000, middle.y, 0}));
             CHECK(nav.clear(a, b));
         }
         sim::SimConfig config{999, 120, 12345, 500, map};
@@ -543,8 +544,8 @@ void levelsWork() {
             std::printf("  event %d: %zu in it\n", static_cast<int>(incident.kind), incident.involved.size());
             CHECK(!incident.involved.empty());
         }
-        CHECK(s.nameOf(0) == "Ada");
-        CHECK(s.jobOf(0) && s.jobOf(0)->position == sim::Position::Ceo);
+        CHECK(!street || s.nameOf(0) == "Ada");
+        CHECK(!street || (s.jobOf(0) && s.jobOf(0)->position == sim::Position::Ceo));
         std::vector<std::uint64_t> seen{s.stateChecksum()};
         while (s.tick() + 1 < s.loopTicks()) {
             s.step();
@@ -578,14 +579,16 @@ void levelsWork() {
             for (std::size_t w = 0; w < first.size(); ++w) sameFirst = sameFirst && route[w].tick == first[w].tick;
             differs = differs || route.size() != 3 * first.size() - 2;
         }
-        CHECK(sameFirst && differs);
+        bool written = false;  // whether the level says how the later days differ
+        for (const sim::CastMember& member : level.cast) written = written || !member.later.empty();
+        CHECK(sameFirst && (differs || !written));
         std::size_t later = 0;
         for (const sim::Incident& incident : three.incidents()) {
             if (incident.tick < day) continue;
             ++later;
             CHECK(!incident.involved.empty());
         }
-        CHECK(later >= 2);
+        CHECK(later >= 2 || !written);
         std::vector<std::uint64_t> then{three.stateChecksum()};
         while (three.tick() + 1 < three.loopTicks()) {
             three.step();

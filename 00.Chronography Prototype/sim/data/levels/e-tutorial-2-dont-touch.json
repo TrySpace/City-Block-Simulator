@@ -1,0 +1,33 @@
+{
+ "name": "Tutorial 2 - Don't touch",
+ "size": 40,
+ "seed": 102,
+ "start": [6, 20],
+ "things": [
+  {"type": "chamberfloor", "at": [20, 20], "box": [40, 40]},
+  {"type": "chamberwall", "line": [[2, 2], [38, 2]], "width": 0.6},
+  {"type": "chamberwall", "line": [[38, 2], [38, 38]], "width": 0.6},
+  {"type": "chamberwall", "line": [[38, 38], [2, 38]], "width": 0.6},
+  {"type": "chamberwall", "line": [[2, 38], [2, 2]], "width": 0.6},
+  {"type": "chamberwall", "line": [[20, 2], [20, 15]], "width": 0.6},
+  {"type": "chamberwall", "line": [[20, 21], [20, 38]], "width": 0.6},
+  {"type": "labdoor", "line": [[20, 15], [20, 21]], "width": 0.8, "id": "shutter", "name": "Shutter"},
+  {"type": "water", "line": [[29, 2], [29, 38]], "width": 3},
+  {"type": "bridge", "line": [[27, 30], [31, 30]], "width": 3, "id": "ramp", "name": "Ramp"},
+  {"type": "socket", "at": [34, 18], "box": [2.5, 2.5], "id": "socket", "name": "Core socket"},
+  {"type": "exitpad", "at": [34, 34], "box": [4, 4], "id": "exit", "name": "Exit"},
+  {"type": "roadend", "at": [7, 6], "box": [3, 3], "id": "dock", "name": "Dummy dock"},
+  {"type": "pod", "at": [16, 6], "box": [3, 3], "id": "stationA", "name": "Station A"},
+  {"type": "pod", "at": [16, 33], "box": [3, 3], "id": "stationB", "name": "Station B"}
+ ],
+ "people": [
+  {"name": "Runner", "type": "dummy", "home": "dock", "day": [{"at": 0.1, "to": "stationA"}, {"at": 0.4, "to": "stationB"}, {"at": 0.7, "to": "stationA"}, {"at": 0.85, "to": "home"}]}
+ ],
+ "creatures": [],
+ "objects": [
+  {"type": "core", "at": [8, 20], "name": "Power core"},
+  {"type": "bell", "at": [12, 34], "name": "Bell"},
+  {"type": "tube", "at": [24, 24], "name": "Conveyor drum"}
+ ],
+ "events": []
+}

@@ -33,6 +33,11 @@ inline sim::Vec3i siteCentre(const sim::Simulation& sim, int site) {
 // "House 3": the type and which of that type it is.
 inline std::string siteName(const sim::Simulation& sim, int site) {
     const std::uint8_t type = siteType(sim, site);
+    // A level's own name for a place that is not a company: "Porch" rather than "Park 2".
+    if (sim.map() && sim.types()[type].role != sim::Role::Work) {
+        const std::string& own = sim.map()->things[static_cast<std::size_t>(site)].name;
+        if (!own.empty()) return own;
+    }
     int number = 1;
     for (int s = 0; s < site; ++s) number += siteType(sim, s) == type;
     return sim.types()[type].name + " " + std::to_string(number);

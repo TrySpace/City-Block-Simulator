@@ -1,0 +1,40 @@
+{
+ "name": "Tutorial 3 - Borrow a body",
+ "size": 40,
+ "seed": 103,
+ "start": [6, 20],
+ "things": [
+  {"type": "chamberfloor", "at": [20, 20], "box": [40, 40]},
+  {"type": "chamberwall", "line": [[2, 2], [38, 2]], "width": 0.6},
+  {"type": "chamberwall", "line": [[38, 2], [38, 38]], "width": 0.6},
+  {"type": "chamberwall", "line": [[38, 38], [2, 38]], "width": 0.6},
+  {"type": "chamberwall", "line": [[2, 38], [2, 2]], "width": 0.6},
+  {"type": "chamberwall", "line": [[14, 2], [14, 16]], "width": 0.6},
+  {"type": "chamberwall", "line": [[14, 22], [14, 38]], "width": 0.6},
+  {"type": "chamberwall", "line": [[14, 16], [14, 17]], "width": 0.6},
+  {"type": "chamberwall", "line": [[28, 2], [28, 18]], "width": 0.6},
+  {"type": "chamberwall", "line": [[28, 22], [28, 38]], "width": 0.6},
+  {"type": "labdoor", "line": [[28, 18], [28, 22]], "width": 0.8, "id": "staffdoor", "name": "Staff door"},
+  {"type": "staffzone", "at": [21, 20], "box": [13, 35], "name": "Staff zone"},
+  {"type": "vent", "line": [[14, 34], [28, 34]], "width": 1, "id": "vent", "name": "Vent"},
+  {"type": "exitpad", "at": [34, 20], "box": [4, 4], "id": "exit", "name": "Exit"},
+  {"type": "roadend", "at": [21, 6], "box": [3, 3], "id": "dockG", "name": "Dummy dock"},
+  {"type": "roadend", "at": [7, 6], "box": [3, 3], "id": "dockW", "name": "Dummy dock"},
+  {"type": "pod", "at": [21, 13], "box": [3, 3], "id": "post1", "name": "Guard post north"},
+  {"type": "pod", "at": [21, 28], "box": [3, 3], "id": "post2", "name": "Guard post south"},
+  {"type": "pod", "at": [8, 30], "box": [3, 3], "id": "bench", "name": "Worker bench"}
+ ],
+ "people": [
+  {"name": "Guard", "type": "dummy", "home": "dockG", "day": [{"at": 0.02, "to": "post1"}, {"at": 0.25, "to": "post2"}, {"at": 0.5, "to": "post1"}, {"at": 0.75, "to": "post2"}]},
+  {"name": "Worker", "type": "dummy", "home": "dockW", "day": [{"at": 0.15, "to": "bench"}, {"at": 0.6, "to": "home"}]}
+ ],
+ "creatures": [
+  {"type": "crawler", "at": [9, 34], "name": "Crawler"}
+ ],
+ "objects": [
+  {"type": "sprinkler", "at": [21, 22], "name": "Sprinkler"},
+  {"type": "dispenser", "at": [11, 10], "name": "Food dispenser"},
+  {"type": "bell", "at": [24, 34], "name": "Bell"}
+ ],
+ "events": []
+}

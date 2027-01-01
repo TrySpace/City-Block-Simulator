@@ -72,6 +72,12 @@ struct MapData {
     std::vector<CastMember> cast;
     std::vector<LevelEvent> events;
     std::optional<Vec3i> start;  // where players begin; the middle of the map if not said
+    // A level may say how long its day lasts, and what the clock shows over it.
+    std::uint32_t daySeconds = 0;  // 0: as long as is set
+    int clockStart = -1;           // minutes after midnight at the start of a day; -1: no clock
+    int clockMinutes = 0;          // how much of the clock a day covers
+    // A day that begins in the afternoon begins in the living room, not in bed.
+    bool evening() const { return clockStart >= 15 * 60; }
     std::uint64_t seed = 1;  // of a level: what is not written out is drawn from this, not from the world's
 
     int floors() const {  // how many there are to look at

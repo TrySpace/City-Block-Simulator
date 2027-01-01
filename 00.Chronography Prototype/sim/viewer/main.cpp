@@ -361,7 +361,7 @@ std::string siteLabel(const sim::Simulation& sim, int site) {
     if (sim.map()) {
         const sim::MapThing& thing = sim.map()->things[static_cast<std::size_t>(site)];
         const sim::Role role = sim.types()[thing.type].role;
-        if (!thing.name.empty() || role == sim::Role::Work) label += ": " + sim.companyName(site);
+        if (role == sim::Role::Work) label += ": " + sim.companyName(site);
     }
     return label;
 }
@@ -2558,9 +2558,15 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
                 if (ImGui::Selectable(name, draft.sim.map == m) && draft.sim.map != m) {
                     // A map brings its size and the number it was laid out for; used at once.
                     draft.sim.map = m;
+                    // A level may have a day length of its own; leaving it gives back the usual one.
+                    const auto before = sim.config().map;
+                    if (before > 0 && before <= maps.size() && maps[before - 1].daySeconds) {
+                        draft.sim.loopSeconds = defaults.sim.loopSeconds;
+                    }
                     if (m > 0) {
                         draft.sim.mapSizeMetres = maps[m - 1].sizeMetres;
                         draft.sim.entityCount = maps[m - 1].entities;
+                        if (maps[m - 1].daySeconds) draft.sim.loopSeconds = maps[m - 1].daySeconds;
                     }
                     entered = true;
                 }
@@ -2837,6 +2843,21 @@ Transport timeBar(const sim::Simulation& sim, bool& paused, int& speed, float x,
         ImGui::Text("day %u/%u", now / (total / days) + 1, days);
         ImGui::SameLine(0, ui(12));
     }
+    // What the clock shows at a second of the loop, for a level that has one.
+    const sim::MapData* level = sim.map();
+    const bool clock = level && level->clockStart >= 0;
+    const auto hourText = [&](char* text, std::size_t room, double second) {
+        const double day = sim.config().loopSeconds;
+        const auto into = static_cast<int>((second - day * static_cast<int>(second / day)) / day * level->clockMinutes);
+        const int minutes = (level->clockStart + into) % (24 * 60);
+        std::snprintf(text, room, "%02d:%02d", minutes / 60, minutes % 60);
+    };
+    if (clock) {
+        char text[8];
+        hourText(text, sizeof text, static_cast<double>(now) / kSecond);
+        ImGui::TextColored({1, 0.9f, 0.35f, 1}, "%s", text);
+        ImGui::SameLine(0, ui(12));
+    }
     ImGui::Text("%.2f / %u s    tick %u / %u    loop %u", static_cast<double>(now) / kSecond, allSeconds, now, total,
                 sim.loopsCompleted() + 1);
     const ImVec2 at = ImGui::GetCursorScreenPos();
@@ -2877,7 +2898,8 @@ Transport timeBar(const sim::Simulation& sim, bool& paused, int& speed, float x,
         draw->AddLine({px, labelled ? barTop : barBottom - ui(6)}, {px, barBottom}, IM_COL32(150, 155, 165, 160));
         if (!labelled || px + ui(30) > at.x + size.x) continue;
         char text[24];
-        std::snprintf(text, sizeof text, "%us", second);
+        if (clock) hourText(text, sizeof text, second);
+        else std::snprintf(text, sizeof text, "%us", second);
         draw->AddText({px + ui(2), at.y}, IM_COL32(200, 200, 205, 255), text);
         std::snprintf(text, sizeof text, "%u", second * kSecond);
         draw->AddText({px + ui(2), barBottom + ui(2)}, IM_COL32(140, 140, 150, 255), text);

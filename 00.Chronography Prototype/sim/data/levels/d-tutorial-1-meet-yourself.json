@@ -1,0 +1,29 @@
+{
+ "name": "Tutorial 1 - Meet yourself",
+ "size": 40,
+ "seed": 101,
+ "start": [6, 20],
+ "things": [
+  {"type": "chamberfloor", "at": [20, 20], "box": [40, 40]},
+  {"type": "chamberwall", "line": [[2, 2], [38, 2]], "width": 0.6},
+  {"type": "chamberwall", "line": [[38, 2], [38, 38]], "width": 0.6},
+  {"type": "chamberwall", "line": [[38, 38], [2, 38]], "width": 0.6},
+  {"type": "chamberwall", "line": [[2, 38], [2, 2]], "width": 0.6},
+  {"type": "chamberwall", "line": [[28, 2], [28, 17]], "width": 0.6},
+  {"type": "chamberwall", "line": [[28, 23], [28, 38]], "width": 0.6},
+  {"type": "labdoor", "line": [[28, 17], [28, 23]], "width": 0.8, "id": "door1", "name": "Exit door"},
+  {"type": "plate", "at": [14, 8], "box": [3, 3], "id": "plateA", "name": "Plate A"},
+  {"type": "plate", "at": [14, 32], "box": [3, 3], "id": "plateB", "name": "Plate B"},
+  {"type": "exitpad", "at": [34, 20], "box": [4, 4], "id": "exit", "name": "Exit"},
+  {"type": "roadend", "at": [7, 33], "box": [3, 3], "id": "dock", "name": "Dummy dock"},
+  {"type": "pod", "at": [33, 6], "box": [3, 3], "id": "watch", "name": "Observation station"}
+ ],
+ "people": [
+  {"name": "Observer", "type": "dummy", "home": "dock", "day": [{"at": 0.5, "to": "watch"}, {"at": 0.8, "to": "home"}]}
+ ],
+ "creatures": [],
+ "objects": [
+  {"type": "etherblock", "at": [20, 26], "name": "Ether block"}
+ ],
+ "events": []
+}

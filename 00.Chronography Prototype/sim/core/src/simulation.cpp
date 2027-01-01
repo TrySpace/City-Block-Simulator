@@ -170,7 +170,8 @@ void Simulation::layOut() {
 }
 
 Ground Simulation::ground() const {
-    return {places_, nav_.get(), anchors_, homes_, residents_, sights_, rooms_, interiors_};
+    return {places_, nav_.get(), anchors_, homes_, residents_, sights_, rooms_, interiors_,
+            map() && map()->evening()};
 }
 
 // Where visitors of each place stay: inside the building, by the shape of it on the map.

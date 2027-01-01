@@ -36,12 +36,12 @@ $viewer = "$root\builds\v$version\sim_viewer_v$version.exe"
 $env:SDL_WINDOW_ACTIVATE_WHEN_SHOWN = '0'
 $cases = @($ViewerSizes | ForEach-Object { , @($_, 0) }) + @($MapSizes | ForEach-Object { , @($_, 2); , @($_, 1000) })
 # The levels as written; they are numbered after the four maps.
-$cases += @(5, 6, 7 | ForEach-Object { , @(200, $_) })
+$cases += @(5, 6, 7, 11 | ForEach-Object { , @(200, $_) })
 foreach ($case in $cases) {
     $size, $map = $case
     $where = if ($map -eq 2) { 'obstacle course' } elseif ($map -eq 1000) { 'random layout' } elseif ($map) {
         "level $([char](60 + $map))" } else { 'open ground' }
-    if ($map -ge 5 -and $map -le 7) { $size = 'as written' }
+    if ($map -ge 5 -and $map -le 11) { $size = 'as written' }
     # Every path drawn, a 30-minute loop, an explosion and a player walking.
     "{`"entityCount`":$($case[0]),`"mapSizeMetres`":200,`"map`":$map,`"loopSeconds`":1800,`"vsync`":false,`"allPaths`":true,`"echoPaths`":true,`"routine`":1}" |
         Set-Content "$settings\settings.json" -Encoding ascii

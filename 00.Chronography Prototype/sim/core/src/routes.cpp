@@ -293,6 +293,7 @@ struct Day {
     const Job* job;
     int homePlace = -1;
     const Script* script = nullptr;
+    bool evening = false;  // the day begins in the living room
 
     const Interior* interiorOf(int place) const {
         if (place < 0 || static_cast<std::size_t>(place) >= ground.interiors.size()) return nullptr;
@@ -333,7 +334,9 @@ struct Day {
         // The day starts and ends in the bedroom (`home`): breakfast in the kitchen before
         // going out, the living room for the rest of the time at home.
         const bool morning = chapter.tick == 0, night = until == chapter.length;  // of each day
-        if (morning) {
+        if (morning && evening) {
+            stay(home, until, why);  // already up: where they are sitting
+        } else if (morning) {
             stay(home, until * 7 / 10, why);
             moveTo(chamber(homePlace, RoomKind::Kitchen, id), why);
             stayPut(until, why);
@@ -771,7 +774,11 @@ std::uint8_t appendRoute(const SimConfig& config, const Taxonomy& types, const G
     if (person && daily && homePlace >= 0) {
         house = ground.rooms[static_cast<std::size_t>(homePlace)];
         const auto p = static_cast<std::size_t>(homePlace);
-        if (p < ground.interiors.size() && !ground.interiors[p].chambers.empty()) {
+        if (p < ground.interiors.size() && !ground.interiors[p].chambers.empty() && ground.evening) {
+            const Interior& in = ground.interiors[p];
+            const Chamber& c = in.chambers[static_cast<std::size_t>(chamberFor(in, RoomKind::LivingRoom, id))];
+            house.centre = c.centre, house.halfX = c.halfX, house.halfY = c.halfY;
+        } else if (p < ground.interiors.size() && !ground.interiors[p].chambers.empty()) {
             // A bedroom: the better paid have the ones further from the door.
             const Interior& in = ground.interiors[p];
             std::vector<int> bedrooms;
@@ -796,7 +803,7 @@ std::uint8_t appendRoute(const SimConfig& config, const Taxonomy& types, const G
         // Day after day, each from home and back; the draws go on, so no two are quite alike.
         for (std::uint32_t d = 0; d < config.days; ++d) {
             Chapter chapter{out, activity, d * dayTicks, dayTicks, home, speed, &ground, ground.nav, homeAnchor};
-            Day day{chapter, random, types, ground, house, speed, habit, id, job, homePlace, script};
+            Day day{chapter, random, types, ground, house, speed, habit, id, job, homePlace, script, ground.evening};
             if (script && !script->day.empty()) day.follow(*script, d);
             else day.live(type);
         }
