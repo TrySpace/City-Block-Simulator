@@ -195,14 +195,60 @@ void pathsGoRound() {
 
 // Every predefined map: nobody's plan walks through anything solid, many live in the big
 // buildings, and a loop with a blast replays and survives a save.
+// The map with floors: people get upstairs by the stairs or the lift, and a blast stays on
+// its own floor.
+void floorsWork() {
+    const auto types = sim::Taxonomy::builtin();
+    sim::SimConfig config{150, 60, 1, 80};
+    for (std::uint32_t number = 1; number <= types->maps().size(); ++number) {
+        if (types->maps()[number - 1].floors() > 1) config.map = number;
+    }
+    CHECK(config.map != 0);
+    sim::Simulation s(config);
+    const int floors = s.map()->floors();
+    std::vector<int> reached(static_cast<std::size_t>(floors), 0);
+    int jumps = 0;
+    for (std::size_t i = 0; i < s.entities().size(); ++i) {
+        const auto route = s.routeOf(i);
+        for (std::size_t w = 0; w < route.size(); ++w) {
+            const sim::Vec3i p = route[w].position;
+            if (p.z % sim::kFloorHeight == 0) ++reached[std::min(floors - 1, sim::floorOf(p))];
+            if (w == 0 || route[w - 1].position.z == p.z || s.entities()[i].kind == sim::EntityKind::MovingObject) continue;
+            // A change of floor is a flight of stairs or a lift: a few metres, not the whole map.
+            const std::int64_t dx = p.x - route[w - 1].position.x, dy = p.y - route[w - 1].position.y;
+            if (dx * dx + dy * dy > 6'000LL * 6'000LL) ++jumps;
+        }
+    }
+    CHECK(jumps == 0);
+    for (int floor = 0; floor < floors; ++floor) CHECK(reached[static_cast<std::size_t>(floor)] > 0);
+
+    stepTo(s, 600);
+    const std::vector<sim::Vec3i> before(s.positions().begin(), s.positions().end());
+    // The whole of the second floor goes up; nobody on another floor is touched.
+    act(s, {sim::Command::explode(40'000, 40'000, 120'000, 1)});
+    int hit = 0, elsewhere = 0, fixed = 0;
+    for (std::size_t i = 0; i < s.entities().size(); ++i) {
+        const sim::Entity& entity = s.entities()[i];
+        const bool struck = entity.state == sim::EntityState::Knocked || entity.condition != sim::Condition::Healthy;
+        if (!struck) continue;
+        if (sim::floorOf(before[i]) == 1) ++hit; else ++elsewhere;
+        fixed += (*types)[entity.type].fixed;
+    }
+    CHECK(hit > 0);
+    CHECK(elsewhere == 0);
+    CHECK(fixed == 0);
+}
+
 void mapsWork() {
     const auto types = sim::Taxonomy::builtin();
     CHECK(types->maps().size() >= 3);
-    for (std::uint32_t number = 1; number <= types->maps().size(); ++number) {
+    std::vector<std::uint32_t> numbers{sim::kRandomMap};
+    for (std::uint32_t number = 1; number <= types->maps().size(); ++number) numbers.push_back(number);
+    for (const std::uint32_t number : numbers) {
         sim::SimConfig config{300, 60, 1, 200};
         config.map = number;
         sim::Simulation s(config);
-        CHECK(s.map() && s.config().mapSizeMetres == s.map()->sizeMetres);
+        CHECK(s.map() && (number == sim::kRandomMap || s.config().mapSizeMetres == s.map()->sizeMetres));
         CHECK(!s.places().empty());
         const sim::Nav nav(*s.map(), *types);
         const std::int32_t edge = s.config().mapSizeMetres * 1000;
@@ -262,7 +308,7 @@ void knownChecksum() {
     s.step();
     const auto got = s.lastLoopChecksum().value_or(0);
     std::printf("reference loop checksum %016llx\n", static_cast<unsigned long long>(got));
-    CHECK(got == 0x49f1ef9a879fc5bcULL);
+    CHECK(got == 0x3867612724c2b5e6ULL);
 }
 
 // What was done in one loop is done again by an Echo in every later loop.
@@ -329,7 +375,7 @@ void explosions() {
     bool onlyInside = true;
     int hit = 0;
     for (std::size_t i = 0; i < s.entities().size(); ++i) {
-        const bool inside = sim::distance(centre, before[i]) <= 30'000;
+        const bool inside = sim::distance(centre, before[i]) <= 30'000 && !s.types()[s.entities()[i].type].fixed;
         hit += inside;
         onlyInside = onlyInside && (s.entities()[i].state == sim::EntityState::Knocked) == inside;
     }
@@ -338,7 +384,7 @@ void explosions() {
     stepTo(s, 50 + sim::kKnockTicks + sim::kStunTicks + sim::kTicksPerSecond + 2);
     bool asExpected = true;
     for (std::size_t i = 0; i < s.entities().size(); ++i) {
-        if (sim::distance(centre, before[i]) > 30'000) continue;
+        if (sim::distance(centre, before[i]) > 30'000 || s.types()[s.entities()[i].type].fixed) continue;
         const auto kind = s.entities()[i].kind;
         const bool object = kind == sim::EntityKind::StaticObject || kind == sim::EntityKind::MovingObject;
         const auto state = s.entities()[i].state;
@@ -834,6 +880,7 @@ int main() {
     activitiesAndMoods();
     pathsGoRound();
     mapsWork();
+    floorsWork();
     interferenceReplays();
     holdAndReturn();
     explosions();

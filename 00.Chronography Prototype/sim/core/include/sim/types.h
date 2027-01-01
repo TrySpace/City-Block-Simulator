@@ -109,8 +109,9 @@ struct Command {
     static Command release(std::uint32_t id) {
         return {0, CommandType::Release, 0, 0, static_cast<std::int32_t>(id), 0, 0};
     }
-    static Command explode(std::int32_t x, std::int32_t y, std::int32_t radius) {
-        return {0, CommandType::Explode, 0, 0, x, y, radius};
+    // An explosion stays on its floor, which travels in moveX.
+    static Command explode(std::int32_t x, std::int32_t y, std::int32_t radius, int floor = 0) {
+        return {0, CommandType::Explode, static_cast<std::int8_t>(floor), 0, x, y, radius};
     }
     // True if the command can change entities (moving the ethereal player cannot).
     bool touchesWorld() const { return type != CommandType::Move; }

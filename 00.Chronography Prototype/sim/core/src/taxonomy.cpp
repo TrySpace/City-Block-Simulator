@@ -54,6 +54,8 @@ bool Taxonomy::addMap(std::string_view text, std::string& error) {
                 return false;
             }
             thing.residents = std::min(entry.value("residents", 0u), 100'000u);
+            thing.floors = static_cast<std::uint8_t>(std::min(entry.value("floors", 0u), std::uint32_t{kMaxFloors}));
+            thing.level = static_cast<std::uint8_t>(std::min(entry.value("level", 0u), std::uint32_t{kMaxFloors - 2}));
             if (entry.contains("line")) {
                 thing.shape = Shape::Line;
                 for (const json& pair : entry.at("line")) thing.points.push_back(point(pair));
@@ -130,6 +132,8 @@ std::shared_ptr<const Taxonomy> Taxonomy::parse(std::string_view text, std::stri
             flag("atHome", type.atHome);
             flag("solid", type.solid);
             flag("paved", type.paved);
+            flag("fixed", type.fixed);
+            flag("climb", type.climb);
             const auto named = [&](const char* key, const auto& names, auto& value) {
                 if (!entry.contains(key)) return true;
                 const int index = indexIn(names, entry.at(key).get<std::string>());

@@ -72,7 +72,9 @@ sim::Track getTrack(Reader& in) {
         const auto type = in.get<std::uint8_t>();
         if (type > static_cast<std::uint8_t>(sim::CommandType::Explode)) in.failed = true;
         c.type = static_cast<sim::CommandType>(type);
-        c.moveX = static_cast<std::int8_t>(std::clamp<int>(in.get<std::int8_t>(), -1, 1));
+        // For an explosion this is its floor.
+        const int most = c.type == sim::CommandType::Explode ? sim::kMaxFloors - 1 : 1;
+        c.moveX = static_cast<std::int8_t>(std::clamp<int>(in.get<std::int8_t>(), -1, most));
         c.moveY = static_cast<std::int8_t>(std::clamp<int>(in.get<std::int8_t>(), -1, 1));
         c.a = in.get<std::int32_t>();
         c.b = in.get<std::int32_t>();

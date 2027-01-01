@@ -253,14 +253,16 @@ int main(int argc, char** argv) {
         disk(argv[2], 10000, 200);
         return 0;
     }
-    // --stress is open ground, --stress-map the map with the most in the way.
+    // --stress is open ground, --stress-map the map with the most in the way, --stress-random a
+    // layout thrown together from the seed.
     const std::string_view mode = argc >= 2 ? argv[1] : "";
-    if (mode == "--stress" || mode == "--stress-map") {
+    if (mode == "--stress" || mode == "--stress-map" || mode == "--stress-random") {
         std::vector<std::uint32_t> sizes;
         for (int i = 2; i < argc; ++i) sizes.push_back(static_cast<std::uint32_t>(std::strtoul(argv[i], nullptr, 10)));
         if (sizes.empty()) sizes = {1000, 10000};
         bool holds = true;
-        for (const std::uint32_t size : sizes) holds = stress(size, mode == "--stress" ? 0 : 2) && holds;
+        const std::uint32_t map = mode == "--stress" ? 0 : mode == "--stress-map" ? 2 : sim::kRandomMap;
+        for (const std::uint32_t size : sizes) holds = stress(size, map) && holds;
         return holds ? 0 : 1;
     }
     if (argc >= 2 && std::string_view(argv[1]) == "--soak") {

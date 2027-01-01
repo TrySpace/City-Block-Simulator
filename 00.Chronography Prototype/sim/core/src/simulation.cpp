@@ -41,7 +41,11 @@ SimConfig clamped(SimConfig config) {
 
 Simulation::Simulation(const SimConfig& config, std::shared_ptr<const Taxonomy> types)
     : config_(clamped(config)), types_(std::move(types)), loopTicks_(config_.loopSeconds * kTicksPerSecond) {
-    if (config_.map > types_->maps().size()) config_.map = 0;
+    if (config_.map == kRandomMap) {
+        generated_ = std::make_shared<const MapData>(randomMap(*types_, config_.seed, config_.mapSizeMetres));
+    } else if (config_.map > types_->maps().size()) {
+        config_.map = 0;
+    }
     if (map()) config_.mapSizeMetres = map()->sizeMetres;
     entities_.resize(config_.entityCount);
     cursors_.resize(config_.entityCount);
@@ -71,6 +75,25 @@ void Simulation::layOut() {
     for (const MapThing& thing : data.things) {
         const TypeInfo& type = (*types_)[thing.type];
         if (type.role == Role::None) continue;
+        const auto addPlace = [&](const Vec3i& at, std::uint32_t residents) {
+            places_.push_back({thing.type, at});
+            anchors_.push_back(nav_->addAnchor(at));
+            if (type.role == Role::Home) {
+                homes_.push_back(anchors_.back());
+                residents_.push_back(std::max(1u, residents));
+            } else {
+                sights_.push_back(anchors_.back());
+            }
+        };
+        // A building that can be entered has a place on each floor, a little off the middle
+        // so that it is not in the stairs.
+        if (thing.floors > 0) {
+            for (int floor = 0; floor < thing.floors; ++floor) {
+                const Vec3i inside{thing.at.x, thing.at.y + thing.half.y / 3, floor * kFloorHeight};
+                addPlace(nav_->freeNear(inside), thing.residents / thing.floors);
+            }
+            continue;
+        }
         Vec3i door = thing.at;
         if (type.solid) {
             const std::int32_t reach = 1'200;
@@ -97,14 +120,7 @@ void Simulation::layOut() {
             }
             door = nav_->freeNear(door);
         }
-        places_.push_back({thing.type, door});
-        anchors_.push_back(nav_->addAnchor(door));
-        if (type.role == Role::Home) {
-            homes_.push_back(anchors_.back());
-            residents_.push_back(std::max(1u, thing.residents));
-        } else {
-            sights_.push_back(anchors_.back());
-        }
+        addPlace(door, thing.residents);
     }
     // A few spots out of doors, so that strolls do not only lead to front doors.
     Random random(config_.seed ^ 0x51697453ULL);
@@ -273,13 +289,16 @@ void Simulation::apply(const Command& command, std::size_t track) {
 
 void Simulation::explode(const Command& command) {
     const Vec3i centre{command.a, command.b, 0};
+    const int floor = command.moveX;  // an explosion stays on its floor
     const std::int64_t radius = command.c;
     const std::int32_t edge = config_.mapSizeMetres * 1000;
     std::vector<std::size_t> dead;  // killed by this blast
     for (std::size_t i = 0; i < entities_.size(); ++i) {
         const Vec3i from = positions_[i];
         const std::int64_t away = distance(centre, from);
-        if (away > radius) continue;
+        if (away > radius || floorOf(from) != floor) continue;
+        const TypeInfo& type = (*types_)[entities_[i].type];
+        if (type.fixed) continue;  // too heavy to be thrown
         // Thrown outwards, further the closer to the centre, at most 5 metres.
         const std::int64_t push = std::min<std::int64_t>(radius - away, 5000);
         const std::int64_t dx = away == 0 ? 1 : static_cast<std::int64_t>(from.x) - centre.x;
@@ -302,7 +321,7 @@ void Simulation::explode(const Command& command) {
             entities_[i].condition = Condition::Injured;
         }
     }
-    if (!dead.empty()) reactToDeaths(centre, radius, dead);
+    if (!dead.empty()) reactToDeaths({centre.x, centre.y, floor * kFloorHeight}, radius, dead);
 }
 
 // Those just outside the blast saw it: they are distressed, and people phone for an
@@ -329,7 +348,7 @@ void Simulation::reactToDeaths(const Vec3i& centre, std::int64_t radius, const s
     for (std::size_t i = 0; i < entities_.size(); ++i) {
         if (!living(i) || entities_[i].condition == Condition::Dead) continue;
         const std::int64_t away = distance(centre, positions_[i]);
-        if (away <= radius || away > radius + kWitnessReach) continue;
+        if (away <= radius || away > radius + kWitnessReach || floorOf(positions_[i]) != floorOf(centre)) continue;
         moods_[i] |= kDistressed;
         if (!(*types_)[entities_[i].type].phones || !free(i)) continue;
         entities_[i].state = i % 3 == 0 ? EntityState::CallingAmbulance : EntityState::CallingFriend;

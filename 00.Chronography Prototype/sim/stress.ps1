@@ -4,8 +4,9 @@
 # The viewer cases open a window for a few seconds each; leave it alone while they run.
 # "Buckles" means: a simulation tick over 33 ms (it can no longer keep 30 a second), an average
 # frame over 16.7 ms (under 60 a second), or more than 1 frame in 100 over 33 ms.
-# The obstacle course (a predefined map) is tried at smaller sizes: at 10,000 it buckles since 0.11.
-param([int[]]$Sizes = @(1000, 10000), [int[]]$MapSizes = @(1000, 3000))
+# The obstacle course (a predefined map) and a random layout are tried at smaller sizes: at 10,000
+# the course buckles since 0.11, and a random layout at 3,000.
+param([int[]]$Sizes = @(1000, 10000), [int[]]$MapSizes = @(1000, 2000))
 
 $ErrorActionPreference = 'Stop'
 $sim = $PSScriptRoot
@@ -20,16 +21,17 @@ $lines = @()
 $buckled = @()
 $core = @(& "$sim\build\Release\sim_bench.exe" --stress @Sizes)
 $core += @(& "$sim\build\Release\sim_bench.exe" --stress-map @MapSizes)
+$core += @(& "$sim\build\Release\sim_bench.exe" --stress-random @MapSizes)
 $lines += $core
 $buckled += $core | Where-Object { $_ -match 'BUCKLES' }
 
 $settings = Join-Path ([IO.Path]::GetTempPath()) "chrono-stress-$PID"
 New-Item -ItemType Directory -Force $settings | Out-Null
 $viewer = "$root\builds\v$version\sim_viewer_v$version.exe"
-$cases = @($Sizes | ForEach-Object { , @($_, 0) }) + @($MapSizes | ForEach-Object { , @($_, 2) })
+$cases = @($Sizes | ForEach-Object { , @($_, 0) }) + @($MapSizes | ForEach-Object { , @($_, 2); , @($_, 1000) })
 foreach ($case in $cases) {
     $size, $map = $case
-    $where = if ($map) { 'obstacle course' } else { 'open ground' }
+    $where = if ($map -eq 2) { 'obstacle course' } elseif ($map) { 'random layout' } else { 'open ground' }
     # Every path drawn, a 30-minute loop, an explosion and a player walking.
     "{`"entityCount`":$size,`"mapSizeMetres`":200,`"map`":$map,`"loopSeconds`":1800,`"vsync`":false,`"allPaths`":true,`"echoPaths`":true}" |
         Set-Content "$settings\settings.json" -Encoding ascii

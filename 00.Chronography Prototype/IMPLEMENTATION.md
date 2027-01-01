@@ -1,5 +1,5 @@
 # Implementation: stages 1 to 4
-Status: stages 1 to 3 built and tested on 2027-01-01, stage 4 in progress (0.10: types and statuses; 0.11: maps and path finding). Build commands are in `stack/LIBRARIES.md`.
+Status: stages 1 to 3 built and tested on 2027-01-01, stage 4 built (0.10: types and statuses; 0.11: maps and path finding; 0.12: random maps and floors), not yet tried by hand. Build commands are in `stack/LIBRARIES.md`.
 
 ## Decisions
 - C++ simulation library, separate from a small SDL + Dear ImGui viewer. Language rules in `stack/CPP.md`.
@@ -28,7 +28,7 @@ NPC properties (relationships, home, work, safe spaces and more) will grow into 
 - Stage 2: objects thrown by an explosion stay where they land; NPCs and creatures walk back.
 
 ## Layout
-- `sim/core`: simulation library (`types.h`, `random.h`, `taxonomy.*`, `map.h`, `nav.*`, `routes.*`, `player.*`, `simulation.*`). No UI, graphics or file access.
+- `sim/core`: simulation library (`types.h`, `random.h`, `taxonomy.*`, `map.h`, `mapgen.cpp`, `nav.*`, `routes.*`, `player.*`, `simulation.*`). No UI, graphics or file access.
 - `sim/data`: `types.json` and `maps/*.json`, built into the core.
 - `sim/viewer`: SDL + ImGui application (`main.cpp`), settings and crash marker (`settings.*`), click picking (`pick.h`).
 - `sim/tests`: `sim_tests` (determinism, interference, rewind, settings, picking) and `sim_bench` (core timings), both without a window.
@@ -80,6 +80,9 @@ Everything in the world has a type, in a tree in `sim/data/types.json`: Entity, 
 - Open ground has no homes as buildings: an entity's home is where its route starts.
 
 ## Maps and path finding
+- "Random layout" (map 1000) is thrown together from the seed at whatever size is set (`mapgen.cpp`): roads, houses, shops, fences, water, hills, trees, with no sense to it. For testing, not for play.
+- Floors (map "Floors", 80 m): a building with `floors` can be walked into, through doorways in its north and south walls; `stairs` and `liftshaft` lines (`level` is the floor they start on) join one floor to the next. The grid has a layer per floor (at most 6, 3 m apart), and a flight counts as about 30 m of walking. An explosion stays on the floor it was set off on (`Command::moveX` holds it). The viewer shows one floor at a time (slider, Page Up and Page Down) and the others faintly. Lifts are instant stairs for now: no car to wait for.
+- Objects whose type is `fixed` (benches, vending machines) are not moved by a blast.
 - A predefined map (`sim/data/maps/*.json`, metres) is a list of things: boxes, circles and lines of a type, with `residents` for homes. Maps are built in; changing one needs a rebuild. "Open ground" (map 0) has random places and nothing in the way.
 - Maps: Town square (120 m, made for 300; a skyscraper of 300 shares against 4 per house), Obstacle course (200 m, 1,000; houses, hills, fences, trees), Bottlenecks (100 m, 200; a river with two crossings, a walled school with one gate, a zigzag before the offices).
 - Types that are `solid` block walking, `paved` ones are preferred (price 10 against 14 per cell) and cars keep to them (60 off road). Players are ethereal and pass through.
@@ -185,7 +188,7 @@ What the design in `../MECHANICS.md` needs, and what is there:
 ## Versions
 - One 0.x per build handed over, for the viewer; 0.x.y for a fix to that build. The number is `VERSION` in `sim/CMakeLists.txt` and shows in the window title. The `Version` line in the plan files is the plan's own.
 - A Release build writes `builds/v<version>/sim_viewer_v<version>.exe`, so earlier versions stay runnable. `builds/` is local and not in git.
-- 0.1 stage 1; 0.2 first stage 2 (title still says stage 1); 0.3 injury, status patterns, legend; 0.4 hover paths, Shift speed, sortable list and tabs; 0.5 Enter applies, zoom; 0.6 time bar, scenarios, path toggles, travelling NPCs; 0.7 sessions on disk, path width, highlight, random blasts; 0.8 player controls on the time bar, live entity count and loop length, blast circles, smaller saves; 0.8.1 snapshots kept and saved, saving in the background; 0.9 stage three: stress benchmark, faster path drawing, separate Echo path width; 0.10 stage four, first part: types in a file, statuses in groups, activities, legend filter; 0.11 predefined maps, path finding, smoother routes.
+- 0.1 stage 1; 0.2 first stage 2 (title still says stage 1); 0.3 injury, status patterns, legend; 0.4 hover paths, Shift speed, sortable list and tabs; 0.5 Enter applies, zoom; 0.6 time bar, scenarios, path toggles, travelling NPCs; 0.7 sessions on disk, path width, highlight, random blasts; 0.8 player controls on the time bar, live entity count and loop length, blast circles, smaller saves; 0.8.1 snapshots kept and saved, saving in the background; 0.9 stage three: stress benchmark, faster path drawing, separate Echo path width; 0.10 stage four, first part: types in a file, statuses in groups, activities, legend filter; 0.11 predefined maps, path finding, smoother routes; 0.12 random layout, floors with stairs, fixed objects.
 - The crash marker is per version from 0.7. Running two viewers of the same version at once (or two before 0.7) makes the second think the first crashed: it loads the defaults and overwrites the saved settings.
 
 ## Viewer
@@ -231,6 +234,8 @@ Core, 60 s loop (`sim_bench --profile <count>`):
 Viewer, 30-minute loop, all paths drawn, VSync off (`stress.ps1`): 1,000 entities 2 ms a frame (99 in 100 under 4 ms); 10,000 entities 13 ms (99 in 100 under 21 ms).
 
 Since 0.11 the obstacle course is measured too. 1,000: 1 s to build, worst tick 10 ms. 3,000: 2 s, 26 ms. It buckles from about 5,000 (38 ms a tick; at 10,000 77 ms and 23 ms a frame), from many ways being searched soon after a blast, so the script tries it at 1,000 and 3,000. Open ground still holds at 10,000. Numbers per build are in `BENCHMARKS.md`.
+
+In 0.12 path finding got somewhat slower (floors): the obstacle course at 3,000 reached 32 ms a tick, and a random layout at 3,000 buckles (41 ms). The script now tries both at 1,000 and 2,000 (22 and 27 ms at 2,000).
 
 - **Bottleneck found and fixed:** drawing whole routes of a long loop. With a 30-minute loop "All NPC paths" took 11 ms a frame at 1,000 and 104 ms at 10,000. It now draws the minute being played, and Echo paths are reduced to their corners.
 - The core needs no work at 1,000 or 10,000. At 100,000 it goes over a tick's time when blasts stack up, so the stress benchmark stops at 10,000.

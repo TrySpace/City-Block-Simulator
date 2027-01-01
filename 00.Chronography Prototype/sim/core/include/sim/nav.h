@@ -20,6 +20,7 @@ public:
     Nav(const MapData& map, const Taxonomy& types);
 
     std::int32_t cellSize() const { return cell_; }
+    int floors() const { return floors_; }
     bool blocked(const Vec3i& p) const { return cost_[indexOf(p)] == 0; }
     bool paved(const Vec3i& p) const { return cost_[indexOf(p)] == kPaved; }
     // The point itself if it is free, else the centre of the nearest free cell.
@@ -43,20 +44,28 @@ public:
 private:
     static constexpr std::uint8_t kPaved = 10, kOpen = 14;
 
+    static constexpr std::uint32_t kNone = 0xFFFFFFFF;
+
     std::size_t indexOf(const Vec3i& p) const;
+    // Calls `visit(cell, steps, step)` for every cell one step away; `step` is 0..7 for the
+    // eight directions, 9 up a floor and 10 down one.
+    template <typename Visit>
+    void neighbours(std::size_t here, Visit visit) const;
     Vec3i centreOf(std::size_t index) const;
     std::size_t nearestFree(std::size_t index) const;
     bool clearWithin(const Vec3i& from, const Vec3i& to, std::uint8_t worst) const;
     const std::vector<std::uint8_t>& field(int number) const;
     std::vector<Vec3i> straighten(const Vec3i& from, const std::vector<std::size_t>& cells, const Vec3i& to) const;
 
-    std::int32_t cell_ = 500, side_ = 1;
+    std::int32_t cell_ = 500, side_ = 1, floors_ = 1, edge_ = 0;
+    std::size_t layer_ = 1;  // cells per floor
+    std::vector<std::uint32_t> up_, down_;  // per cell, where its stairs or lift lead, or kNone
     std::vector<std::uint8_t> cost_;  // per cell: 0 blocked, else the price of crossing it
     std::vector<Vec3i> anchors_;
     mutable std::vector<std::vector<std::uint8_t>> fields_;  // per anchor: direction to step, per cell
     // Working memory of a search, kept so that it is not allocated every time.
     mutable std::vector<std::uint32_t> best_, mark_;
-    mutable std::vector<std::uint8_t> from_;
+    mutable std::vector<std::uint32_t> from_;
     mutable std::uint32_t search_ = 0;
 };
 

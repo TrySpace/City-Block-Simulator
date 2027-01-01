@@ -6,6 +6,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "sim/map.h"
+
 namespace viewer {
 namespace {
 
@@ -36,7 +38,7 @@ Settings loadSettings(const std::filesystem::path& file, const Settings& fallbac
     readNumber(json, "loopSeconds", settings.sim.loopSeconds, sim::kMinLoopSeconds, sim::kMaxLoopSeconds);
     readNumber<std::uint64_t>(json, "seed", settings.sim.seed, 0, UINT64_MAX);
     readNumber(json, "mapSizeMetres", settings.sim.mapSizeMetres, sim::kMinMapMetres, sim::kMaxMapMetres);
-    readNumber<std::uint32_t>(json, "map", settings.sim.map, 0, 1000);
+    readNumber<std::uint32_t>(json, "map", settings.sim.map, 0, sim::kRandomMap);
     readNumber(json, "dotRadiusPixels", settings.dotRadiusPixels, 1, 12);
     readNumber(json, "speed", settings.speed, 1, 32);
     readNumber(json, "playerSpeed", settings.playerSpeed, 10, 150);

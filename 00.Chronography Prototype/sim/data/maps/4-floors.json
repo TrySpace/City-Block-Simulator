@@ -1,0 +1,33 @@
+{
+  "name": "Floors", "size": 80, "entities": 150,
+  "things": [
+    {"type": "road", "line": [[0, 62], [80, 62]], "width": 6},
+    {"type": "apartments", "at": [22, 28], "box": [24, 24], "floors": 4, "residents": 60},
+    {"type": "stairs", "line": [[12.0, 19.0], [12.0, 23.0]], "width": 1.5, "level": 0},
+    {"type": "liftshaft", "line": [[22, 18.0], [22, 18.8]], "width": 1.5, "level": 0},
+    {"type": "stairs", "line": [[32.0, 19.0], [32.0, 23.0]], "width": 1.5, "level": 1},
+    {"type": "liftshaft", "line": [[22, 18.0], [22, 18.8]], "width": 1.5, "level": 1},
+    {"type": "stairs", "line": [[12.0, 19.0], [12.0, 23.0]], "width": 1.5, "level": 2},
+    {"type": "liftshaft", "line": [[22, 18.0], [22, 18.8]], "width": 1.5, "level": 2},
+    {"type": "office", "at": [58, 28], "box": [24, 24], "floors": 5},
+    {"type": "stairs", "line": [[48.0, 19.0], [48.0, 23.0]], "width": 1.5, "level": 0},
+    {"type": "liftshaft", "line": [[58, 18.0], [58, 18.8]], "width": 1.5, "level": 0},
+    {"type": "stairs", "line": [[68.0, 19.0], [68.0, 23.0]], "width": 1.5, "level": 1},
+    {"type": "liftshaft", "line": [[58, 18.0], [58, 18.8]], "width": 1.5, "level": 1},
+    {"type": "stairs", "line": [[48.0, 19.0], [48.0, 23.0]], "width": 1.5, "level": 2},
+    {"type": "liftshaft", "line": [[58, 18.0], [58, 18.8]], "width": 1.5, "level": 2},
+    {"type": "stairs", "line": [[68.0, 19.0], [68.0, 23.0]], "width": 1.5, "level": 3},
+    {"type": "liftshaft", "line": [[58, 18.0], [58, 18.8]], "width": 1.5, "level": 3},
+    {"type": "cafe", "at": [40, 48], "box": [10, 10], "floors": 2},
+    {"type": "stairs", "line": [[37.0, 46.0], [37.0, 50.0]], "width": 1.5, "level": 0},
+    {"type": "liftshaft", "line": [[40, 45.0], [40, 45.8]], "width": 1.5, "level": 0},
+    {"type": "tree", "at": [8, 50], "radius": 1.2},
+    {"type": "tree", "at": [14, 54], "radius": 1.2},
+    {"type": "tree", "at": [70, 52], "radius": 1.2},
+    {"type": "tree", "at": [66, 50], "radius": 1.2},
+    {"type": "tree", "at": [40, 10], "radius": 1.2},
+    {"type": "park", "at": [40, 73], "box": [30, 12]},
+    {"type": "shop", "at": [10, 73], "box": [10, 8]},
+    {"type": "hospital", "at": [70, 73], "box": [14, 10]}
+  ]
+}

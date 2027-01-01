@@ -19,7 +19,7 @@ namespace sim {
 
 // The version of the rules. A saved session replays its inputs, so raise this whenever the
 // same inputs can give a different result (the reference checksum test shows when).
-inline constexpr std::uint32_t kRulesVersion = 4;
+inline constexpr std::uint32_t kRulesVersion = 5;
 
 inline constexpr std::uint32_t kSnapshotInterval = 5 * kTicksPerSecond;
 inline constexpr std::uint32_t kKnockTicks = kTicksPerSecond / 2;  // flight after an explosion
@@ -89,7 +89,10 @@ public:
     const Motion& motionOf(std::size_t index) const { return motions_[index]; }
 
     // The predefined map this world is, or null for open ground.
-    const MapData* map() const { return config_.map == 0 ? nullptr : &types_->maps()[config_.map - 1]; }
+    const MapData* map() const {
+        if (config_.map == kRandomMap) return generated_.get();
+        return config_.map == 0 ? nullptr : &types_->maps()[config_.map - 1];
+    }
     // Buildings and other fixed spots.
     std::span<const Place> places() const { return places_; }
     const Taxonomy& types() const { return *types_; }
@@ -165,6 +168,7 @@ private:
     std::vector<Motion> motions_;         // only meaningful while not Neutral
     std::vector<std::array<std::uint32_t, 2>> friends_;
     std::vector<Place> places_;
+    std::shared_ptr<const MapData> generated_;  // of a random map
     std::shared_ptr<Nav> nav_;       // only on a map; a copy of the world shares it
     std::vector<int> anchors_, homes_, sights_;
     std::vector<std::uint32_t> residents_;

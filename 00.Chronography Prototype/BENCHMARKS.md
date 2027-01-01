@@ -28,3 +28,21 @@ viewer 10000, open ground: average frame 11.82 ms, 99th percentile 18 ms, worst 
 viewer 1000, obstacle course: average frame 3.34 ms, 99th percentile 8.18 ms, worst 66.19 ms, holds
 viewer 3000, obstacle course: average frame 7.6 ms, 99th percentile 10.92 ms, worst 47.38 ms, holds
 ```
+
+## 0.12, 2027-01-01, AMD Ryzen 5 1600 Six-Core Processor
+```
+core 1000, open ground: build 8 ms, worst tick 1.95 ms (budget 33.3), worst skip 4 ms, mismatches 0, holds
+core 10000, open ground: build 44 ms, worst tick 19.44 ms (budget 33.3), worst skip 39 ms, mismatches 0, holds
+core 1000, Obstacle course: build 1110 ms, worst tick 12.01 ms (budget 33.3), worst skip 21 ms, mismatches 0, holds
+core 3000, Obstacle course: build 2132 ms, worst tick 31.89 ms (budget 33.3), worst skip 82 ms, mismatches 0, holds
+core 1000, Random layout: build 1695 ms, worst tick 14.12 ms (budget 33.3), worst skip 25 ms, mismatches 0, holds
+core 3000, Random layout: build 3320 ms, worst tick 41.42 ms (budget 33.3), worst skip 84 ms, mismatches 0, BUCKLES
+viewer 1000, open ground: average frame 1.78 ms, 99th percentile 3.63 ms, worst 49.78 ms, holds
+viewer 10000, open ground: average frame 11.92 ms, 99th percentile 20 ms, worst 47.83 ms, holds
+viewer 1000, obstacle course: average frame 3.2 ms, 99th percentile 7.85 ms, worst 49.6 ms, holds
+viewer 1000, random layout: average frame 4.06 ms, 99th percentile 8.22 ms, worst 50.62 ms, holds
+viewer 3000, obstacle course: average frame 7.84 ms, 99th percentile 11.92 ms, worst 47.38 ms, holds
+viewer 3000, random layout: average frame 9.89 ms, 99th percentile 14.31 ms, worst 76.47 ms, holds
+```
+
+The random layout buckles at 3,000, so the script's sizes for maps are now 1,000 and 2,000. At 2,000 (core only): obstacle course worst tick 21.55 ms, random layout 26.55 ms, both hold.

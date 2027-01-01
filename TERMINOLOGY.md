@@ -18,6 +18,9 @@ The words used in this project. Add a term here when it becomes established.
 - **Building / place:** a fixed spot with a role: home, work, study, shop, leisure, hospital or clinic.
 - **Moving object:** an object that moves by itself in a fixed pattern: rolling tube, car, elevator.
 - **Map:** a predefined layout of buildings, roads and obstacles. Without one the world is open ground.
+- **Floor:** one level of a building that can be walked into; 0 is the ground.
+- **Fixed object:** one a blast cannot move.
+- **Random layout:** a map thrown together from the seed, for testing.
 - **Anchor:** a destination many walk to (a door, a park), for which the way is worked out once (a flow field).
 - **NPC:** a humanoid that follows a schedule.
 - **Schedule / route:** what an entity is predetermined to do during a loop.

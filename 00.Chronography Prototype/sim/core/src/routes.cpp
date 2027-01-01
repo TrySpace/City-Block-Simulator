@@ -145,7 +145,7 @@ struct Chapter {
 // A random point near another, moved off anything solid.
 Vec3i near(Random& random, const Vec3i& around, std::int32_t reach, std::int32_t mapSize, const Nav* nav) {
     const Vec3i p{std::clamp(around.x + random.between(-reach, reach), 0, mapSize),
-                  std::clamp(around.y + random.between(-reach, reach), 0, mapSize), 0};
+                  std::clamp(around.y + random.between(-reach, reach), 0, mapSize), around.z};
     return nav ? nav->freeNear(p) : p;
 }
 
@@ -392,7 +392,8 @@ std::vector<Vec3i> smoothed(const Vec3i& from, std::vector<Vec3i> way, const Nav
         const std::int64_t cross = static_cast<std::int64_t>(corner.x - here.x) * (next.y - corner.y) -
                                    static_cast<std::int64_t>(corner.y - here.y) * (next.x - corner.x);
         here = corner;
-        if (cut < 100 || std::abs(cross) < in * out / 10) {
+        const Vec3i before = i == 0 ? from : way[i - 1];
+        if (cut < 100 || std::abs(cross) < in * out / 10 || before.z != corner.z || next.z != corner.z) {
             result.push_back(corner);
             continue;
         }
