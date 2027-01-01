@@ -52,9 +52,17 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr float kListWidth = 340.0f;
-constexpr float kPanelWidth = 390.0f;
-constexpr float kTimeBarHeight = 108.0f;
+// The interface is drawn this many times its size at 100%: the monitor's Windows scale times
+// the "UI size" setting. The map itself is always in the monitor's own pixels.
+float gUi = 1;
+float ui(float size) { return size * gUi; }
+// What is drawn on the map in pixels (dots, path widths, outlines, marks, labels) follows the
+// monitor's scale only, so that one setting looks the same on two screens.
+float gMap = 1;
+float mapPx(float size) { return size * gMap; }
+float kListWidth = 340.0f;
+float kPanelWidth = 390.0f;
+float kTimeBarHeight = 108.0f;
 constexpr float kIconScale = 11.0f;  // pixels a metre from which the map has symbols, not dots
 constexpr int kMaxTicksPerFrame = 5;  // beyond this the sim slows down instead of freezing
 
@@ -66,6 +74,7 @@ struct Options {
     bool demo = false;
     bool fixedStep = false;
     std::optional<std::size_t> hover;
+    float displayScale = 0;  // of the monitor, for screenshots; 0: ask it
     float zoom = 1;
     int floor = 0;  // the floor looked at, for screenshots
     std::optional<int> site;   // a building to select, for screenshots
@@ -88,6 +97,7 @@ Options parseOptions(int argc, char** argv) {
     for (int i = 1; i + 1 < argc; i += 2) {
         const std::string_view key = argv[i];
         if (key == "--settings-dir") options.settingsDir = fromUtf8(argv[i + 1]);
+        else if (key == "--display-scale") options.displayScale = std::strtof(argv[i + 1], nullptr);
         else if (key == "--screenshot") options.screenshot = fromUtf8(argv[i + 1]);
         else if (key == "--frames") options.frames = std::strtol(argv[i + 1], nullptr, 10);
         else if (key == "--select") options.select = std::strtoull(argv[i + 1], nullptr, 10);
@@ -505,14 +515,47 @@ void pickMark(const sim::Taxonomy& types, const Filter& filter, const Pick& pick
     if (swaps && !ImGui::IsItemHovered()) return;
     const char* text = swaps ? "swap" : "+";
     const float edge = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
-    ImGui::GetWindowDrawList()->AddText({edge - ImGui::CalcTextSize(text).x - 4, ImGui::GetItemRectMin().y},
+    ImGui::GetWindowDrawList()->AddText({edge - ImGui::CalcTextSize(text).x - ui(4), ImGui::GetItemRectMin().y},
                                         swaps ? IM_COL32(255, 180, 70, 255) : IM_COL32(120, 220, 140, 255), text);
+}
+
+// One-pixel lines of the map, as thick as the monitor's scale asks, in the current colour.
+void mapLines(SDL_Renderer* renderer, const SDL_FPoint* points, int count) {
+    if (gMap <= 1.01f) {
+        SDL_RenderLines(renderer, points, count);
+        return;
+    }
+    SDL_FColor tint{};
+    SDL_GetRenderDrawColorFloat(renderer, &tint.r, &tint.g, &tint.b, &tint.a);
+    for (int i = 1; i < count; ++i) {
+        const SDL_FPoint from = points[i - 1], to = points[i];
+        const float dx = to.x - from.x, dy = to.y - from.y;
+        const float length = SDL_sqrtf(dx * dx + dy * dy);
+        if (length <= 0) continue;
+        // Half the width, along the line (so that corners close) and across it.
+        const float ax = dx / length * gMap / 2, ay = dy / length * gMap / 2;
+        const SDL_Vertex corners[4] = {{{from.x - ax - ay, from.y - ay + ax}, tint, {}},
+                                       {{to.x + ax - ay, to.y + ay + ax}, tint, {}},
+                                       {{to.x + ax + ay, to.y + ay - ax}, tint, {}},
+                                       {{from.x - ax + ay, from.y - ay - ax}, tint, {}}};
+        const int order[6] = {0, 1, 2, 0, 2, 3};
+        SDL_RenderGeometry(renderer, nullptr, corners, 4, order, 6);
+    }
+}
+void mapLine(SDL_Renderer* renderer, float x1, float y1, float x2, float y2) {
+    const SDL_FPoint points[2] = {{x1, y1}, {x2, y2}};
+    mapLines(renderer, points, 2);
+}
+void mapRect(SDL_Renderer* renderer, const SDL_FRect* r) {
+    const SDL_FPoint points[5] = {{r->x, r->y}, {r->x + r->w, r->y}, {r->x + r->w, r->y + r->h}, {r->x, r->y + r->h},
+                                  {r->x, r->y}};
+    mapLines(renderer, points, 5);
 }
 
 void drawPattern(SDL_Renderer* renderer, const viewer::Pattern& pattern, SDL_FPoint c, float radius, SDL_Color colour) {
     SDL_SetRenderDrawColor(renderer, colour.r, colour.g, colour.b, colour.a);
     for (const viewer::Segment& s : pattern) {
-        SDL_RenderLine(renderer, c.x + s.x1 * radius, c.y + s.y1 * radius, c.x + s.x2 * radius, c.y + s.y2 * radius);
+        mapLine(renderer, c.x + s.x1 * radius, c.y + s.y1 * radius, c.x + s.x2 * radius, c.y + s.y2 * radius);
     }
 }
 
@@ -531,7 +574,7 @@ void drawCircle(SDL_Renderer* renderer, SDL_FPoint c, float r) {
         const float angle = 6.2831853f * static_cast<float>(i) / kSides;
         points[i] = {c.x + r * SDL_cosf(angle), c.y + r * SDL_sinf(angle)};
     }
-    SDL_RenderLines(renderer, points, kSides + 1);
+    mapLines(renderer, points, kSides + 1);
 }
 
 // Collects lines of a chosen width and draws them all in one call.
@@ -610,7 +653,7 @@ void drawBlasts(SDL_Renderer* renderer, const MapView& view, const sim::Simulati
             rim[kSides] = rim[0];
             SDL_RenderGeometry(renderer, nullptr, vertices, kSides + 1, indices, 3 * kSides);
             SDL_SetRenderDrawColor(renderer, 255, 90, 70, static_cast<Uint8>(90 + 165 * fresh));
-            SDL_RenderLines(renderer, rim, kSides + 1);
+            mapLines(renderer, rim, kSides + 1);
         }
     };
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
@@ -699,20 +742,22 @@ void drawInteriors(SDL_Renderer* renderer, const MapView& view, const sim::Simul
             const std::int32_t hx = room.halfX + 200, hy = room.halfY + 200;
             const SDL_FPoint low = view.toScreen({room.centre.x - hx, room.centre.y - hy, 0});
             const SDL_FRect walls{low.x, low.y, 2 * hx * view.pixelsPerMillimetre, 2 * hy * view.pixelsPerMillimetre};
-            SDL_RenderRect(renderer, &walls);
+            mapRect(renderer, &walls);
             // The doorway: a short bright stroke in the wall to the corridor.
             const SDL_FPoint door = view.toScreen(room.door);
-            const SDL_FRect way{door.x - 2, door.y - 2, 4, 4};
+            const SDL_FRect way{door.x - mapPx(2), door.y - mapPx(2), mapPx(4), mapPx(4)};
             SDL_RenderFillRect(renderer, &way);
             const char* name = kShort[static_cast<int>(room.kind)];
-            if (picked && walls.w >= std::strlen(name) * 8.0f && walls.h >= 10) {
-                SDL_RenderDebugText(renderer, walls.x + (walls.w - std::strlen(name) * 8.0f) / 2,
-                                    walls.y + (walls.h - 8) / 2, name);
+            if (picked && walls.w >= mapPx(std::strlen(name) * 8.0f) && walls.h >= mapPx(10)) {
+                SDL_SetRenderScale(renderer, gMap, gMap);
+                SDL_RenderDebugText(renderer, (walls.x + walls.w / 2) / gMap - std::strlen(name) * 4.0f,
+                                    (walls.y + walls.h / 2) / gMap - 4, name);
+                SDL_SetRenderScale(renderer, 1, 1);
             }
         }
         const SDL_FPoint from = view.toScreen(in.entrance), to = view.toScreen(in.end);
         SDL_SetRenderDrawColor(renderer, colour.r, colour.g, colour.b, static_cast<Uint8>(colour.a / 2));
-        SDL_RenderLine(renderer, from.x, from.y, to.x, to.y);
+        mapLine(renderer, from.x, from.y, to.x, to.y);
     }
 }
 
@@ -748,7 +793,7 @@ void drawThings(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, 
                 SDL_SetRenderDrawColor(renderer, colour.r, colour.g, colour.b, colour.a);
                 SDL_RenderFillRect(renderer, &area);
                 if (thing.floors && here) {  // its walls, with the doorways on the ground floor
-                    const float wall = std::max(1.5f, sim::kWall * view.pixelsPerMillimetre);
+                    const float wall = std::max(mapPx(1.5f), sim::kWall * view.pixelsPerMillimetre);
                     const float gap = view.floor == 0 ? sim::kDoorWidth / 2 * view.pixelsPerMillimetre : 0.0f;
                     const float middle = (low.x + high.x) / 2;
                     const SDL_Color solid{colour.r, colour.g, colour.b, 255};
@@ -761,26 +806,26 @@ void drawThings(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, 
                 }
             } else if (thing.shape == sim::Shape::Circle) {
                 const SDL_FPoint centre = view.toScreen(thing.at);
-                const float size = std::max(2.0f, static_cast<float>(thing.radius) * view.pixelsPerMillimetre);
+                const float size = std::max(mapPx(2), static_cast<float>(thing.radius) * view.pixelsPerMillimetre);
                 const SDL_FRect area{centre.x - size, centre.y - size, 2 * size, 2 * size};
                 SDL_SetTextureColorMod(disc, colour.r, colour.g, colour.b);
                 SDL_SetTextureAlphaMod(disc, colour.a);
                 SDL_RenderTexture(renderer, disc, nullptr, &area);
             } else {
                 const float width =
-                    std::max(1.0f, 2 * static_cast<float>(thing.radius) * view.pixelsPerMillimetre);
+                    std::max(mapPx(1), 2 * static_cast<float>(thing.radius) * view.pixelsPerMillimetre);
                 for (std::size_t p = 1; p < thing.points.size(); ++p) {
                     lines.add(view.toScreen(thing.points[p - 1]), view.toScreen(thing.points[p]), width,
                               {colour.r, colour.g, colour.b, colour.a});
                 }
             }
             if (icons && thing.shape != sim::Shape::Line && !(*icons)[thing.type].empty() && here) {
-                const float size = std::clamp(2000 * view.pixelsPerMillimetre, 14.0f, 44.0f);
+                const float size = std::clamp(2000 * view.pixelsPerMillimetre, mapPx(14), mapPx(44));
                 drawSymbol((*icons)[thing.type], view.toScreen(thing.at), size,
                            {colour.r, colour.g, colour.b, static_cast<Uint8>(std::min(255, colour.a * 3))});
             } else if (building) {
                 colour.a = static_cast<Uint8>(std::min(255, colour.a * 2));
-                const float size = type.role == sim::Role::Hospital ? 9.0f : 5.0f;
+                const float size = mapPx(type.role == sim::Role::Hospital ? 9.0f : 5.0f);
                 colour.a = std::max<Uint8>(colour.a, filter.active() ? 45 : 150);
                 drawPattern(renderer, placeMark(type.role), view.toScreen(thing.at), size, colour);
                 if (medicalRole(type.role)) drawPattern(renderer, viewer::plusMark(), view.toScreen(thing.at), size, colour);
@@ -801,7 +846,7 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
                         static_cast<int>(view.size)};
     SDL_SetRenderClipRect(renderer, &clip);
 
-    const float r = static_cast<float>(radius);
+    const float r = mapPx(static_cast<float>(radius));
     const auto dot = [&](const sim::Vec3i& position, float size, SDL_Color colour) {
         const SDL_FPoint centre = view.toScreen(position);
         const SDL_FRect target{centre.x - size, centre.y - size, 2 * size, 2 * size};
@@ -889,7 +934,7 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
             }
         };
         if (paths.showLater) {
-            for (const viewer::Comer& comer : paths.comers->later) leg(comer, kLaterColour, std::max(1.0f, paths.width - 1));
+            for (const viewer::Comer& comer : paths.comers->later) leg(comer, kLaterColour, std::max(mapPx(1), paths.width - mapPx(1)));
         }
         if (paths.showNext) {
             for (const viewer::Comer& comer : paths.comers->next) leg(comer, kNextColour, paths.width);
@@ -900,7 +945,7 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
     for (const sim::Place& place : sim.places()) {
         if (sim.map()) break;  // drawn with the map
         const sim::TypeInfo& type = sim.types()[place.type];
-        const float size = type.role == sim::Role::Hospital ? 11.0f : 7.0f;
+        const float size = mapPx(type.role == sim::Role::Hospital ? 11.0f : 7.0f);
         SDL_Color colour = colourOf(type);
         if (paths.filter.active() && !paths.filter.covers(sim.types(), place.type)) {
             colour.a = 45;
@@ -913,7 +958,7 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
     static const viewer::Pattern plus = viewer::plusMark(), cross = viewer::crossMark();
     // One entity and everything about it, at a size and strength of its own.
     const auto drawEntity = [&](std::size_t i, float r, Uint8 strength) {
-        const float ring = std::max(r + 3.0f, 5.0f);
+        const float ring = std::max(r + mapPx(3), mapPx(5));
         const sim::Entity& entity = sim.entities()[i];
         const sim::Vec3i& position = sim.positions()[i];
         const bool dead = entity.condition == sim::Condition::Dead;
@@ -925,7 +970,7 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
             return mark;
         };
         const std::string* symbol = paths.icons ? &(*paths.icons)[entity.type] : nullptr;
-        if (symbol && !symbol->empty()) drawSymbol(*symbol, view.toScreen(position), 8 + 3 * r, colour);
+        if (symbol && !symbol->empty()) drawSymbol(*symbol, view.toScreen(position), mapPx(8) + 3 * r, colour);
         else dot(position, r, colour);
         if (dead) {
             drawPattern(renderer, cross, view.toScreen(position), ring, shade(kDeadMark));
@@ -944,11 +989,11 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
             at.y -= ring;
             for (const MoodStyle& style : kMoodStyles) {
                 if ((mood & style.mood) == 0) continue;
-                const float side = std::max(2.0f, r);
+                const float side = std::max(mapPx(2), r);
                 const SDL_FRect mark{at.x, at.y - side, side, side};
                 SDL_SetRenderDrawColor(renderer, style.colour.r, style.colour.g, style.colour.b, colour.a);
                 SDL_RenderFillRect(renderer, &mark);
-                at.x += side + 1;
+                at.x += side + mapPx(1);
             }
         }
     };
@@ -984,7 +1029,7 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
             SDL_SetRenderDrawColor(renderer, colour.r, colour.g, colour.b, 255);
             for (const viewer::Comer& comer : list) {
                 if (comer.entity < sim.entities().size()) {
-                    drawCircle(renderer, view.toScreen(sim.positions()[comer.entity]), r + 4);
+                    drawCircle(renderer, view.toScreen(sim.positions()[comer.entity]), r + mapPx(4));
                 }
             }
         };
@@ -1001,8 +1046,9 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
             const SDL_FPoint low = view.toScreen({thing->at.x - thing->half.x, thing->at.y - thing->half.y, 0});
             const SDL_FPoint high = view.toScreen({thing->at.x + thing->half.x, thing->at.y + thing->half.y, 0});
             for (const float grow : {1.0f, 2.0f, 3.0f}) {
-                const SDL_FRect area{low.x - grow, low.y - grow, high.x - low.x + 2 * grow, high.y - low.y + 2 * grow};
-                SDL_RenderRect(renderer, &area);
+                const float out = mapPx(grow);
+                const SDL_FRect area{low.x - out, low.y - out, high.x - low.x + 2 * out, high.y - low.y + 2 * out};
+                mapRect(renderer, &area);
             }
         } else if (thing && thing->shape == sim::Shape::Line) {
             // Seen through: a road is wide, and what is on it has to stay visible.
@@ -1010,13 +1056,13 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
             colour.a = 70;
             for (std::size_t p = 1; p < thing->points.size(); ++p) {
                 edge.add(view.toScreen(thing->points[p - 1]), view.toScreen(thing->points[p]),
-                         std::max(3.0f, 2 * static_cast<float>(thing->radius) * view.pixelsPerMillimetre + 2), colour);
+                         std::max(mapPx(3), 2 * static_cast<float>(thing->radius) * view.pixelsPerMillimetre + mapPx(2)), colour);
             }
             edge.draw(renderer);
         } else {
-            const float size = thing ? static_cast<float>(thing->radius) * view.pixelsPerMillimetre : 12.0f;
+            const float size = thing ? static_cast<float>(thing->radius) * view.pixelsPerMillimetre : mapPx(12);
             for (const float grow : {2.0f, 3.0f, 4.0f}) {
-                drawCircle(renderer, view.toScreen(viewer::siteCentre(sim, site)), size + grow);
+                drawCircle(renderer, view.toScreen(viewer::siteCentre(sim, site)), size + mapPx(grow));
             }
         }
     };
@@ -1026,13 +1072,13 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
         SDL_SetRenderDrawColor(renderer, orange.r, orange.g, orange.b, 255);
         for (const sim::Incident& incident : sim.incidents()) {
             if (!hasHappened(sim, incident)) continue;
-            for (const float size : {9.0f, 14.0f}) drawCircle(renderer, view.toScreen(incident.where), size);
+            for (const float size : {9.0f, 14.0f}) drawCircle(renderer, view.toScreen(incident.where), mapPx(size));
             if (incident.place >= 0) outline(viewer::siteOfPlace(sim, incident.place), orange);
         }
         SDL_SetRenderDrawColor(renderer, orange.r, orange.g, orange.b, 255);
         for (std::size_t i = 0; paths.affected && i < sim.entities().size(); ++i) {
             const std::uint32_t since = (*paths.affected)[i];
-            if (since != 0 && since <= sim.tick()) drawCircle(renderer, view.toScreen(sim.positions()[i]), r + 4);
+            if (since != 0 && since <= sim.tick()) drawCircle(renderer, view.toScreen(sim.positions()[i]), r + mapPx(4));
         }
     }
     if (paths.crowdSites) {
@@ -1041,7 +1087,7 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
     if (paths.crowd) {
         SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
         for (const std::size_t i : *paths.crowd) {
-            if (i < sim.entities().size()) drawCircle(renderer, view.toScreen(sim.positions()[i]), r + 4);
+            if (i < sim.entities().size()) drawCircle(renderer, view.toScreen(sim.positions()[i]), r + mapPx(4));
         }
     }
     if (paths.hoveredSite != paths.selectedSite) outline(paths.hoveredSite, {255, 255, 255, 255});
@@ -1054,37 +1100,37 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
             if (!paths.relatedLines) continue;
             const SDL_FPoint to = view.toScreen(viewer::siteCentre(sim, site));
             SDL_SetRenderDrawColor(renderer, kRelatedColour.r, kRelatedColour.g, kRelatedColour.b, 200);
-            SDL_RenderLine(renderer, from.x, from.y, to.x, to.y);
+            mapLine(renderer, from.x, from.y, to.x, to.y);
             // At the building, one under the other if it is more than one thing to them.
-            const float below = 15.0f * static_cast<float>(std::count(labelled.begin(), labelled.end(), site));
+            const float below = mapPx(15) * static_cast<float>(std::count(labelled.begin(), labelled.end(), site));
             labelled.push_back(site);
-            const ImVec2 size = gFonts.text ? gFonts.text->CalcTextSizeA(15, FLT_MAX, 0, what) : ImGui::CalcTextSize(what);
-            const ImVec2 at{to.x - size.x / 2, to.y + 8 + below};
+            const ImVec2 size = gFonts.text ? gFonts.text->CalcTextSizeA(mapPx(15), FLT_MAX, 0, what) : ImGui::CalcTextSize(what);
+            const ImVec2 at{to.x - size.x / 2, to.y + mapPx(8) + below};
             ImDrawList* over = ImGui::GetBackgroundDrawList();
-            over->AddRectFilled({at.x - 4, at.y}, {at.x + size.x + 4, at.y + size.y}, IM_COL32(15, 20, 18, 220), 3);
-            over->AddText(gFonts.text, 15, at, IM_COL32(140, 255, 150, 255), what);
+            over->AddRectFilled({at.x - mapPx(4), at.y}, {at.x + size.x + mapPx(4), at.y + size.y}, IM_COL32(15, 20, 18, 220), mapPx(3));
+            over->AddText(gFonts.text, mapPx(15), at, IM_COL32(140, 255, 150, 255), what);
         }
     }
     if (paths.object && *paths.object < sim.entities().size()) {
         SDL_SetRenderDrawColor(renderer, 255, 230, 90, 255);
-        for (const float grow : {6.0f, 8.0f}) drawCircle(renderer, view.toScreen(sim.positions()[*paths.object]), r + grow);
+        for (const float grow : {6.0f, 8.0f}) drawCircle(renderer, view.toScreen(sim.positions()[*paths.object]), r + mapPx(grow));
     }
     if (paths.spot) {
         SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-        for (const float size : {6.0f, 11.0f}) drawCircle(renderer, view.toScreen(*paths.spot), size);
+        for (const float size : {6.0f, 11.0f}) drawCircle(renderer, view.toScreen(*paths.spot), mapPx(size));
     }
 
     if (hovered && hovered != selected) {
-        drawPath(renderer, view, sim, *hovered, {255, 255, 255, 255}, paths.width + 1);
+        drawPath(renderer, view, sim, *hovered, {255, 255, 255, 255}, paths.width + mapPx(1));
         SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-        drawCircle(renderer, view.toScreen(sim.positions()[*hovered]), r + 10);
+        drawCircle(renderer, view.toScreen(sim.positions()[*hovered]), r + mapPx(10));
     }
     if (selected) {
         drawPath(renderer, view, sim, *selected, {230, 205, 60, 255}, paths.focusWidth);
         SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
         drawEntity(*selected, paths.focusRadius, kFull);  // on top of its path and neighbours
         SDL_SetRenderDrawColor(renderer, 255, 230, 90, 255);
-        drawCircle(renderer, view.toScreen(sim.positions()[*selected]), paths.focusRadius + 8);
+        drawCircle(renderer, view.toScreen(sim.positions()[*selected]), paths.focusRadius + mapPx(8));
     }
 
     // Echoes, then the live player on top.
@@ -1097,7 +1143,7 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
             colour.a = 0.18f;
         }
         if (elsewhere(avatars[i].position)) colour.a *= 0.3f;
-        const float reach = r + (live ? 6.0f : 4.0f);
+        const float reach = r + mapPx(live ? 6.0f : 4.0f);
         const SDL_FPoint at = view.toScreen(avatars[i].position);
         if (paths.icons) {  // over the symbols, so that you are never hidden by one
             ImGui::GetBackgroundDrawList()->AddQuadFilled(
@@ -1119,8 +1165,8 @@ void beginPanel(const char* title, float x, float width, float height, float top
 }
 
 // The left column, from the top: the legend, the list of entities, and the followed one.
-float legendHeight(float window) { return std::max(230.0f, window * 0.30f); }
-float listHeight(float window) { return std::max(200.0f, window * 0.26f); }
+float legendHeight(float window) { return std::max(ui(230), window * 0.30f); }
+float listHeight(float window) { return std::max(ui(200), window * 0.26f); }
 
 // How many entities each legend row stands for.
 struct Counts {
@@ -1209,8 +1255,8 @@ public:
             static constexpr const char* kNames[] = {"healthy", "injured", "dead"};
             for (int c = 0; c < 3; ++c) {
                 leaf(counted(kNames[c], counts.condition[c]).c_str(), filter, {By::Condition, c}, [c](ImVec2 at) {
-                    if (c == 1) lines(viewer::plusMark(), at, 6, kInjuredMark);
-                    if (c == 2) lines(viewer::crossMark(), at, 6, kDeadMark);
+                    if (c == 1) lines(viewer::plusMark(), at, ui(6), kInjuredMark);
+                    if (c == 2) lines(viewer::crossMark(), at, ui(6), kDeadMark);
                 });
             }
             leaf(counted(kMoodStyles[3].name, counts.mood[3]).c_str(), filter, {By::Mood, sim::kSick},
@@ -1268,7 +1314,7 @@ private:
     struct DiamondMark {
         ImU32 tint;
         void operator()(ImVec2 c) const {
-            ImGui::GetWindowDrawList()->AddQuadFilled({c.x, c.y - 6}, {c.x + 6, c.y}, {c.x, c.y + 6}, {c.x - 6, c.y}, tint);
+            ImGui::GetWindowDrawList()->AddQuadFilled({c.x, c.y - ui(6)}, {c.x + ui(6), c.y}, {c.x, c.y + ui(6)}, {c.x - ui(6), c.y}, tint);
         }
     };
 
@@ -1297,8 +1343,8 @@ private:
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", pickEffect(*sim_, filter, pick).c_str());
         pickMark(sim_->types(), filter, pick);
         ImGui::PopID();
-        symbol(ImVec2{at.x + indent / 2 + 2, at.y + ImGui::GetTextLineHeight() / 2});
-        ImGui::GetWindowDrawList()->AddText({at.x + indent + 4, at.y}, ImGui::GetColorU32(ImGuiCol_Text), text);
+        symbol(ImVec2{at.x + indent / 2 + ui(2), at.y + ImGui::GetTextLineHeight() / 2});
+        ImGui::GetWindowDrawList()->AddText({at.x + indent + ui(4), at.y}, ImGui::GetColorU32(ImGuiCol_Text), text);
     }
 
     void stateLeaf(const Counts& counts, sim::EntityState state, Filter& filter) {
@@ -1308,7 +1354,7 @@ private:
                                                                   : style.name;
         leaf(counted(name, counts.state[static_cast<int>(state)]).c_str(), filter,
              {By::State, static_cast<int>(state)},
-             [&style](ImVec2 at) { lines(style.pattern, at, 5, style.colour); });
+             [&style](ImVec2 at) { lines(style.pattern, at, ui(5), style.colour); });
     }
 
     void typeNode(const sim::Taxonomy& types, const Counts& counts, std::uint8_t number, Filter& filter,
@@ -1318,10 +1364,10 @@ private:
         const std::string text = counted(type.name.c_str(), counts.types[number]);
         const auto symbol = [&type](ImVec2 at) {
             if (type.simulated) {
-                ImGui::GetWindowDrawList()->AddCircleFilled(at, 4, colour(colourOf(type)));
+                ImGui::GetWindowDrawList()->AddCircleFilled(at, ui(4), colour(colourOf(type)));
             } else {
-                lines(placeMark(type.role), at, 5, colourOf(type));
-                if (medicalRole(type.role)) lines(viewer::plusMark(), at, 5, colourOf(type));
+                lines(placeMark(type.role), at, ui(5), colourOf(type));
+                if (medicalRole(type.role)) lines(viewer::plusMark(), at, ui(5), colourOf(type));
             }
         };
         if (type.children.empty() && type.variants.empty()) {
@@ -1447,10 +1493,10 @@ void entityList(const sim::Simulation& sim, ListView& view, const Filter& picked
                                        ImGuiTableFlags_BordersInnerV;
     if (ImGui::BeginTable("entities", 5, kFlags)) {
         ImGui::TableSetupScrollFreeze(0, 1);
-        ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_DefaultSort, 100);
-        ImGui::TableSetupColumn("X", ImGuiTableColumnFlags_WidthFixed, 42);
-        ImGui::TableSetupColumn("Y", ImGuiTableColumnFlags_WidthFixed, 42);
-        ImGui::TableSetupColumn("Z", ImGuiTableColumnFlags_WidthFixed, 30);
+        ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_DefaultSort, ui(100));
+        ImGui::TableSetupColumn("X", ImGuiTableColumnFlags_WidthFixed, ui(42));
+        ImGui::TableSetupColumn("Y", ImGuiTableColumnFlags_WidthFixed, ui(42));
+        ImGui::TableSetupColumn("Z", ImGuiTableColumnFlags_WidthFixed, ui(30));
         ImGui::TableSetupColumn("Status", ImGuiTableColumnFlags_WidthStretch);
         ImGui::TableHeadersRow();
 
@@ -1674,7 +1720,7 @@ void entityProfile(const sim::Simulation& sim, const Inspect& look, std::size_t 
     typeButtons(sim, look, entity.type);
     if (!variant.empty()) ImGui::Text("Kind: %.*s", static_cast<int>(variant.size()), variant.data());
     const bool held = entity.state == sim::EntityState::Held;
-    if (ImGui::Button(held ? "Release" : "Hold", {100, 0})) {
+    if (ImGui::Button(held ? "Release" : "Hold", {ui(100), 0})) {
         look.command = held ? sim::Command::release(entity.id) : sim::Command::hold(entity.id);
     }
 
@@ -2149,7 +2195,9 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
     if (sim.mismatches() != 0) ImGui::TextColored({1, 0.3f, 0.3f, 1}, "%u replay mismatches", sim.mismatches());
 
     if (section("Visuals", viewer::kVisuals, draft)) {
-        ImGui::PushItemWidth(170);
+        ImGui::PushItemWidth(ui(170));
+        ImGui::SliderInt("UI size", &draft.uiScale, 75, 200, "%d%%", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SetItemTooltip("Of the panels and text, on top of the Windows scale of this monitor. The map is not scaled.");
         ImGui::SliderInt("Dot size", &draft.dotRadiusPixels, 1, 12);
         ImGui::SliderInt("Path width", &draft.pathWidth, 1, 8);
         ImGui::SliderInt("Echo path width", &draft.echoPathWidth, 1, 8);
@@ -2170,6 +2218,7 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
         if (draft.echoPaths && sim.echoTracks().empty()) ImGui::TextDisabled("No Echoes yet: finish a loop.");
         ImGui::Checkbox("VSync", &draft.vsync);
         if (ImGui::Button("Reset to defaults##visuals")) {
+            draft.uiScale = defaults.uiScale;
             draft.dotRadiusPixels = defaults.dotRadiusPixels;
             draft.pathWidth = defaults.pathWidth;
             draft.echoPathWidth = defaults.echoPathWidth;
@@ -2190,7 +2239,7 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
                                                   ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false));
     };
     if (section("World and map", viewer::kWorld, draft)) {
-        ImGui::PushItemWidth(210);
+        ImGui::PushItemWidth(ui(210));
         const auto& maps = sim.types().maps();
         const char* current = draft.sim.map == sim::kRandomMap                    ? "Random layout (from the seed)"
                               : draft.sim.map == 0 || draft.sim.map > maps.size() ? "Open ground (random places)"
@@ -2215,7 +2264,7 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
             }
             ImGui::EndCombo();
         }
-        ImGui::PushItemWidth(140);
+        ImGui::PushItemWidth(ui(140));
         ImGui::InputScalar("##seed", ImGuiDataType_U64, &draft.sim.seed);
         noteEnter();
         ImGui::PopItemWidth();
@@ -2275,7 +2324,7 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
     result.apply |= entered && !(draft.sim == active.sim);
 
     if (section("Interaction templates", viewer::kTemplates, draft)) {
-        ImGui::PushItemWidth(170);
+        ImGui::PushItemWidth(ui(170));
         float playerSpeed = static_cast<float>(draft.playerSpeed) / 10;
         if (ImGui::SliderFloat("Player m/s", &playerSpeed, 1, 15, "%.1f")) {
             draft.playerSpeed = static_cast<int>(playerSpeed * 10 + 0.5f);
@@ -2285,7 +2334,7 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
         ImGui::TextDisabled("Scenarios (restart the world):");
         for (int i = 0; i < viewer::kScenarioCount; ++i) {
             if (i % 2 != 0) ImGui::SameLine();
-            if (ImGui::Button(viewer::kScenarioNames[i], {178, 0})) result.scenario = i;
+            if (ImGui::Button(viewer::kScenarioNames[i], {ui(178), 0})) result.scenario = i;
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", viewer::kScenarioHelp[i]);
         }
         ImGui::TextDisabled("Random blasts:");
@@ -2402,7 +2451,7 @@ enum class Icon { Start, Back, Play, Pause, Forward, Restart };
 
 bool iconButton(const char* id, Icon icon, const char* tooltip, float width = 34) {
     const ImVec2 at = ImGui::GetCursorScreenPos();
-    const ImVec2 size{width, 28};
+    const ImVec2 size{ui(width), ui(28)};
     const bool clicked = ImGui::Button(id, size);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tooltip);
     ImDrawList* draw = ImGui::GetWindowDrawList();
@@ -2410,19 +2459,21 @@ bool iconButton(const char* id, Icon icon, const char* tooltip, float width = 34
     const ImVec2 c{at.x + size.x / 2, at.y + size.y / 2};
     // A triangle pointing right (+1) or left (-1), its middle at x.
     const auto arrow = [&](float x, float towards) {
-        draw->AddTriangleFilled({x - 4 * towards, c.y - 7}, {x + 5 * towards, c.y}, {x - 4 * towards, c.y + 7}, ink);
+        draw->AddTriangleFilled({x - ui(4) * towards, c.y - ui(7)}, {x + ui(5) * towards, c.y},
+                                {x - ui(4) * towards, c.y + ui(7)}, ink);
     };
-    const auto bar = [&](float x) { draw->AddRectFilled({x - 2, c.y - 7}, {x + 2, c.y + 7}, ink); };
+    const auto bar = [&](float x) { draw->AddRectFilled({x - ui(2), c.y - ui(7)}, {x + ui(2), c.y + ui(7)}, ink); };
     switch (icon) {
-        case Icon::Start: bar(c.x - 6); arrow(c.x + 3, -1); break;
-        case Icon::Back: arrow(c.x - 5, -1); arrow(c.x + 5, -1); break;
+        case Icon::Start: bar(c.x - ui(6)); arrow(c.x + ui(3), -1); break;
+        case Icon::Back: arrow(c.x - ui(5), -1); arrow(c.x + ui(5), -1); break;
         case Icon::Play: arrow(c.x, 1); break;
-        case Icon::Pause: bar(c.x - 4); bar(c.x + 4); break;
-        case Icon::Forward: arrow(c.x - 5, 1); arrow(c.x + 5, 1); break;
+        case Icon::Pause: bar(c.x - ui(4)); bar(c.x + ui(4)); break;
+        case Icon::Forward: arrow(c.x - ui(5), 1); arrow(c.x + ui(5), 1); break;
         case Icon::Restart:  // a circle with an arrow head
-            draw->PathArcTo(c, 7, -0.6f, 4.3f, 20);
-            draw->PathStroke(ink, 0, 2.0f);
-            draw->AddTriangleFilled({c.x + 2, c.y - 10}, {c.x + 9, c.y - 5}, {c.x + 2, c.y - 1}, ink);
+            draw->PathArcTo(c, ui(7), -0.6f, 4.3f, 20);
+            draw->PathStroke(ink, 0, ui(2));
+            draw->AddTriangleFilled({c.x + ui(2), c.y - ui(10)}, {c.x + ui(9), c.y - ui(5)}, {c.x + ui(2), c.y - ui(1)},
+                                    ink);
             break;
     }
     return clicked;
@@ -2448,7 +2499,7 @@ Transport timeBar(const sim::Simulation& sim, bool& paused, int& speed, float x,
     const std::uint32_t total = sim.loopTicks(), now = sim.tick(), last = total - 1;
     constexpr std::uint32_t kSecond = sim::kTicksPerSecond;
     if (iconButton("##restart", Icon::Restart, "Restart the world (clears Echoes)")) result.restart = true;
-    ImGui::SameLine(0, 16);
+    ImGui::SameLine(0, ui(16));
     if (iconButton("##start", Icon::Start, "Back to the start of the loop")) target = 0;
     ImGui::SameLine();
     if (iconButton("##back", Icon::Back, "Back 1 s")) target = now > kSecond ? now - kSecond : 0;
@@ -2458,15 +2509,15 @@ Transport timeBar(const sim::Simulation& sim, bool& paused, int& speed, float x,
     }
     ImGui::SameLine();
     if (iconButton("##forward", Icon::Forward, "Forward 1 s")) target = std::min(now + kSecond, last);
-    ImGui::SameLine(0, 16);
-    ImGui::SetNextItemWidth(90);
+    ImGui::SameLine(0, ui(16));
+    ImGui::SetNextItemWidth(ui(90));
     ImGui::SliderInt("##speed", &speed, 1, 32, "speed %dx", ImGuiSliderFlags_Logarithmic);
-    ImGui::SameLine(0, 16);
+    ImGui::SameLine(0, ui(16));
     ImGui::Text("%.2f / %u s    tick %u / %u    loop %u", static_cast<double>(now) / kSecond,
                 sim.config().loopSeconds, now, total, sim.loopsCompleted() + 1);
 
     const ImVec2 at = ImGui::GetCursorScreenPos();
-    const ImVec2 size{std::max(50.0f, ImGui::GetContentRegionAvail().x), 54};
+    const ImVec2 size{std::max(ui(50), ImGui::GetContentRegionAvail().x), ui(54)};
     ImGui::InvisibleButton("bar", size);
     const auto tickAt = [&](float mouseX) {
         const float part = std::clamp((mouseX - at.x) / size.x, 0.0f, 1.0f);
@@ -2483,50 +2534,50 @@ Transport timeBar(const sim::Simulation& sim, bool& paused, int& speed, float x,
     }
 
     ImDrawList* draw = ImGui::GetWindowDrawList();
-    const float barTop = at.y + 15, barBottom = at.y + 37;
+    const float barTop = at.y + ui(15), barBottom = at.y + ui(37);
     draw->AddRectFilled({at.x, barTop}, {at.x + size.x, barBottom}, IM_COL32(45, 50, 60, 255));
     draw->AddRectFilled({at.x, barTop}, {xAt(now), barBottom}, IM_COL32(60, 110, 180, 255));
 
     // Label every so many seconds that the numbers do not run into each other.
     std::uint32_t every = 600;
     for (const std::uint32_t seconds : {1u, 2u, 5u, 10u, 15u, 30u, 60u, 120u, 300u}) {
-        if (xAt(seconds * kSecond) - at.x >= 45) {
+        if (xAt(seconds * kSecond) - at.x >= ui(45)) {
             every = seconds;
             break;
         }
     }
-    const bool everySecond = xAt(kSecond) - at.x >= 4;
+    const bool everySecond = xAt(kSecond) - at.x >= ui(4);
     for (std::uint32_t second = 0; second <= sim.config().loopSeconds; ++second) {
         const bool labelled = second % every == 0;
         if (!labelled && !everySecond) continue;
         const float px = xAt(second * kSecond);
-        draw->AddLine({px, labelled ? barTop : barBottom - 6}, {px, barBottom}, IM_COL32(150, 155, 165, 160));
-        if (!labelled || px + 30 > at.x + size.x) continue;
+        draw->AddLine({px, labelled ? barTop : barBottom - ui(6)}, {px, barBottom}, IM_COL32(150, 155, 165, 160));
+        if (!labelled || px + ui(30) > at.x + size.x) continue;
         char text[24];
         std::snprintf(text, sizeof text, "%us", second);
-        draw->AddText({px + 2, at.y}, IM_COL32(200, 200, 205, 255), text);
+        draw->AddText({px + ui(2), at.y}, IM_COL32(200, 200, 205, 255), text);
         std::snprintf(text, sizeof text, "%u", second * kSecond);
-        draw->AddText({px + 2, barBottom + 2}, IM_COL32(140, 140, 150, 255), text);
+        draw->AddText({px + ui(2), barBottom + ui(2)}, IM_COL32(140, 140, 150, 255), text);
     }
 
     const auto mark = [&](const sim::Track& track) {
         for (const sim::Command& command : track.commands) {
             if (!command.touchesWorld()) continue;
             const float px = xAt(command.tick);
-            draw->AddTriangleFilled({px - 4, barTop}, {px + 4, barTop}, {px, barTop + 7}, IM_COL32(255, 90, 90, 255));
+            draw->AddTriangleFilled({px - ui(4), barTop}, {px + ui(4), barTop}, {px, barTop + ui(7)}, IM_COL32(255, 90, 90, 255));
         }
     };
     for (const sim::Track& track : sim.echoTracks()) mark(track);
     mark(sim.liveTrack());
     // Orange: what happens by itself, told and shown when the mouse is on its mark. A click
     // there moves through time like anywhere else on the bar.
-    float nearest = 7;
+    float nearest = ui(7);
     for (std::size_t n = 0; n < sim.incidents().size(); ++n) {
         const float px = xAt(sim.incidents()[n].tick);
-        draw->AddTriangleFilled({px - 6, barBottom}, {px + 6, barBottom}, {px, barBottom - 10},
+        draw->AddTriangleFilled({px - ui(6), barBottom}, {px + ui(6), barBottom}, {px, barBottom - ui(10)},
                                 IM_COL32(255, 170, 40, 255));
         const ImVec2 mouse = ImGui::GetMousePos();
-        if (mouse.y >= barBottom - 12 && mouse.y <= barBottom && std::abs(mouse.x - px) < nearest) {
+        if (mouse.y >= barBottom - ui(12) && mouse.y <= barBottom && std::abs(mouse.x - px) < nearest) {
             nearest = std::abs(mouse.x - px);
             result.event = static_cast<int>(n);
         }
@@ -2536,8 +2587,8 @@ Transport timeBar(const sim::Simulation& sim, bool& paused, int& speed, float x,
         const auto n = static_cast<std::size_t>(result.event);
         const sim::Incident& incident = sim.incidents()[n];
         const float px = xAt(incident.tick);
-        draw->AddTriangle({px - 9, barBottom + 2}, {px + 9, barBottom + 2}, {px, barBottom - 14},
-                          IM_COL32(255, 255, 255, 255), 2);
+        draw->AddTriangle({px - ui(9), barBottom + ui(2)}, {px + ui(9), barBottom + ui(2)}, {px, barBottom - ui(14)},
+                          IM_COL32(255, 255, 255, 255), ui(2));
         const auto* affected = sim.affectedBy(n);
         const std::string after = !hasHappened(sim, incident) ? "not yet"
                                   : !affected                 ? "happened"
@@ -2547,7 +2598,7 @@ Transport timeBar(const sim::Simulation& sim, bool& paused, int& speed, float x,
                           after.c_str());
     }
 
-    draw->AddLine({xAt(now), barTop - 2}, {xAt(now), barBottom + 2}, IM_COL32(255, 255, 255, 255), 2);
+    draw->AddLine({xAt(now), barTop - ui(2)}, {xAt(now), barBottom + ui(2)}, IM_COL32(255, 255, 255, 255), ui(2));
     ImGui::End();
     return result;
 }
@@ -2574,14 +2625,14 @@ std::unique_ptr<sim::Simulation> buildWorld(SDL_Window* window, SDL_Renderer* re
         char text[96];
         std::snprintf(text, sizeof text, "Building the world: %u entities, %u s", config.entityCount,
                       static_cast<unsigned>(waited / 1000));
-        SDL_SetRenderScale(renderer, 2, 2);
+        SDL_SetRenderScale(renderer, 2 * gUi, 2 * gUi);
         SDL_SetRenderDrawColor(renderer, 220, 225, 235, 255);
-        SDL_RenderDebugText(renderer, (middle - std::strlen(text) * 8.0f) / 2, (line - 30) / 2, text);
+        SDL_RenderDebugText(renderer, (middle / gUi - std::strlen(text) * 8.0f) / 2, (line / gUi - 30) / 2, text);
         SDL_SetRenderScale(renderer, 1, 1);
         // A block going to and fro: still at it.
         const float sweep = static_cast<float>(waited % 1600) / 800;
-        const SDL_FRect track{middle - 160, line + 10, 320, 6};
-        const SDL_FRect block{track.x + (sweep < 1 ? sweep : 2 - sweep) * 260, track.y, 60, 6};
+        const SDL_FRect track{middle - ui(160), line + ui(10), ui(320), ui(6)};
+        const SDL_FRect block{track.x + (sweep < 1 ? sweep : 2 - sweep) * ui(260), track.y, ui(60), ui(6)};
         SDL_SetRenderDrawColor(renderer, 50, 56, 68, 255);
         SDL_RenderFillRect(renderer, &track);
         SDL_SetRenderDrawColor(renderer, 90, 170, 255, 255);
@@ -2602,6 +2653,30 @@ std::shared_ptr<const sim::Taxonomy> loadTypes(const fs::path& file, std::string
     return sim::Taxonomy::builtin();
 }
 
+// Makes the interface `scale` times its size at 100%. Text is drawn anew at the size, not
+// stretched; the small fixed font only fits 100%, a scalable one takes over elsewhere.
+void scaleUi(float scale, ImFont* classic, ImFont* scalable) {
+    gUi = scale;
+    kListWidth = ui(340);
+    kPanelWidth = ui(390);
+    kTimeBarHeight = ui(108);
+    ImGuiStyle style;
+    ImGui::StyleColorsDark(&style);
+    style.ScaleAllSizes(scale);
+    style.FontSizeBase = 13;
+    style.FontScaleDpi = scale;
+    ImGui::GetStyle() = style;
+    ImGui::GetIO().FontDefault = std::abs(scale - 1) < 0.01f ? classic : scalable;
+}
+
+// How large the interface should be in a window: its monitor's scale times the setting, but
+// never so large that the side columns leave no room for the map.
+float wantedScale(float monitor, int percent, int windowWidth) {
+    const float wanted = monitor * static_cast<float>(percent) / 100;
+    const float room = static_cast<float>(windowWidth) / (340 + 390 + 260);
+    return std::clamp(wanted, 0.75f, std::max(0.75f, room));
+}
+
 int run(const Options& options) {
     fs::create_directories(options.settingsDir);
     const fs::path saved = options.settingsDir / "settings.json";
@@ -2620,7 +2695,18 @@ int run(const Options& options) {
     }
     SDL_Window* window = nullptr;
     SDL_Renderer* renderer = nullptr;
-    if (!SDL_CreateWindowAndRenderer("Chronography Prototype " CHRONO_VERSION " " CHRONO_BUILD " (stage 4)", 1460, 900, SDL_WINDOW_RESIZABLE,
+    // The window starts as large as the monitor's scale asks, or maximised if that is too
+    // large for the screen.
+    const SDL_DisplayID display = SDL_GetPrimaryDisplay();
+    const float startScale =
+        options.displayScale > 0 ? options.displayScale : std::max(1.0f, SDL_GetDisplayContentScale(display));
+    const int startWidth = static_cast<int>(1460 * startScale), startHeight = static_cast<int>(900 * startScale);
+    SDL_Rect usable{};
+    const bool tooLarge = options.frames == 0 && SDL_GetDisplayUsableBounds(display, &usable) &&
+                          (startWidth > usable.w || startHeight > usable.h);
+    if (!SDL_CreateWindowAndRenderer("Chronography Prototype " CHRONO_VERSION " " CHRONO_BUILD " (stage 4)",
+                                     tooLarge ? 1460 : startWidth, tooLarge ? 900 : startHeight,
+                                     SDL_WINDOW_RESIZABLE | (tooLarge ? SDL_WINDOW_MAXIMIZED : 0),
                                      &window, &renderer)) {
         std::fprintf(stderr, "Window creation failed: %s\n", SDL_GetError());
         return 1;
@@ -2635,6 +2721,16 @@ int run(const Options& options) {
     ImGui_ImplSDL3_InitForSDLRenderer(window, renderer);
     ImGui_ImplSDLRenderer3_Init(renderer);
     gFonts = viewer::loadFonts();
+    ImFont* const classicFont = ImGui::GetIO().Fonts->Fonts[0];
+    ImFont* const scalableFont = ImGui::GetIO().Fonts->AddFontDefaultVector();
+    const auto monitorScale = [&] {
+        const float scale = options.displayScale > 0 ? options.displayScale : SDL_GetWindowDisplayScale(window);
+        return scale > 0 ? scale : 1.0f;
+    };
+    // Also before the first frame, for the loading screen.
+    gUi = monitorScale() * static_cast<float>(active.uiScale) / 100;
+    gMap = monitorScale();
+    float scaledTo = 0;
 
     std::string typesNote;
     const auto types = loadTypes(fromUtf8(base ? base : "") / "types.json", typesNote);
@@ -2849,6 +2945,12 @@ int run(const Options& options) {
 
         int width = 0, height = 0;
         SDL_GetRenderOutputSize(renderer, &width, &height);
+        // Every frame, so that a move to another monitor or a change in Windows shows at once.
+        if (const float scale = wantedScale(monitorScale(), active.uiScale, width); scale != scaledTo) {
+            scaleUi(scale, classicFont, scalableFont);
+            scaledTo = scale;
+        }
+        gMap = monitorScale();
         const int floors = simulation->map() ? simulation->map()->floors() : 1;
         viewFloor = std::clamp(viewFloor, 0, floors - 1);
         const auto fit = [&] {
@@ -2864,10 +2966,10 @@ int run(const Options& options) {
         ImGui_ImplSDL3_NewFrame();
         ImGui::NewFrame();
         if (floors > 1) {  // the level slider, over the map's top left corner
-            ImGui::SetNextWindowPos({kListWidth + 20, 20});
+            ImGui::SetNextWindowPos({kListWidth + ui(20), ui(20)});
             ImGui::Begin("##floor", nullptr,
                          ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove);
-            ImGui::SetNextItemWidth(160);
+            ImGui::SetNextItemWidth(ui(160));
             ImGui::SliderInt("##level", &viewFloor, 0, floors - 1, "Floor %d");
             ImGui::SetItemTooltip("Which floor to look at. Page Up and Page Down.");
             ImGui::End();
@@ -2907,7 +3009,7 @@ int run(const Options& options) {
         }
         const auto under = [&](float x, float y) {
             return viewer::pickables(*simulation, view.toMap(x, y),
-                                     toMm(static_cast<float>(active.dotRadiusPixels) + 5),
+                                     toMm(mapPx(static_cast<float>(active.dotRadiusPixels) + 5)),
                                      view.floors > 1 ? view.floor : -1);
         };
         // A click follows what moves and inspects the rest; clicking the same spot again goes
@@ -3047,14 +3149,14 @@ int run(const Options& options) {
             std::any_of(affected.begin(), affected.end(),
                         [&](std::uint32_t t) { return t != 0 && t <= simulation->tick(); });
         drawMap(renderer, disc, view, *simulation, active.dotRadiusPixels, selected, hovered,
-                {active.allPaths, active.echoPaths ? &echoPaths : nullptr, static_cast<float>(active.pathWidth),
-                 static_cast<float>(active.echoPathWidth),
+                {active.allPaths, active.echoPaths ? &echoPaths : nullptr, mapPx(static_cast<float>(active.pathWidth)),
+                 mapPx(static_cast<float>(active.echoPathWidth)),
                  showHappened || (active.fadeOthers && anyAffected) ? &affected : nullptr,
                  showHappened ? Filter{} : picked, active.creaturePaths,
                  active.movingPaths, selectedSite, hoveredSite, spot, &crowd, &crowdSites,
-                 static_cast<float>(active.focusDotSize), static_cast<float>(active.focusPathWidth),
+                 mapPx(static_cast<float>(active.focusDotSize)), mapPx(static_cast<float>(active.focusPathWidth)),
                  &comers, active.comingNext, active.comingLater, showHappened,
-                 active.mapIcons && gFonts.symbols && view.pixelsPerMillimetre * 1000 >= kIconScale ? &icons : nullptr,
+                 active.mapIcons && gFonts.symbols && view.pixelsPerMillimetre * 1000 >= mapPx(kIconScale) ? &icons : nullptr,
                  object, active.relatedBuildings, active.relatedLines});
         if (chargeStart != 0) {
             SDL_SetRenderDrawColor(renderer, 255, 90, 90, 255);
@@ -3095,6 +3197,8 @@ int run(const Options& options) {
         active.relatedBuildings = draft.relatedBuildings;
         active.relatedLines = draft.relatedLines;
         active.dotRadiusPixels = draft.dotRadiusPixels;
+        // Not while its slider is held: that would move the slider from under the mouse.
+        if (!ImGui::IsAnyItemActive()) active.uiScale = draft.uiScale;
         if (active.vsync != draft.vsync) {
             active.vsync = draft.vsync;
             SDL_SetRenderVSync(renderer, active.vsync ? 1 : 0);
@@ -3235,9 +3339,9 @@ int run(const Options& options) {
         const auto percentile = [&](std::size_t percent) {
             return frameTimes.empty() ? 0.0 : frameTimes[(frameTimes.size() - 1) * percent / 100];
         };
-        std::printf("entities %u  frames %ld  avg frame %.2f ms  p99 frame %.2f ms  worst frame %.2f ms  ticks %ld  avg tick %.3f ms  max tick %.3f ms\n",
+        std::printf("entities %u  frames %ld  avg frame %.2f ms  p99 frame %.2f ms  worst frame %.2f ms  ticks %ld  avg tick %.3f ms  max tick %.3f ms  monitor scale %.2f  ui scale %.2f\n",
                     active.sim.entityCount, frame, frameTotalMs / static_cast<double>(frame - 1), percentile(99), percentile(100), steps,
-                    steps ? stepTotalMs / static_cast<double>(steps) : 0.0, stepMaxMs);
+                    steps ? stepTotalMs / static_cast<double>(steps) : 0.0, stepMaxMs, gMap, gUi);
     }
 
     ImGui_ImplSDLRenderer3_Shutdown();

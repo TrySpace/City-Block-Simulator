@@ -56,6 +56,7 @@ Settings loadSettings(const std::filesystem::path& file, const Settings& fallbac
     readFlag("fadeOthers", settings.fadeOthers);
     readNumber(json, "pathWidth", settings.pathWidth, 1, 8);
     readNumber(json, "echoPathWidth", settings.echoPathWidth, 1, 8);
+    readNumber(json, "uiScale", settings.uiScale, 75, 200);
     readNumber(json, "focusDotSize", settings.focusDotSize, 1, 16);
     readNumber(json, "focusPathWidth", settings.focusPathWidth, 1, 12);
     readFlag("comingNext", settings.comingNext);
@@ -76,7 +77,7 @@ bool saveSettings(const std::filesystem::path& file, const Settings& settings) {
         {"echoPaths", settings.echoPaths},          {"allPaths", settings.allPaths},
         {"creaturePaths", settings.creaturePaths},  {"movingPaths", settings.movingPaths},
         {"fadeOthers", settings.fadeOthers},        {"pathWidth", settings.pathWidth},
-        {"echoPathWidth", settings.echoPathWidth},
+        {"echoPathWidth", settings.echoPathWidth}, {"uiScale", settings.uiScale},
         {"focusDotSize", settings.focusDotSize}, {"focusPathWidth", settings.focusPathWidth},
         {"comingNext", settings.comingNext},           {"comingLater", settings.comingLater},
         {"mapIcons", settings.mapIcons},               {"relatedBuildings", settings.relatedBuildings},

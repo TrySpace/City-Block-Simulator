@@ -26,7 +26,7 @@ struct Fonts {
 inline Fonts loadFonts() {
     Fonts fonts;
     ImGuiIO& io = ImGui::GetIO();
-    io.Fonts->AddFontDefault();  // the first is what everything uses unless told otherwise
+    io.Fonts->AddFontDefaultBitmap();  // the first is what everything uses unless told otherwise
     const char* windows = SDL_getenv("SystemRoot");
     const std::filesystem::path folder = std::filesystem::path(windows ? windows : "C:\\Windows") / "Fonts";
     const auto add = [&](const char* name, const ImFontConfig* config = nullptr) -> ImFont* {
