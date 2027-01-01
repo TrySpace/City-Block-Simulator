@@ -85,6 +85,7 @@ Each entity type has their own general areas where they will move; NPCs walk or 
 ## Stage Five - Body Snatching
 Body-snatching is where you can takeover and control an NPC or creature and become visible in their world.
 Above zones can be used as areas where the player is not allowed to be; When snatching you can then walk around as an NPC that IS allowed to be there; and you won't alert other NPCs in your same class as long as you don't do really weird things.
+Snatching allows you to interact with objects in the physical world. However your etherial body cannot move through solid objects; to get through certain smaller spaces this requires snatching a small creature, which you are only able to later when you have progressed and collected a certain amount of XP-like items. At first you are able to snatch large creatures and NPCs of humanoid size (a bit bigger than your own size).
 You can snatch a body from a close distance. When not snatching you are invisible to the physical world.
 When you stop snatching the NPC will be left there, status confused, and will take some time readjusting, and then try to go back to where it would normally have been during the predetermined simulation loop; if that's far away it might run to catch up. In the case where it can never physically catch up, it will just adjust its schedule and still try to do the things it planned. This is the player affect/conflict-resolution layer.
 NPCs will respond with different symbols or emotes above their heads to indicate their status. We can start with emojis and later replace the used set with custom icons in the style that fits the game.
@@ -108,11 +109,23 @@ Monitor and report.
 
 
 ## Final Stages
-Implement simulation with the 3D layer of existing game engine. Probably want to test several to see how each one runs. Unreal, Unity, Godot, and three.js
+Implement our simulation into Unreal Engine 5.9
 
-The first iteration will be a very simplified version; very abstract objects, entities and NPCs based in the alien experimentation/prototyping dimension.
+### Level
+The first level will be in the very abstract alien dimension; with very abstract objects, alien entities in the controlled prototyping dimension.
 
-Snatching visual toggle, when in your etherial form, the physical world is a bit foggier, once body-snatching the world turns normal; as you it from their eyes.
+### Controls
+Primarily third person (might implement 1st person toggle later as long as this doesn't mess up/requires changing existing interaction too much)
+
+### Interface
+Immersive interface, minimal onscreen HUD elements, if any.
+
+#### Snatching
+Snatching shows your etherial form disappearing like a cloud being sucked into the NPC/creature you are snatching.
+Snatching has a visual difference between when in your etherial form: the physical world looks a bit foggier, more etherial, once body-snatching the world turns normal; as you see it from their eyes. Some things might be only visible to you in the world from the etherial form.
+
+### Mechanics
+In the tutorial, you might move around etherial objects because we are in the etherial realm, but later when you switch between ether and physical reality you might have to snatch NPCs to grab physical objects.
 
 
 # Levels
