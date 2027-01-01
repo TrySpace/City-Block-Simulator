@@ -12,6 +12,7 @@
 #include "session.h"
 #include "settings.h"
 #include "sim/routes.h"
+#include "sim/random.h"
 #include "sim/simulation.h"
 
 namespace {
@@ -45,7 +46,7 @@ void routesAreWellFormed() {
             ok = ok && (s.entities()[i].kind != sim::EntityKind::StaticObject || route.size() == 2);
             for (std::size_t w = 0; ok && w < route.size(); ++w) {
                 const auto& p = route[w].position;
-                ok = p.x >= 0 && p.x <= 200'000 && p.y >= 0 && p.y <= 200'000 && p.z == 0 &&
+                ok = p.x >= 0 && p.x <= 200'000 && p.y >= 0 && p.y <= 200'000 && (p.z == 0 || s.entities()[i].kind == sim::EntityKind::MovingObject) &&
                      (w == 0 || route[w].tick > route[w - 1].tick);
             }
         }
@@ -107,6 +108,148 @@ void quietLoopsRepeat() {
     CHECK(other.lastLoopChecksum() != first);
 }
 
+// Types inherit from their parents, may override, and a broken file is refused with a reason.
+void typesInherit() {
+    const auto types = sim::Taxonomy::builtin();
+    const std::uint8_t dog = types->find("dog"), creature = types->find("creature"), car = types->find("car");
+    CHECK(dog != sim::kNoType && creature != sim::kNoType && car != sim::kNoType);
+    CHECK(types->isA(dog, creature) && !types->isA(creature, dog) && types->isA(dog, 0));
+    CHECK((*types)[dog].living && !(*types)[dog].phones && !(*types)[dog].medical);  // from "creature"
+    CHECK((*types)[dog].slowest == 30 && (*types)[dog].catchUp == 133);              // own and inherited
+    CHECK((*types)[car].kind == sim::EntityKind::MovingObject && !(*types)[car].living);
+    CHECK((*types)[types->find("cafe")].role == sim::Role::Leisure);  // overrides "commercial"
+    CHECK(!types->variantOf(dog, 7).empty() && types->variantOf(car, 7).empty());
+
+    std::string error;
+    CHECK(!sim::Taxonomy::parse("not json", error) && !error.empty());
+    CHECK(!sim::Taxonomy::parse(R"({"types":[{"id":"a"},{"id":"b","parent":"c"}]})", error));
+    CHECK(!sim::Taxonomy::parse(R"({"types":[{"id":"a"},{"id":"a","parent":"a"}]})", error));
+    CHECK(!sim::Taxonomy::parse(R"({"types":[{"id":"a","kind":"ghost"}]})", error));
+
+    // A world built from other types: only what they describe.
+    const auto cats = sim::Taxonomy::parse(
+        R"({"types":[{"id":"e"},{"id":"cat","parent":"e","kind":"creature","weight":1,"living":true,
+            "speed":[20,40],"movement":"wander"}]})",
+        error);
+    CHECK(cats);
+    if (!cats) return;
+    const sim::Simulation s({50, 10, 1, 200}, cats);
+    bool allCats = s.places().empty();
+    for (const sim::Entity& e : s.entities()) allCats = allCats && e.type == 1;
+    CHECK(allCats);
+}
+
+// People's plans have activities, and a blast leaves feelings behind that go with the loop.
+void activitiesAndMoods() {
+    sim::Simulation s({1000, 60, 1, 200});
+    int activities[sim::kActivityCount] = {};
+    for (int tick = 0; tick < 900; ++tick) s.step();
+    for (std::size_t i = 0; i < s.entities().size(); ++i) {
+        if (s.entities()[i].kind == sim::EntityKind::Npc) ++activities[static_cast<int>(s.activityOf(i))];
+    }
+    for (const int count : activities) CHECK(count > 0);
+    act(s, {sim::Command::explode(100'000, 100'000, 60'000)});
+    bool shaken = false, distressed = false, unfeeling = true;
+    for (std::size_t i = 0; i < s.entities().size(); ++i) {
+        shaken = shaken || (s.moodOf(i) & sim::kShaken);
+        distressed = distressed || (s.moodOf(i) & sim::kDistressed);
+        if (!s.types()[s.entities()[i].type].living) unfeeling = unfeeling && s.moodOf(i) == 0;
+    }
+    CHECK(shaken && distressed && unfeeling);
+    while (s.loopsCompleted() == 0) s.step();
+    bool calm = true;
+    for (std::size_t i = 0; i < s.entities().size(); ++i) calm = calm && s.moodOf(i) == 0;
+    CHECK(calm);
+}
+
+// Paths go round walls, through gaps, and keep cars on roads.
+void pathsGoRound() {
+    const auto types = sim::Taxonomy::builtin();
+    sim::MapData map;
+    map.sizeMetres = 50;
+    sim::MapThing wall;
+    wall.type = types->find("fence");
+    wall.shape = sim::Shape::Line;
+    wall.radius = 200;
+    wall.points = {{25'000, 0, 0}, {25'000, 40'000, 0}};  // open at the bottom
+    map.things = {wall};
+    sim::Nav nav(map, *types);
+    const sim::Vec3i from{10'000, 10'000, 0}, to{40'000, 10'000, 0};
+    CHECK(!nav.clear(from, to));
+    const auto check = [&](const std::vector<sim::Vec3i>& way) {
+        bool ok = !way.empty() && way.back() == to;
+        sim::Vec3i here = from;
+        std::int64_t length = 0;
+        for (const sim::Vec3i& p : way) {
+            ok = ok && nav.clear(here, p);
+            length += sim::distance(here, p);
+            here = p;
+        }
+        return ok && length > 60'000 && length < 90'000;  // down, through and back up
+    };
+    CHECK(check(nav.path(from, to)));
+    const int anchor = nav.addAnchor(to);
+    CHECK(check(nav.pathToAnchor(from, anchor)));
+    CHECK(check(sim::smoothed(from, nav.path(from, to), &nav)) );
+}
+
+// Every predefined map: nobody's plan walks through anything solid, many live in the big
+// buildings, and a loop with a blast replays and survives a save.
+void mapsWork() {
+    const auto types = sim::Taxonomy::builtin();
+    CHECK(types->maps().size() >= 3);
+    for (std::uint32_t number = 1; number <= types->maps().size(); ++number) {
+        sim::SimConfig config{300, 60, 1, 200};
+        config.map = number;
+        sim::Simulation s(config);
+        CHECK(s.map() && s.config().mapSizeMetres == s.map()->sizeMetres);
+        CHECK(!s.places().empty());
+        const sim::Nav nav(*s.map(), *types);
+        const std::int32_t edge = s.config().mapSizeMetres * 1000;
+        int inside = 0, points = 0;
+        bool ordered = true;
+        for (std::size_t i = 0; i < s.entities().size(); ++i) {
+            const auto route = s.routeOf(i);
+            ordered = ordered && route.front().tick == 0 && route.back().tick == s.loopTicks() &&
+                      route.front().position == route.back().position;
+            for (std::size_t w = 0; w < route.size(); ++w) {
+                const sim::Vec3i p = route[w].position;
+                ordered = ordered && p.x >= 0 && p.y >= 0 && p.x <= edge && p.y <= edge &&
+                          (w == 0 || route[w].tick > route[w - 1].tick);
+                ++points;
+                inside += nav.blocked(p);
+            }
+        }
+        CHECK(ordered);
+        CHECK(inside * 200 < points);  // corners may graze a cell now and then
+        const auto blast = [&] {
+            stepTo(s, 200);
+            act(s, {sim::Command::explode(edge / 2, edge / 2, edge / 4)});
+            stepTo(s, 900);
+        };
+        blast();
+        const auto first = s.stateChecksum();
+        s.seekTo(100);
+        stepTo(s, 900);
+        CHECK(s.stateChecksum() == first);
+        const auto file = std::filesystem::temp_directory_path() / "chrono_map_test.session";
+        CHECK(viewer::writeSession(file, viewer::capture(s, {})).has_value());
+        std::string error;
+        const auto session = viewer::loadSession(file, error);
+        CHECK(session.has_value());
+        if (session) {
+            sim::Simulation again(session->config);
+            again.load(session->echoes, session->live, session->loopsCompleted);
+            CHECK(again.adoptSnapshots(session->snapshots));
+            again.seekTo(session->tick);
+            CHECK(again.stateChecksum() == session->checksum);
+        }
+        std::filesystem::remove(file);
+        while (s.loopsCompleted() < 3) s.step();
+        CHECK(s.mismatches() == 0);
+    }
+}
+
 // Same numbers on every machine and build type. If this fails after an intended change
 // to routes, rules or hashing, update the value; otherwise determinism is broken.
 void knownChecksum() {
@@ -119,7 +262,7 @@ void knownChecksum() {
     s.step();
     const auto got = s.lastLoopChecksum().value_or(0);
     std::printf("reference loop checksum %016llx\n", static_cast<unsigned long long>(got));
-    CHECK(got == 0x7264aa948b367887ULL);
+    CHECK(got == 0x49f1ef9a879fc5bcULL);
 }
 
 // What was done in one loop is done again by an Echo in every later loop.
@@ -192,12 +335,12 @@ void explosions() {
     }
     CHECK(onlyInside);
     CHECK(hit > 50);
-    stepTo(s, 50 + sim::kKnockTicks + sim::kStunTicks + 2);
+    stepTo(s, 50 + sim::kKnockTicks + sim::kStunTicks + sim::kTicksPerSecond + 2);
     bool asExpected = true;
     for (std::size_t i = 0; i < s.entities().size(); ++i) {
         if (sim::distance(centre, before[i]) > 30'000) continue;
         const auto kind = s.entities()[i].kind;
-        const bool object = kind == sim::EntityKind::StaticObject || kind == sim::EntityKind::RollingObject;
+        const bool object = kind == sim::EntityKind::StaticObject || kind == sim::EntityKind::MovingObject;
         const auto state = s.entities()[i].state;
         const auto condition = s.entities()[i].condition;
         if (object) asExpected = asExpected && state == sim::EntityState::Displaced &&
@@ -508,6 +651,43 @@ void snapshotsStayUntilTheFutureChanges() {
     CHECK(s.stateChecksum() == changed && changed != late);
 }
 
+// Several loops of the same inputs, played straight and played while skipping around, end
+// every loop in the same state.
+void skippingAroundChangesNothing() {
+    const sim::SimConfig config{500, 30, 9, 100};
+    sim::Simulation straight(config), skipping(config);
+    sim::Random random(3);
+    for (std::uint32_t loop = 0; loop < 6; ++loop) {
+        std::vector<std::pair<std::uint32_t, sim::Command>> script;
+        for (std::uint32_t tick = 10; tick < 880; tick += static_cast<std::uint32_t>(random.between(30, 120))) {
+            script.emplace_back(tick, random.between(0, 3) == 0
+                                          ? sim::Command::explode(random.between(0, 100'000),
+                                                                  random.between(0, 100'000), 15'000)
+                                          : sim::Command::move(random.between(-1, 1), random.between(-1, 1)));
+        }
+        const auto play = [&](sim::Simulation& s, bool skip) {
+            std::size_t next = 0;
+            while (s.tick() < s.loopTicks() - 1) {
+                if (next < script.size() && s.tick() == script[next].first) s.queue(script[next++].second);
+                s.step();
+                // After each input, look back and return: the recording must carry on as before.
+                if (skip && s.tick() % 97 == 0) {
+                    const std::uint32_t now = s.tick();
+                    s.seekTo(static_cast<std::uint32_t>(random.between(0, static_cast<std::int32_t>(now))));
+                    s.seekTo(now);
+                }
+            }
+            const std::uint64_t state = s.stateChecksum();
+            s.step();
+            return state;
+        };
+        // The skipping run draws its skips from the same generator, after the script.
+        CHECK(play(straight, false) == play(skipping, true));
+    }
+    CHECK(straight.mismatches() == 0 && skipping.mismatches() == 0);
+    CHECK(straight.lastLoopChecksum() == skipping.lastLoopChecksum());
+}
+
 // More entities or a longer loop leave what was already there as it was.
 void worldsGrowWithoutChanging() {
     const sim::Simulation small({100, 60, 3, 200}), crowded({200, 60, 3, 200}), longer({100, 150, 3, 200});
@@ -520,7 +700,7 @@ void worldsGrowWithoutChanging() {
         }
         // Standing things are one long segment, so compare where they are, second by second.
         for (std::uint32_t tick = 0; sameStart && tick <= small.loopTicks(); tick += 30) {
-            if (small.entities()[i].kind == sim::EntityKind::RollingObject) break;
+            if (small.entities()[i].kind == sim::EntityKind::MovingObject) break;
             sameStart = viewer::plannedAt(small, i, tick) == viewer::plannedAt(longer, i, tick);
         }
     }
@@ -650,6 +830,10 @@ int main() {
     routesAreWellFormed();
     quietLoopsRepeat();
     knownChecksum();
+    typesInherit();
+    activitiesAndMoods();
+    pathsGoRound();
+    mapsWork();
     interferenceReplays();
     holdAndReturn();
     explosions();
@@ -661,6 +845,7 @@ int main() {
     scenariosRun();
     sessionsRoundTrip();
     snapshotsStayUntilTheFutureChanges();
+    skippingAroundChangesNothing();
     worldsGrowWithoutChanging();
     reshapingReplays();
     shortEchoesStandStill();

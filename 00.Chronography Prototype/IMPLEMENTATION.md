@@ -1,5 +1,5 @@
-# Implementation: stages 1 and 2
-Status: both built and tested on 2027-01-01. Build commands are in `stack/LIBRARIES.md`.
+# Implementation: stages 1 to 4
+Status: stages 1 to 3 built and tested on 2027-01-01, stage 4 in progress (0.10: types and statuses; 0.11: maps and path finding). Build commands are in `stack/LIBRARIES.md`.
 
 ## Decisions
 - C++ simulation library, separate from a small SDL + Dear ImGui viewer. Language rules in `stack/CPP.md`.
@@ -28,7 +28,8 @@ NPC properties (relationships, home, work, safe spaces and more) will grow into 
 - Stage 2: objects thrown by an explosion stay where they land; NPCs and creatures walk back.
 
 ## Layout
-- `sim/core`: simulation library (`types.h`, `random.h`, `routes.*`, `player.*`, `simulation.*`). No UI, graphics or file access.
+- `sim/core`: simulation library (`types.h`, `random.h`, `taxonomy.*`, `map.h`, `nav.*`, `routes.*`, `player.*`, `simulation.*`). No UI, graphics or file access.
+- `sim/data`: `types.json` and `maps/*.json`, built into the core.
 - `sim/viewer`: SDL + ImGui application (`main.cpp`), settings and crash marker (`settings.*`), click picking (`pick.h`).
 - `sim/tests`: `sim_tests` (determinism, interference, rewind, settings, picking) and `sim_bench` (core timings), both without a window.
 - `sim/config/defaults.json`: default settings, copied next to the viewer when it is built.
@@ -43,41 +44,63 @@ NPC properties (relationships, home, work, safe spaces and more) will grow into 
 |---|---|---|
 | `Vec3i` | int32 x, y, z in millimetres (z is 0 for now) | 12 |
 | `Waypoint` | uint32 tick, `Vec3i` position | 16 |
-| `EntityKind` (uint8 enum) | `Npc`, `Creature`, `StaticObject`, `RollingObject` | 1 |
+| `EntityKind` (uint8 enum) | `Npc`, `Creature`, `StaticObject`, `MovingObject`: how it is simulated | 1 |
+| `Activity` (uint8 enum) | `AtHome`, `Working`, `Studying`, `Shopping`, `FreeTime`, one per waypoint | 1 |
+| `Mood` (bits) | `Shaken`, `Distressed`, `Grieving`, one byte per entity | 1 |
 | `EntityState` (uint8 enum) | `Neutral`, `Held`, `Knocked`, `Returning`, `Displaced`, `SeekingCare`, `Resting`, `CallingAmbulance`, `CallingFriend`, `GoingHome` | 1 |
 | `Condition` (uint8 enum) | `Healthy`, `Injured`, `Dead` | 1 |
-| `PlaceKind` (uint8 enum) | `Hospital`, `Clinic` | 1 |
-| `Place` | kind, position | 16 |
-| `Entity` | uint32 id, first waypoint, waypoint count; state, kind, condition (+1 padding) | 16 |
+| `TypeInfo` | one type of the taxonomy, see Types | |
+| `Place` | type, position | 16 |
+| `Entity` | uint32 id, first waypoint, waypoint count; state, kind, condition, type | 16 |
 | `Motion` | from and to `Waypoint`, replaces the plan while not neutral | 32 |
 | `CommandType` (uint8 enum) | `Move`, `Hold`, `Release`, `Explode` | 1 |
 | `Command` | uint32 tick, type, move x and y, three int32 arguments | 20 |
 | `Avatar` | position, move x and y, uint16 speed, uint64 path hash | 24 |
 | `SimConfig` | entity count, loop seconds, seed, map size | 24 |
 
-- Friends: two uint32 ids per entity (8 bytes), in their own table. A disturbed entity costs 40 bytes per snapshot.
+- Friends: two uint32 ids per entity (8 bytes), in their own table. A disturbed entity costs about 40 bytes per snapshot.
 - All waypoints are in one shared array; each entity owns a slice. Per entity there is also a segment cursor (4 bytes), position (12) and `Motion` (32).
-- Names are derived from the id and kind and not stored.
+- Names and breeds are derived from the id and type and not stored.
 - A route starts at tick 0, ends on the last tick where it started, and has strictly increasing ticks. Between waypoints the position is an integer linear tween; standing still is two equal waypoints.
+
+## Types
+Everything in the world has a type, in a tree in `sim/data/types.json`: Entity, then NPCs, creatures, objects, buildings, and terrain and infrastructure, each split further (an NPC by occupation, a creature by group and species).
+
+- A type takes every value from its parent unless it gives its own: kind, colour, what it can do (`living`, `phones`, `grieves`, `medical`), speeds, movement, the role of a building, the day of an occupation, breeds. A new species or building is one line in the file.
+- This is the inheritance of a game engine's class tree, done in data and not in C++ classes. The tree is flattened once when loaded; an entity stores only its type number, so entities stay 16 bytes of flat data, which keeps snapshots, saves and determinism simple. C++ classes with virtual functions would put a pointer in every entity and spread the rules over many files, with no gain while types differ only in values.
+- The file is built into the core. The viewer uses the `types.json` beside the program if it is there and valid, so it can be edited without rebuilding; a broken file is reported in the Debug panel and the built-in one is used.
+- A save records which types and maps it was made with and is refused under others, as the world would differ.
+- At most 255 types. Rules are still code; the file only sets their values.
 
 ## Entities
 - Seeded SplitMix64, one stream per entity, so changing the entity count keeps existing routes.
-- 60% NPCs. Eight in ten travel: 1.2 to 2.4 m/s between places anywhere on the map, pause up to 2 s, home by the end of each 60 s chapter. One in ten potters near home (0.8 to 2.0 m/s, steps up to 25 m, pause up to 5 s), one in ten stays put.
-- 20% creatures: 0.5 to 3.0 m/s in hops up to 10 m, pause up to 2 s.
-- 15% static objects; 5% rolling tubes that roll 3 to 12 m back and forth at 1 to 3 m/s.
+- The type is drawn by `weight` down the tree: 60% NPCs, 20% creatures, 20% objects (static props, items, and moving objects).
+- NPCs live their loop in 60 s chapters, each from home and back, with one activity per chapter drawn from their occupation's day: at home (half of the time pottering about), working or studying (always the same building), shopping (any shop), free time (a park or cafe, or roaming). A place too far to reach and return from in a chapter is only headed towards.
+- Creatures hop up to 10 m with pauses. Moving objects: a rolling tube goes 3 to 12 m to and fro in any direction, a car drives a rectangle of 10 to 40 m sides, an elevator goes up 2 to 6 floors of 3 m and back.
+- Open ground has no homes as buildings: an entity's home is where its route starts.
+
+## Maps and path finding
+- A predefined map (`sim/data/maps/*.json`, metres) is a list of things: boxes, circles and lines of a type, with `residents` for homes. Maps are built in; changing one needs a rebuild. "Open ground" (map 0) has random places and nothing in the way.
+- Maps: Town square (120 m, made for 300; a skyscraper of 300 shares against 4 per house), Obstacle course (200 m, 1,000; houses, hills, fences, trees), Bottlenecks (100 m, 200; a river with two crossings, a walled school with one gate, a zigzag before the offices).
+- Types that are `solid` block walking, `paved` ones are preferred (price 10 against 14 per cell) and cars keep to them (60 off road). Players are ethereal and pass through.
+- Grid: cells of 0.5 m, larger above 150 m (edge / 300). Solid things grow by 0.3 m, and a thin wall always closes the cells it runs between.
+- Long walks go to anchors (every building door and park, plus 16 spots): each anchor gets a flow field, one byte a cell, made when first needed, so any number of walkers to it cost one search. Other walks: straight if clear and under 12 m, else A*. Both are straightened where the view is clear. A walled-off destination is walked to straight.
+- Corners are rounded with a curve of five points, on open ground too; potterers pick the hop that turns least.
+- A disturbed entity on a map follows a way of several points (kept in snapshots and saves). Getting up after a blast is spread over a second so that not everyone searches on the same tick.
 
 ## Interference
-- Hold stops an entity. Release sends it in a straight line to the earliest point where it can meet its plan (running 3 m/s, creatures 4 m/s). If it cannot get home in time it stays `Returning` until the loop restarts.
+- Hold stops an entity. Release sends it in a straight line to the earliest point where it can meet its plan (at the type's `catchUp` speed). If it cannot get home in time it stays `Returning` until the loop restarts.
 - Explosion: everything in the radius is thrown up to 5 m outwards (0.5 s). NPCs and creatures lie stunned for 2 s and then return; objects stay (`Displaced`). Radius: 2 m plus 30 m per second of holding.
 - The last interaction wins: commands on one tick apply oldest version first.
 
 ## Injury and death (first, simple example)
+- Feelings last until the loop restarts: survivors in the blast are shaken; the living just outside a blast that killed are distressed (NPCs and creatures); friends of the dead grieve. Creatures have no phone and no friends, so they only feel it.
 - Explosion radius: NPCs and creatures in the inner third die, in the middle third are injured, in the outer third are only knocked down. Objects have no health.
 - Injured: after the stun an NPC goes to the hospital, the nearest clinic or home (fixed per NPC by the seed); creatures go home. They limp at half speed and then rest there until the loop restarts.
 - Dead: lie where they landed and cannot be held.
 - Witnesses: healthy NPCs up to 15 m outside a blast that killed someone stand for 5 s calling an ambulance (every third) or a friend, then return to their plan.
 - Friends: NPCs form circles of three by the seed. Friends of the dead who were not hit go home at once and stay.
-- Places: one hospital and two clinics, placed by the seed.
+- Places: the buildings and parks that have a `count` in `types.json`, placed by the seed.
 - Not yet: ambulances or visits arriving, healing, healthy NPCs leaving the area, replanned days (stage eight).
 
 ## How events chain
@@ -162,28 +185,29 @@ What the design in `../MECHANICS.md` needs, and what is there:
 ## Versions
 - One 0.x per build handed over, for the viewer; 0.x.y for a fix to that build. The number is `VERSION` in `sim/CMakeLists.txt` and shows in the window title. The `Version` line in the plan files is the plan's own.
 - A Release build writes `builds/v<version>/sim_viewer_v<version>.exe`, so earlier versions stay runnable. `builds/` is local and not in git.
-- 0.1 stage 1; 0.2 first stage 2 (title still says stage 1); 0.3 injury, status patterns, legend; 0.4 hover paths, Shift speed, sortable list and tabs; 0.5 Enter applies, zoom; 0.6 time bar, scenarios, path toggles, travelling NPCs; 0.7 sessions on disk, path width, highlight, random blasts; 0.8 player controls on the time bar, live entity count and loop length, blast circles, smaller saves; 0.8.1 snapshots kept and saved, saving in the background.
+- 0.1 stage 1; 0.2 first stage 2 (title still says stage 1); 0.3 injury, status patterns, legend; 0.4 hover paths, Shift speed, sortable list and tabs; 0.5 Enter applies, zoom; 0.6 time bar, scenarios, path toggles, travelling NPCs; 0.7 sessions on disk, path width, highlight, random blasts; 0.8 player controls on the time bar, live entity count and loop length, blast circles, smaller saves; 0.8.1 snapshots kept and saved, saving in the background; 0.9 stage three: stress benchmark, faster path drawing, separate Echo path width; 0.10 stage four, first part: types in a file, statuses in groups, activities, legend filter; 0.11 predefined maps, path finding, smoother routes.
 - The crash marker is per version from 0.7. Running two viewers of the same version at once (or two before 0.7) makes the second think the first crashed: it loads the defaults and overwrites the saved settings.
 
 ## Viewer
 - Mouse wheel zooms around the pointer (1x to 40x); dragging with the middle button moves the map.
 - "View" settings (speed of the player, dot size, path width, paths, highlight, VSync) apply at once. "World" settings need Apply or Enter.
 - Player controls under the map: restart the world, back to the start of the loop, -1 s, play or pause, +1 s, playback speed. Below them the time bar: drag to any tick of the current loop, red marks where a player changed the world. A jump restores the nearest snapshot and replays at most 5 s; past what has been played, it simulates. Earlier loops cannot be scrubbed.
-- "Echo paths" draws where each Echo walks; "All NPC paths" draws every NPC's planned route (7.4 ms a frame at 10,000 entities against 3.9 ms without; 1.0 ms at 1,000). "Path width" sets their thickness (1 to 8 pixels).
+- "Echo paths" draws where each Echo walks; "All NPC paths" draws every NPC's planned route for the minute being played. "NPC path width" and "Echo path width" set their thickness (1 to 8 pixels).
 - "Highlight affected" (on by default): once a player has affected anything, everything not affected this loop is faded.
 - Stepping or dragging through time pauses.
 - "Release build" or "Debug build" and the version show in the window title and at the top of the Debug panel.
 - Test scenarios (`viewer/scenarios.h`) restart the world with a loop of 60 s and two ready-made Echoes, then give a fixed list of commands: a blast in the middle, seeking care, a friend's bad news, an Echo's blast, and a chain of seven blasts. Restart returns to your settings. `sim_tests` runs each one.
 - Blasts of the current loop are drawn as filled circles that flash and then stay faint until the loop ends.
 - Random blasts: one small, one large, or eight half a second apart, at random places. They are recorded as ordinary commands.
-- Dot colour says what something is (NPC blue, creature green, object grey, tube brown). Status is a line pattern around it (`symbols.h`); injured has a red plus, dead a red cross. The legend under the entity list shows all of them. Live player a pink diamond, Echoes purple.
+- Dot colour comes from the type (NPCs blue, creatures green, objects grey, cars red and so on). Behaviour is a line pattern around it (`symbols.h`); injured has a red plus, dead a red cross; feelings are small squares above right (shaken yellow, distressed orange, grieving purple). Live player a pink diamond, Echoes purple.
+- The legend under the entity list is a tree: You (with each Echo, numbered), the types from `types.json` with their counts, then physical status, emotional status, current behaviour and activity. Clicking a row fades everything that does not match and leaves only matches in the list. One pick per group; picks from different groups combine. Clicking again, or "Show everything", undoes it. Buildings are highlighted only when a building type is the one pick.
 - Left click selects and holds or releases; hold the right button for an explosion; list rows only select. Space pauses.
 - Hovering an entity, on the map or in the list, shows its planned route and where it is heading. The selected entity keeps showing its own.
 - Entity list: sortable by name, X, Y or status (reordered four times a second). Tabs show the NPCs with one status (neutral, returning, injured, dead and so on); a tab only exists while some NPC has that status.
 - "Returning" is drawn as a circle with an arrow head.
 - Debug panel: statistics, view and world settings, scenarios, random blasts, sessions, the selected entity.
 - Limits: 1 to 200,000 entities, map 10 to 10,000 m.
-- Command line: `--settings-dir <dir>`, `--frames <n>`, `--screenshot <file.bmp>`, `--select <index>`, `--demo 1`, `--hover <index>`, `--zoom <factor>`.
+- Command line: `--settings-dir <dir>`, `--frames <n>`, `--screenshot <file.bmp>`, `--select <index>`, `--demo 1`, `--hover <index>`, `--zoom <factor>`, `--fixed-step 1` (one frame is one tick, for timings).
 
 ## Settings
 - Saved as `settings.json` in `%APPDATA%\Chronography\Prototype` and restored on start.
@@ -191,17 +215,41 @@ What the design in `../MECHANICS.md` needs, and what is there:
 - Crash recovery: `running.marker` exists while the app runs. If it is still there at start (crash, kill, hang), defaults are loaded and the panel says so. Running two viewers at once also triggers this.
 
 ## Measurements
-Ryzen 5 1600, RTX 3070, 32 GB, Release build, 60 s loop, 200 m map. A tick has 33 ms available.
+Stage three report. Ryzen 5 1600, RTX 3070, 32 GB, Release build, 200 m map. A tick has 33 ms; a frame has 16.7 ms at 60 a second. The target is 1,000 entities.
 
-| Entities | Quiet tick | Explosion 40 m, worst tick | Whole map, worst tick | Snapshots per loop, whole map | Rewind, worst | World data |
-|---|---|---|---|---|---|---|
-| 1,000 | 0.016 ms | 0.2 ms | 0.3 ms | 0.44 MB | 2 ms | 0.2 MB |
-| 10,000 | 0.16 ms | 1.6 ms | 1.6 ms | 4.4 MB | 19 ms | 2 MB |
-| 100,000 | 2.6 ms | 17 ms | 16 ms | 44 MB | 170 ms | 20 MB |
+Core, 60 s loop (`sim_bench --profile <count>`):
 
-- A whole-map explosion is now cheaper per tick (many die and plan no way back), but snapshots are larger because resting and dead entities all count as disturbed.
-- Viewer frame with VSync off and the demo script: about 6 ms at 10,000 entities (status patterns included).
-- Not yet measured on an older PC.
+| | 1,000 | 10,000 | 100,000 |
+|---|---|---|---|
+| Building the world | 3 ms | 27 ms | 0.27 s |
+| World in memory | 0.6 MB | 2.4 MB | 24 MB |
+| Worst tick, one blast | 0.3 ms | 3 ms | 33 ms |
+| Worst tick, 21 Echoes blasting at once | 2 ms | 20 ms | 205 ms |
+| Last tick of a loop (restart) | 0.1 ms | 0.4 ms | 6 ms |
+| Changing the entity count mid-loop | 22 ms | 0.23 s | 3.3 s |
+
+Viewer, 30-minute loop, all paths drawn, VSync off (`stress.ps1`): 1,000 entities 2 ms a frame (99 in 100 under 4 ms); 10,000 entities 13 ms (99 in 100 under 21 ms).
+
+Since 0.11 the obstacle course is measured too. 1,000: 1 s to build, worst tick 10 ms. 3,000: 2 s, 26 ms. It buckles from about 5,000 (38 ms a tick; at 10,000 77 ms and 23 ms a frame), from many ways being searched soon after a blast, so the script tries it at 1,000 and 3,000. Open ground still holds at 10,000. Numbers per build are in `BENCHMARKS.md`.
+
+- **Bottleneck found and fixed:** drawing whole routes of a long loop. With a 30-minute loop "All NPC paths" took 11 ms a frame at 1,000 and 104 ms at 10,000. It now draws the minute being played, and Echo paths are reduced to their corners.
+- The core needs no work at 1,000 or 10,000. At 100,000 it goes over a tick's time when blasts stack up, so the stress benchmark stops at 10,000.
+- Memory does not grow: 200 rounds of building, playing, seeking, saving and loading (`sim_bench --soak`) ended 0.4 MB apart after the first 20.
+- Determinism: skipping around six loops gives the same state at the end of each as playing them straight (`sim_tests`), and the stress runs have no mismatches.
+- Left out because nothing calls for them: byte packing, particle offload, compute shaders, streaming.
+- Not measured on an older PC.
+
+### A 24-hour save
+The viewer's longest loop is 1 hour; measured once with the limit raised for the test.
+
+| One 24-hour loop | 50 entities, 50 m | 1,000, 200 m |
+|---|---|---|
+| Session file | 36 MB | 640 MB |
+| of which snapshots | 26 MB | 498 MB |
+| Memory while running | 66 MB | 920 MB |
+| Saving (other thread) / loading | 0.4 s / 0.5 s | 8 s / 9 s |
+
+Snapshots grow faster than the time played, because hurt and dead entities pile up within a loop. At 10,000 expect several GB (not measured). 24 hours of play as 48 loops of 30 minutes is far smaller: each loop adds only its inputs, about 18 kB for a move every 2 s.
 
 ## Not checked yet
 - Real mouse clicks, hovering, tabs, column sorting, right-button charging, WASD with Shift and the panel buttons have not been exercised by hand. The core behaviour behind them is tested, and a scripted run shows it in the viewer.

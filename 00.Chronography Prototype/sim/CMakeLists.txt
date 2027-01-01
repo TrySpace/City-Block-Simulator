@@ -2,7 +2,7 @@
 # Targets: sim_core (library), sim_settings (JSON settings), sim_tests, sim_bench, sim_viewer.
 cmake_minimum_required(VERSION 3.28)
 # One version per build handed over (see IMPLEMENTATION.md). Raise it before making the next one.
-project(chronography_sim VERSION 0.8.1 LANGUAGES C CXX)
+project(chronography_sim VERSION 0.11 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -23,9 +23,32 @@ FetchContent_Declare(nlohmann_json
   GIT_SHALLOW TRUE)
 FetchContent_MakeAvailable(nlohmann_json)
 
+# The type definitions are built into the core, so that it needs no files.
+set(TYPES_FILE ${CMAKE_CURRENT_SOURCE_DIR}/data/types.json)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${TYPES_FILE})
+file(READ ${TYPES_FILE} types_hex HEX)
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," types_bytes "${types_hex}")
+file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/builtin_types.h
+  CONTENT "// Generated from data/types.json. Do not edit.\nstatic const unsigned char kBuiltinTypes[] = {@types_bytes@};\n" @ONLY)
+
+# So are the maps, in the order of their file names, each ending in a zero byte.
+file(GLOB MAP_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/data/maps/*.json)
+list(SORT MAP_FILES)
+set(maps_bytes "")
+foreach(map_file IN LISTS MAP_FILES)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${map_file})
+  file(READ ${map_file} map_hex HEX)
+  string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," map_bytes "${map_hex}")
+  string(APPEND maps_bytes "${map_bytes}0x00,")
+endforeach()
+file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/builtin_maps.h
+  CONTENT "// Generated from data/maps. Do not edit.\nstatic const unsigned char kBuiltinMaps[] = {@maps_bytes@0x00};\n" @ONLY)
+
 # The simulation itself. No UI, graphics, engine or file dependencies.
-add_library(sim_core STATIC core/src/simulation.cpp core/src/routes.cpp core/src/player.cpp)
+add_library(sim_core STATIC core/src/simulation.cpp core/src/routes.cpp core/src/player.cpp core/src/taxonomy.cpp core/src/nav.cpp)
 target_include_directories(sim_core PUBLIC core/include)
+target_include_directories(sim_core PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
+target_link_libraries(sim_core PRIVATE nlohmann_json::nlohmann_json)
 target_compile_options(sim_core PRIVATE ${SIM_WARNINGS})
 
 # Settings and crash marker, shared by the viewer and the tests.
@@ -73,6 +96,9 @@ if(SIM_BUILD_VIEWER)
   add_executable(sim_viewer viewer/main.cpp)
   target_link_libraries(sim_viewer PRIVATE sim_core sim_settings imgui SDL3::SDL3-static)
   target_compile_options(sim_viewer PRIVATE ${SIM_WARNINGS})
+  # The types file goes beside the program, where it can be edited without rebuilding.
+  add_custom_command(TARGET sim_viewer POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${TYPES_FILE} $<TARGET_FILE_DIR:sim_viewer>/types.json)
   target_compile_definitions(sim_viewer PRIVATE CHRONO_BUILD="$<CONFIG>")
   # Release builds go to a folder per version, so that earlier versions stay runnable.
   set_target_properties(sim_viewer PROPERTIES

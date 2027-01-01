@@ -14,9 +14,21 @@ The words used in this project. Add a term here when it becomes established.
 
 ## World
 - **Entity:** anything simulated: NPC, creature or object.
+- **Type:** what something is, in a tree where each type inherits from its parent (NPC, employed; creature, mammal, dog).
+- **Building / place:** a fixed spot with a role: home, work, study, shop, leisure, hospital or clinic.
+- **Moving object:** an object that moves by itself in a fixed pattern: rolling tube, car, elevator.
+- **Map:** a predefined layout of buildings, roads and obstacles. Without one the world is open ground.
+- **Anchor:** a destination many walk to (a door, a park), for which the way is worked out once (a flow field).
 - **NPC:** a humanoid that follows a schedule.
 - **Schedule / route:** what an entity is predetermined to do during a loop.
 - **Interference:** anything that makes an entity depart from its schedule.
+
+## Status
+- **Physical status:** healthy, injured or dead, and whether held, knocked down or displaced.
+- **Emotional status:** how someone feels: shaken, distressed, grieving. Several can be true at once.
+- **Current behaviour:** what someone is doing now instead of, or as, their schedule: following plan, returning, seeking care, resting, calling, going home.
+- **Returning:** going back to the schedule, which needs a new route.
+- **Activity:** what the schedule has someone about: at home, working, studying, shopping, free time.
 
 ## Simulation
 - **Tick:** one simulation step; 30 per second.

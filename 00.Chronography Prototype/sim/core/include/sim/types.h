@@ -28,12 +28,23 @@ struct Waypoint {
 };
 static_assert(sizeof(Waypoint) == 16);
 
-// What sort of thing an entity is. Decides how its route is generated and how it reacts.
+// How an entity is simulated: the broad top of its type (sim/taxonomy.h says which type).
 enum class EntityKind : std::uint8_t {
     Npc = 0,
     Creature = 1,
-    StaticObject = 2,   // stays where it is
-    RollingObject = 3,  // rolls back and forth along a straight line
+    StaticObject = 2,  // stays where it is
+    MovingObject = 3,  // moves by itself in a fixed pattern
+};
+
+// What someone is about according to their plan, whatever is happening to them right now.
+enum class Activity : std::uint8_t { AtHome = 0, Working = 1, Studying = 2, Shopping = 3, FreeTime = 4 };
+inline constexpr int kActivityCount = 5;
+
+// How someone feels. Several can be true at once; they last until the loop restarts.
+enum Mood : std::uint8_t {
+    kShaken = 1,      // caught in a blast and survived
+    kDistressed = 2,  // saw a death
+    kGrieving = 4,    // a friend died
 };
 
 // What an entity is doing right now.
@@ -53,10 +64,6 @@ enum class EntityState : std::uint8_t {
 // The health of a living entity. Kept apart from EntityState, which is what it is doing.
 enum class Condition : std::uint8_t { Healthy = 0, Injured = 1, Dead = 2 };
 
-// A place in the world that entities can go to for help. Homes are not listed here:
-// an entity's home is where its route starts.
-enum class PlaceKind : std::uint8_t { Hospital = 0, Clinic = 1 };
-
 // One simulated entity. Its route is a slice of the simulation's shared waypoint array.
 struct Entity {
     std::uint32_t id = 0;
@@ -65,11 +72,14 @@ struct Entity {
     EntityState state = EntityState::Neutral;
     EntityKind kind = EntityKind::Npc;
     Condition condition = Condition::Healthy;
+    std::uint8_t type = 0;  // number in the Taxonomy
 };
 static_assert(sizeof(Entity) == 16);
 
+// A building or other fixed spot in the world. Homes are not listed: an entity's home is
+// where its route starts.
 struct Place {
-    PlaceKind kind = PlaceKind::Hospital;
+    std::uint8_t type = 0;  // number in the Taxonomy
     Vec3i position;
 };
 static_assert(sizeof(Place) == 16);
@@ -112,7 +122,8 @@ struct SimConfig {
     std::uint32_t entityCount = 1000;
     std::uint32_t loopSeconds = 60;
     std::uint64_t seed = 1;
-    std::int32_t mapSizeMetres = 200;
+    std::int32_t mapSizeMetres = 200;  // a predefined map brings its own
+    std::uint32_t map = 0;             // 0: open ground with random places, else Taxonomy::maps()[map - 1]
     friend bool operator==(const SimConfig&, const SimConfig&) = default;
 };
 

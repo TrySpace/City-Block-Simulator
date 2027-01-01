@@ -32,6 +32,7 @@ struct Session {
 // What a save needs, taken from the running simulation. Cheap: snapshots are shared, not
 // copied, so that it can be written on another thread while the simulation goes on.
 struct SaveData {
+    std::shared_ptr<const sim::Taxonomy> types;
     sim::SimConfig config;
     std::uint32_t loopsCompleted = 0;
     std::uint32_t tick = 0;
@@ -54,8 +55,9 @@ std::vector<std::uint8_t> encodeSnapshots(const std::vector<std::shared_ptr<cons
 std::optional<std::size_t> writeSession(const std::filesystem::path& file, const SaveData& data);
 
 // Reads a session file. On failure returns nothing and says why in `error`. The file must
-// have been saved with the same rules, and its baseline must equal the one this build
-// generates from the config.
-std::optional<Session> loadSession(const std::filesystem::path& file, std::string& error);
+// have been saved with the same rules and types, and its baseline must equal the one this
+// build generates from the config.
+std::optional<Session> loadSession(const std::filesystem::path& file, std::string& error,
+                                   const std::shared_ptr<const sim::Taxonomy>& types = sim::Taxonomy::builtin());
 
 }  // namespace viewer

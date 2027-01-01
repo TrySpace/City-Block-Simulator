@@ -70,6 +70,7 @@ What byte-level optimizations can we do?
 What compute shaders can we use to make visuals and untouched background crowds faster? Can we use HLSL for things now or later?
 Monitor and report.
 Test determinism, rewind and speed up; measure performance; optimize.
+The focus is 1,000 entities; larger numbers are only checked by the stress benchmark. Byte packing, particles, compute shaders and streaming wait until a measurement calls for them.
 
 ## Stage Four - Obstacles
 Now we focus on physical paths; or rather areas that are accessible for which entities.

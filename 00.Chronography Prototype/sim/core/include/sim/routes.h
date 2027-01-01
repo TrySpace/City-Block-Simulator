@@ -5,15 +5,32 @@
 #include <span>
 #include <vector>
 
+#include "sim/nav.h"
+#include "sim/taxonomy.h"
 #include "sim/types.h"
 
 namespace sim {
 
-// Appends the planned route of entity `id` to `out` and returns what kind of entity it is.
+// What routes are planned against: the places, and on a predefined map the ground.
+struct Ground {
+    std::span<const Place> places;
+    Nav* nav = nullptr;               // null on open ground
+    std::span<const int> anchors;     // per place, its anchor in the nav
+    std::span<const int> homes;       // anchors people live at
+    std::span<const std::uint32_t> residents;  // per home, how many live there
+    std::span<const int> sights;      // anchors worth strolling to
+};
+
+// Points along a way, with the corners rounded off.
+std::vector<Vec3i> smoothed(const Vec3i& from, std::vector<Vec3i> way, const Nav* nav);
+
+// Appends the planned route of entity `id` to `out` and returns its type. `activity` gets one
+// entry per waypoint: what the entity is about from there to the next one.
 // The route starts at tick 0, ends at tick loopSeconds * kTicksPerSecond on the same
 // position (so the loop closes without a jump), and has strictly increasing ticks.
-// It depends only on the seed, map size, loop length and id, not on how many entities exist.
-EntityKind appendRoute(const SimConfig& config, std::uint32_t id, std::vector<Waypoint>& out);
+// It depends only on the seed, map, loop length and id, not on how many entities exist.
+std::uint8_t appendRoute(const SimConfig& config, const Taxonomy& types, const Ground& ground,
+                         std::uint32_t id, std::vector<Waypoint>& out, std::vector<Activity>& activity);
 
 // Index of the waypoint that starts the segment containing `tick` (binary search).
 // `route` must be a complete route with at least two waypoints.

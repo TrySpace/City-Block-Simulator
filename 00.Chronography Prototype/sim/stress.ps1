@@ -1,0 +1,56 @@
+# The stress benchmark: builds the Release version, runs the hardest cases and adds the result
+# to ../BENCHMARKS.md under the version. Run it once for every build that is handed over.
+#   powershell -File sim\stress.ps1
+# The viewer cases open a window for a few seconds each; leave it alone while they run.
+# "Buckles" means: a simulation tick over 33 ms (it can no longer keep 30 a second), an average
+# frame over 16.7 ms (under 60 a second), or more than 1 frame in 100 over 33 ms.
+# The obstacle course (a predefined map) is tried at smaller sizes: at 10,000 it buckles since 0.11.
+param([int[]]$Sizes = @(1000, 10000), [int[]]$MapSizes = @(1000, 3000))
+
+$ErrorActionPreference = 'Stop'
+$sim = $PSScriptRoot
+$root = Split-Path $sim -Parent
+$version = (Select-String -Path "$sim\CMakeLists.txt" -Pattern 'project\(chronography_sim VERSION ([\d.]+)').Matches[0].Groups[1].Value
+
+cmake -S $sim -B "$sim\build" | Out-Null
+cmake --build "$sim\build" --config Release -- -m "-verbosity:quiet"
+if ($LASTEXITCODE) { throw 'The build failed.' }
+
+$lines = @()
+$buckled = @()
+$core = @(& "$sim\build\Release\sim_bench.exe" --stress @Sizes)
+$core += @(& "$sim\build\Release\sim_bench.exe" --stress-map @MapSizes)
+$lines += $core
+$buckled += $core | Where-Object { $_ -match 'BUCKLES' }
+
+$settings = Join-Path ([IO.Path]::GetTempPath()) "chrono-stress-$PID"
+New-Item -ItemType Directory -Force $settings | Out-Null
+$viewer = "$root\builds\v$version\sim_viewer_v$version.exe"
+$cases = @($Sizes | ForEach-Object { , @($_, 0) }) + @($MapSizes | ForEach-Object { , @($_, 2) })
+foreach ($case in $cases) {
+    $size, $map = $case
+    $where = if ($map) { 'obstacle course' } else { 'open ground' }
+    # Every path drawn, a 30-minute loop, an explosion and a player walking.
+    "{`"entityCount`":$size,`"mapSizeMetres`":200,`"map`":$map,`"loopSeconds`":1800,`"vsync`":false,`"allPaths`":true,`"echoPaths`":true}" |
+        Set-Content "$settings\settings.json" -Encoding ascii
+    Remove-Item "$settings\running*.marker" -ErrorAction SilentlyContinue
+    $out = & $viewer --settings-dir $settings --frames 600 --fixed-step 1 --demo 1 | Out-String
+    if ($out -notmatch 'avg frame ([\d.]+) ms\s+p99 frame ([\d.]+) ms\s+worst frame ([\d.]+) ms') { throw "No timings from the viewer: $out" }
+    $average = [double]$Matches[1]; $p99 = [double]$Matches[2]; $worst = [double]$Matches[3]
+    $verdict = if ($average -le 16.7 -and $p99 -le 33.3) { 'holds' } else { 'BUCKLES' }
+    $line = "viewer $size, ${where}: average frame $average ms, 99th percentile $p99 ms, worst $worst ms, $verdict"
+    $lines += $line
+    if ($verdict -eq 'BUCKLES') { $buckled += $line }
+}
+Remove-Item -Recurse -Force $settings
+
+$file = "$root\BENCHMARKS.md"
+if (-not (Test-Path $file)) {
+    "# Stress benchmark`nOne entry per build, newest last, from ``sim/stress.ps1`` (which says what is run and what buckling means)." |
+        Set-Content $file -Encoding utf8
+}
+$pc = (Get-CimInstance Win32_Processor).Name.Trim()
+$entry = @('', "## $version, $(Get-Date -Format yyyy-MM-dd), $pc", '```') + $lines + '```'
+Add-Content $file $entry -Encoding utf8
+$lines
+if ($buckled) { Write-Warning 'Buckled. Lower the default of -Sizes to a size that holds, and say so.'; exit 1 }

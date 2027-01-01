@@ -11,7 +11,7 @@ namespace {
 using Bytes = std::vector<std::uint8_t>;
 
 constexpr std::uint32_t kMagic = 0x53524843;  // "CHRS"
-constexpr std::uint32_t kFormat = 3;
+constexpr std::uint32_t kFormat = 5;
 
 // Integers are written little-endian, byte by byte, so the file does not depend on the machine.
 template <typename T>
@@ -106,7 +106,7 @@ Bytes encodeBaseline(const sim::Simulation& sim) {
     Bytes out;
     for (std::size_t i = 0; i < sim.entities().size(); ++i) {
         const auto route = sim.routeOf(i);
-        put(out, static_cast<std::uint8_t>(sim.entities()[i].kind));
+        put(out, sim.entities()[i].type);
         put(out, static_cast<std::uint32_t>(route.size()));
         for (const sim::Waypoint& w : route) {
             put(out, w.tick);
@@ -116,7 +116,7 @@ Bytes encodeBaseline(const sim::Simulation& sim) {
         for (const std::uint32_t friendId : sim.friendsOf(i)) put(out, friendId);
     }
     for (const sim::Place& place : sim.places()) {
-        put(out, static_cast<std::uint8_t>(place.kind));
+        put(out, place.type);
         put(out, place.position.x);
         put(out, place.position.y);
     }
@@ -134,10 +134,21 @@ Bytes encodeSnapshots(const std::vector<std::shared_ptr<const sim::Simulation::S
             put(out, d.id);
             put(out, static_cast<std::uint8_t>(d.state));
             put(out, static_cast<std::uint8_t>(d.condition));
+            put(out, d.mood);
             for (const sim::Waypoint* w : {&d.motion.from, &d.motion.to}) {
                 put(out, w->tick);
                 put(out, w->position.x);
                 put(out, w->position.y);
+                put(out, w->position.z);  // an elevator may be hit or held up high
+            }
+            put(out, static_cast<std::uint32_t>(d.way ? d.way->size() : 0));
+            if (d.way) {
+                for (const sim::Waypoint& w : *d.way) {
+                    put(out, w.tick);
+                    put(out, w.position.x);
+                    put(out, w.position.y);
+                    put(out, w.position.z);
+                }
             }
         }
         put(out, static_cast<std::uint32_t>(snapshot->avatars.size()));
@@ -160,7 +171,7 @@ std::vector<sim::Simulation::Snapshot> getSnapshots(Reader& in) {
     for (auto& snapshot : all) {
         snapshot.tick = in.get<std::uint32_t>();
         snapshot.trace = in.get<std::uint64_t>();
-        snapshot.disturbed.resize(in.count(30));
+        snapshot.disturbed.resize(in.count(43));
         for (auto& d : snapshot.disturbed) {
             d.id = in.get<std::uint32_t>();
             const auto state = in.get<std::uint8_t>();
@@ -171,10 +182,23 @@ std::vector<sim::Simulation::Snapshot> getSnapshots(Reader& in) {
             }
             d.state = static_cast<sim::EntityState>(state);
             d.condition = static_cast<sim::Condition>(condition);
+            d.mood = in.get<std::uint8_t>();
             for (sim::Waypoint* w : {&d.motion.from, &d.motion.to}) {
                 w->tick = in.get<std::uint32_t>();
                 w->position.x = in.get<std::int32_t>();
                 w->position.y = in.get<std::int32_t>();
+                w->position.z = in.get<std::int32_t>();
+            }
+            if (const std::size_t points = in.count(16); points > 0) {
+                auto way = std::make_shared<std::vector<sim::Waypoint>>(points);
+                for (sim::Waypoint& w : *way) {
+                    w.tick = in.get<std::uint32_t>();
+                    w.position.x = in.get<std::int32_t>();
+                    w.position.y = in.get<std::int32_t>();
+                    w.position.z = in.get<std::int32_t>();
+                }
+                if (points < 2) in.failed = true;
+                d.way = std::move(way);
             }
         }
         snapshot.avatars.resize(in.count(20));
@@ -196,7 +220,8 @@ std::vector<sim::Simulation::Snapshot> getSnapshots(Reader& in) {
 SaveData capture(const sim::Simulation& sim, const std::vector<std::uint32_t>& affected) {
     const auto echoes = sim.echoTracks();
     const auto snapshots = sim.snapshots();
-    return {sim.config(),
+    return {sim.sharedTypes(),
+            sim.config(),
             sim.loopsCompleted(),
             sim.tick(),
             {echoes.begin(), echoes.end()},
@@ -214,14 +239,16 @@ std::optional<std::size_t> writeSession(const std::filesystem::path& file, const
     const std::string_view version = CHRONO_VERSION;
     put(out, static_cast<std::uint32_t>(version.size()));
     out.insert(out.end(), version.begin(), version.end());
+    put(out, data.types->hash());
     put(out, data.config.entityCount);
     put(out, data.config.loopSeconds);
     put(out, data.config.seed);
     put(out, data.config.mapSizeMetres);
+    put(out, data.config.map);
     put(out, data.loopsCompleted);
     put(out, data.tick);
     const Bytes inputs = encodeInputs(data.echoes, data.live);
-    const Bytes baseline = encodeBaseline(sim::Simulation(data.config));
+    const Bytes baseline = encodeBaseline(sim::Simulation(data.config, data.types));
     out.insert(out.end(), inputs.begin(), inputs.end());
     put(out, static_cast<std::uint32_t>(baseline.size()));
     out.insert(out.end(), baseline.begin(), baseline.end());
@@ -246,7 +273,8 @@ std::optional<std::size_t> writeSession(const std::filesystem::path& file, const
     return out.size();
 }
 
-std::optional<Session> loadSession(const std::filesystem::path& file, std::string& error) {
+std::optional<Session> loadSession(const std::filesystem::path& file, std::string& error,
+                                   const std::shared_ptr<const sim::Taxonomy>& types) {
     const auto bytes = readFile(file);
     if (!bytes) {
         error = "no saved session";
@@ -267,10 +295,15 @@ std::optional<Session> loadSession(const std::filesystem::path& file, std::strin
         error = "saved by " + session.version + ", which has different simulation rules";
         return std::nullopt;
     }
+    if (in.get<std::uint64_t>() != types->hash()) {
+        error = "saved with different type definitions (types.json)";
+        return std::nullopt;
+    }
     session.config.entityCount = in.get<std::uint32_t>();
     session.config.loopSeconds = in.get<std::uint32_t>();
     session.config.seed = in.get<std::uint64_t>();
     session.config.mapSizeMetres = in.get<std::int32_t>();
+    session.config.map = in.get<std::uint32_t>();
     session.loopsCompleted = in.get<std::uint32_t>();
     session.tick = in.get<std::uint32_t>();
     const std::size_t echoes = in.count(16);
@@ -285,7 +318,7 @@ std::optional<Session> loadSession(const std::filesystem::path& file, std::strin
     const Bytes saved(bytes->begin() + static_cast<std::ptrdiff_t>(in.at),
                       bytes->begin() + static_cast<std::ptrdiff_t>(in.at + baselineSize));
     in.at += baselineSize;
-    if (saved != encodeBaseline(sim::Simulation(session.config))) {
+    if (saved != encodeBaseline(sim::Simulation(session.config, types))) {
         error = "saved by a version that generates a different world";
         return std::nullopt;
     }

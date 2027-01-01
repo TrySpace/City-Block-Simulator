@@ -10,14 +10,16 @@
 #include <string>
 #include <vector>
 
+#include "sim/nav.h"
 #include "sim/player.h"
+#include "sim/taxonomy.h"
 #include "sim/types.h"
 
 namespace sim {
 
 // The version of the rules. A saved session replays its inputs, so raise this whenever the
 // same inputs can give a different result (the reference checksum test shows when).
-inline constexpr std::uint32_t kRulesVersion = 2;
+inline constexpr std::uint32_t kRulesVersion = 4;
 
 inline constexpr std::uint32_t kSnapshotInterval = 5 * kTicksPerSecond;
 inline constexpr std::uint32_t kKnockTicks = kTicksPerSecond / 2;  // flight after an explosion
@@ -26,13 +28,12 @@ inline constexpr std::uint32_t kCallTicks = 5 * kTicksPerSecond;   // on the pho
 inline constexpr std::int32_t kWitnessReach = 15'000;  // how far outside a blast a death is seen, mm
 inline constexpr std::uint32_t kNoFriend = 0xFFFFFFFF;
 
-// Display name of an entity. Derived from the id and kind, so no name storage is needed.
-std::string entityName(std::uint32_t id, EntityKind kind);
 
 class Simulation {
 public:
-    // Generates all routes and places every entity at tick 0. The config is clamped first.
-    explicit Simulation(const SimConfig& config);
+    // Generates all places and routes and puts every entity at tick 0. The config is clamped
+    // first. Without types of its own it uses the built-in ones.
+    explicit Simulation(const SimConfig& config, std::shared_ptr<const Taxonomy> types = Taxonomy::builtin());
 
     // Records a command of the live player. It takes effect on the next step(). If the
     // loop was rewound, the live player's previously recorded later commands are dropped.
@@ -51,7 +52,9 @@ public:
         std::uint32_t id;
         EntityState state;
         Condition condition;
+        std::uint8_t mood;
         Motion motion;
+        std::shared_ptr<const std::vector<Waypoint>> way;  // the whole of a way round things
     };
     // The state after a tick. Entities that follow their plan are not stored: their state
     // follows from the route and the tick, so only disturbed entities take space.
@@ -85,8 +88,18 @@ public:
     std::span<const Waypoint> routeOf(std::size_t index) const;
     const Motion& motionOf(std::size_t index) const { return motions_[index]; }
 
-    // Hospitals and clinics.
+    // The predefined map this world is, or null for open ground.
+    const MapData* map() const { return config_.map == 0 ? nullptr : &types_->maps()[config_.map - 1]; }
+    // Buildings and other fixed spots.
     std::span<const Place> places() const { return places_; }
+    const Taxonomy& types() const { return *types_; }
+    const std::shared_ptr<const Taxonomy>& sharedTypes() const { return types_; }
+    // Display name, derived from the type and id, so no name storage is needed.
+    std::string nameOf(std::size_t index) const;
+    // How the entity feels: Mood bits.
+    std::uint8_t moodOf(std::size_t index) const { return moods_[index]; }
+    // What its plan has it about right now, whether or not it is following the plan.
+    Activity activityOf(std::size_t index) const;
     // The up to two friends of an NPC (kNoFriend where there is none).
     const std::array<std::uint32_t, 2>& friendsOf(std::size_t index) const { return friends_[index]; }
 
@@ -118,16 +131,25 @@ private:
     void apply(const Command&, std::size_t track);
     void startReturn(std::size_t index);  // plan the way back from where it is now
     void explode(const Command&);
-    void makePlaces();               // hospital and clinics, from the seed
+    void makePlaces();               // the buildings of a random world, from the seed
+    bool living(std::size_t index) const { return (*types_)[entities_[index].type].living; }
     void makeFriends();              // friend circles of three NPCs, from the seed
     void seekCare(std::size_t index);
-    // Walks to a target in a straight line; on arrival the entity rests.
+    // Walks to a target, round whatever is in the way; on arrival the entity rests.
     void walkTo(std::size_t index, const Vec3i& target, std::int64_t speed, EntityState state);
     void reactToDeaths(const Vec3i& centre, std::int64_t radius, const std::vector<std::size_t>& dead);
     void updateEntity(std::size_t index);
     Vec3i plannedPosition(std::size_t index, std::uint32_t tick) const;
+    void layOut();                   // places, doors and destinations of the map
+    // Sends an entity along a way at a speed, from now; it is there on `arrive` or later.
+    void send(std::size_t index, std::vector<Vec3i> way, std::int64_t speed, std::uint32_t arrive);
+    std::vector<Vec3i> wayBetween(const Vec3i& from, const Vec3i& to) const;
+    // Makes the segment of the way that contains the current tick the current motion.
+    void followWay(std::size_t index);
+    std::uint32_t arrival(std::size_t index) const;
 
     SimConfig config_;
+    std::shared_ptr<const Taxonomy> types_;
     std::uint32_t loopTicks_ = 0;
     std::uint32_t tick_ = 0;
     std::uint32_t loopsCompleted_ = 0;
@@ -136,11 +158,17 @@ private:
     // All arrays are indexed by entity, except waypoints_ which is shared.
     std::vector<Entity> entities_;
     std::vector<Waypoint> waypoints_;
+    std::vector<Activity> activities_;  // one per waypoint
+    std::vector<std::uint8_t> moods_;
     std::vector<std::uint32_t> cursors_;  // current route segment, only used while Neutral
     std::vector<Vec3i> positions_;
     std::vector<Motion> motions_;         // only meaningful while not Neutral
     std::vector<std::array<std::uint32_t, 2>> friends_;
     std::vector<Place> places_;
+    std::shared_ptr<Nav> nav_;       // only on a map; a copy of the world shares it
+    std::vector<int> anchors_, homes_, sights_;
+    std::vector<std::uint32_t> residents_;
+    std::vector<std::shared_ptr<const std::vector<Waypoint>>> ways_;  // null for a straight motion
 
     std::vector<Track> echoes_;
     Track live_;

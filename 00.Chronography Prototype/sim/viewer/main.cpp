@@ -12,6 +12,7 @@
 //   --screenshot <file>    with --frames: save the last frame as a BMP
 //   --select <index>       start with this entity selected
 //   --demo 1               feed a fixed script of player commands
+//   --fixed-step 1         one frame is one tick (times the speed), for comparable timings
 //   --hover <index>        show this entity as if the mouse were over it
 //   --zoom <factor>        start zoomed in on the middle of the map
 
@@ -21,6 +22,8 @@
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -57,6 +60,7 @@ struct Options {
     long frames = 0;
     std::optional<std::size_t> select;
     bool demo = false;
+    bool fixedStep = false;
     std::optional<std::size_t> hover;
     float zoom = 1;
 };
@@ -72,6 +76,7 @@ Options parseOptions(int argc, char** argv) {
         else if (key == "--screenshot") options.screenshot = fromUtf8(argv[i + 1]);
         else if (key == "--frames") options.frames = std::strtol(argv[i + 1], nullptr, 10);
         else if (key == "--select") options.select = std::strtoull(argv[i + 1], nullptr, 10);
+        else if (key == "--fixed-step") options.fixedStep = std::strtol(argv[i + 1], nullptr, 10) != 0;
         else if (key == "--demo") options.demo = std::strtol(argv[i + 1], nullptr, 10) != 0;
         else if (key == "--hover") options.hover = std::strtoull(argv[i + 1], nullptr, 10);
         else if (key == "--zoom") options.zoom = std::strtof(argv[i + 1], nullptr);
@@ -154,17 +159,9 @@ struct MapView {
     }
 };
 
-// Dot colour says what an entity is. What is happening to it is shown by the line pattern
-// around it, so the two never hide each other.
-SDL_Color colourOf(sim::EntityKind kind) {
-    switch (kind) {
-        case sim::EntityKind::Npc: return {120, 200, 255, 255};
-        case sim::EntityKind::Creature: return {110, 220, 120, 255};
-        case sim::EntityKind::StaticObject: return {150, 150, 160, 255};
-        case sim::EntityKind::RollingObject: return {200, 140, 100, 255};
-    }
-    return {255, 255, 255, 255};
-}
+// Dot colour says what an entity is (from its type). What is happening to it is shown by the
+// line pattern around it, so the two never hide each other.
+SDL_Color colourOf(const sim::TypeInfo& type) { return {type.colour[0], type.colour[1], type.colour[2], 255}; }
 constexpr SDL_Color kDeadColour{90, 60, 60, 255};
 
 struct StatusStyle {
@@ -192,8 +189,81 @@ const std::vector<StatusStyle>& statusStyles() {
 const StatusStyle& styleOf(sim::EntityState state) { return statusStyles()[static_cast<std::size_t>(state)]; }
 const SDL_Color kInjuredMark{255, 60, 60, 255};
 const SDL_Color kDeadMark{255, 60, 60, 255};
-const SDL_Color kHospitalColour{255, 90, 90, 255};
-const SDL_Color kClinicColour{255, 170, 170, 255};
+
+// Feelings are small dots above and to the right of an entity, one per feeling.
+struct MoodStyle {
+    sim::Mood mood;
+    const char* name;
+    SDL_Color colour;
+};
+constexpr MoodStyle kMoodStyles[] = {{sim::kShaken, "shaken", {255, 225, 90, 255}},
+                                     {sim::kDistressed, "distressed", {255, 140, 40, 255}},
+                                     {sim::kGrieving, "grieving", {190, 110, 255, 255}}};
+
+constexpr const char* kActivityNames[sim::kActivityCount] = {"at home", "working", "studying", "shopping",
+                                                             "free time"};
+
+// The symbol of a building, by what it is for.
+const viewer::Pattern& placeMark(sim::Role role) {
+    static const viewer::Pattern marks[sim::kRoleCount] = {
+        viewer::square(),   viewer::square(),    viewer::square(),     viewer::triangle(),
+        viewer::diamond(),  viewer::dashedRing(), viewer::square(),    viewer::square()};
+    return marks[static_cast<int>(role)];
+}
+bool medicalRole(sim::Role role) { return role == sim::Role::Hospital || role == sim::Role::Clinic; }
+
+// What was clicked in the legend. One pick can be made in each group (what it is, and each
+// kind of status); an entity has to match all of them, and the rest is faded and left out of
+// the list.
+enum class By { Type, Variant, Avatar, Condition, State, Mood, Activity };
+struct Pick {
+    By by = By::Type;
+    int value = 0;    // type, condition, state, mood bit, activity or avatar number
+    int variant = 0;  // Variant: which of the type's variants
+    friend bool operator==(const Pick&, const Pick&) = default;
+    // Type, breed and player are one group: they all say what is meant.
+    int group() const { return by <= By::Avatar ? 0 : static_cast<int>(by); }
+};
+struct Filter {
+    std::vector<Pick> picks;
+    friend bool operator==(const Filter&, const Filter&) = default;
+    bool active() const { return !picks.empty(); }
+    bool has(const Pick& pick) const { return std::find(picks.begin(), picks.end(), pick) != picks.end(); }
+    // Picking again takes it off; another pick of the same group replaces it.
+    void toggle(const Pick& pick) {
+        const bool had = has(pick);
+        std::erase_if(picks, [&](const Pick& p) { return p.group() == pick.group(); });
+        if (!had) picks.push_back(pick);
+    }
+    const Pick* what() const {  // the pick that says what is meant, if any
+        for (const Pick& pick : picks) {
+            if (pick.group() == 0) return &pick;
+        }
+        return nullptr;
+    }
+};
+
+bool matches(const sim::Simulation& sim, std::size_t i, const Pick& pick) {
+    const sim::Entity& e = sim.entities()[i];
+    const auto value = static_cast<std::uint8_t>(pick.value);
+    switch (pick.by) {
+        case By::Type: return sim.types().isA(e.type, value);
+        case By::Variant:
+            return e.type == value && sim.types().variantOf(e.type, e.id) ==
+                                          sim.types()[value].variants[static_cast<std::size_t>(pick.variant)];
+        case By::Avatar: return false;  // players are not entities
+        // Health, feelings and plans are only said of the living.
+        case By::Condition: return sim.types()[e.type].living && static_cast<int>(e.condition) == pick.value;
+        case By::State: return sim.types()[e.type].living && static_cast<int>(e.state) == pick.value;
+        case By::Mood: return (sim.moodOf(i) & value) != 0;
+        case By::Activity: return e.kind == sim::EntityKind::Npc && static_cast<int>(sim.activityOf(i)) == pick.value;
+    }
+    return true;
+}
+bool matches(const sim::Simulation& sim, std::size_t i, const Filter& filter) {
+    return std::all_of(filter.picks.begin(), filter.picks.end(),
+                       [&](const Pick& pick) { return matches(sim, i, pick); });
+}
 
 void drawPattern(SDL_Renderer* renderer, const viewer::Pattern& pattern, SDL_FPoint c, float radius, SDL_Color colour) {
     SDL_SetRenderDrawColor(renderer, colour.r, colour.g, colour.b, colour.a);
@@ -306,15 +376,89 @@ void drawBlasts(SDL_Renderer* renderer, const MapView& view, const sim::Simulati
 
 using Path = std::vector<sim::Vec3i>;
 
+constexpr std::uint32_t kPathWindowTicks = 60 * sim::kTicksPerSecond;
+
+// Drops the points of a walked path that lie on the straight line between their neighbours,
+// so that a long loop costs lines per turn and not per step.
+Path corners(const Path& path) {
+    Path result;
+    for (const sim::Vec3i& next : path) {
+        if (!result.empty() && result.back() == next) continue;
+        if (result.size() >= 2) {
+            const sim::Vec3i &a = result[result.size() - 2], &b = result.back();
+            const std::int64_t abx = b.x - a.x, aby = b.y - a.y, bcx = next.x - b.x, bcy = next.y - b.y;
+            if (abx * bcy == aby * bcx && abx * bcx + aby * bcy > 0) {
+                result.back() = next;
+                continue;
+            }
+        }
+        result.push_back(next);
+    }
+    return result;
+}
+
 // Which extra paths the map shows.
 struct Paths {
     bool allNpcs = false;
     const std::vector<Path>* echoes = nullptr;  // null when switched off
-    float width = 3;
+    float width = 3;      // of planned routes
+    float echoWidth = 3;  // of Echo paths
     // The tick each entity was first affected by a player (0 = not), when the others are
     // to be faded; null otherwise.
     const std::vector<std::uint32_t>* affected = nullptr;
+    Filter filter;  // what was picked in the legend; when set it decides what is faded
 };
+
+// The ground of a predefined map: parks, roads and water first, then what stands on them.
+void drawThings(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, const sim::Simulation& sim,
+                const Filter& filter) {
+    const sim::Taxonomy& types = sim.types();
+    const Pick* what = filter.what();
+    static ThickLines lines;
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    for (int layer = 0; layer < 3; ++layer) {
+        for (const sim::MapThing& thing : sim.map()->things) {
+            const sim::TypeInfo& type = types[thing.type];
+            if (layer != (type.paved ? 1 : type.solid ? 2 : 0)) continue;
+            SDL_Color colour = colourOf(type);
+            const bool building = type.role != sim::Role::None;
+            colour.a = building ? 90 : type.paved ? 150 : type.solid ? 210 : 70;
+            if (filter.active()) {
+                const bool picked = filter.picks.size() == 1 && what && what->by == By::Type &&
+                                    types.isA(thing.type, static_cast<std::uint8_t>(what->value));
+                colour.a = picked ? 255 : static_cast<Uint8>(colour.a / 4);
+            }
+            if (thing.shape == sim::Shape::Box) {
+                const SDL_FPoint low = view.toScreen({thing.at.x - thing.half.x, thing.at.y - thing.half.y, 0});
+                const SDL_FPoint high = view.toScreen({thing.at.x + thing.half.x, thing.at.y + thing.half.y, 0});
+                const SDL_FRect area{low.x, low.y, high.x - low.x, high.y - low.y};
+                SDL_SetRenderDrawColor(renderer, colour.r, colour.g, colour.b, colour.a);
+                SDL_RenderFillRect(renderer, &area);
+            } else if (thing.shape == sim::Shape::Circle) {
+                const SDL_FPoint centre = view.toScreen(thing.at);
+                const float size = std::max(2.0f, static_cast<float>(thing.radius) * view.pixelsPerMillimetre);
+                const SDL_FRect area{centre.x - size, centre.y - size, 2 * size, 2 * size};
+                SDL_SetTextureColorMod(disc, colour.r, colour.g, colour.b);
+                SDL_SetTextureAlphaMod(disc, colour.a);
+                SDL_RenderTexture(renderer, disc, nullptr, &area);
+            } else {
+                const float width =
+                    std::max(1.0f, 2 * static_cast<float>(thing.radius) * view.pixelsPerMillimetre);
+                for (std::size_t p = 1; p < thing.points.size(); ++p) {
+                    lines.add(view.toScreen(thing.points[p - 1]), view.toScreen(thing.points[p]), width,
+                              {colour.r, colour.g, colour.b, colour.a});
+                }
+            }
+            if (building) {
+                colour.a = static_cast<Uint8>(std::min(255, colour.a * 2));
+                const float size = type.role == sim::Role::Hospital ? 9.0f : 5.0f;
+                drawPattern(renderer, placeMark(type.role), view.toScreen(thing.at), size, colour);
+                if (medicalRole(type.role)) drawPattern(renderer, viewer::plusMark(), view.toScreen(thing.at), size, colour);
+            }
+        }
+        lines.draw(renderer);
+    }
+}
 
 void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, const sim::Simulation& sim,
              int radius, std::optional<std::size_t> selected, std::optional<std::size_t> hovered,
@@ -335,9 +479,11 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
         SDL_SetTextureAlphaMod(disc, colour.a);
         SDL_RenderTexture(renderer, disc, nullptr, &target);
     };
+    if (sim.map()) drawThings(renderer, disc, view, sim, paths.filter);
     drawBlasts(renderer, view, sim);
     // Noted ticks later than now (after a seek back) do not count yet.
     const auto faded = [&](std::size_t i) {
+        if (paths.filter.active()) return !matches(sim, i, paths.filter);
         return paths.affected && ((*paths.affected)[i] == 0 || (*paths.affected)[i] > sim.tick());
     };
     // Paths lie under everything else.
@@ -346,32 +492,53 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
     if (paths.allNpcs) {
         // Fainter the more there are, so that they do not fill the map.
         const int alpha = sim.entities().size() > 5000 ? 18 : sim.entities().size() > 200 ? 45 : 110;
+        // Only the minute that is being played: a whole long loop would be millions of lines.
+        const std::uint32_t from = sim.tick() / kPathWindowTicks * kPathWindowTicks, to = from + kPathWindowTicks;
         for (std::size_t i = 0; i < sim.entities().size(); ++i) {
             if (sim.entities()[i].kind != sim::EntityKind::Npc) continue;
             // With something to highlight, the affected routes are strong and the rest barely show.
-            const int shade = !paths.affected ? alpha : faded(i) ? alpha / 3 : std::min(255, alpha * 4);
+            const int shade = !paths.affected && !paths.filter.active() ? alpha
+                              : faded(i)                                  ? alpha / 3
+                                                                          : std::min(255, alpha * 4);
             const SDL_Color colour{120, 200, 255, static_cast<Uint8>(shade)};
             const auto route = sim.routeOf(i);
-            for (std::size_t w = 1; w < route.size(); ++w) {
+            auto first = static_cast<std::size_t>(
+                std::upper_bound(route.begin(), route.end(), from,
+                                 [](std::uint32_t tick, const sim::Waypoint& w) { return tick < w.tick; }) -
+                route.begin());
+            for (std::size_t w = std::max<std::size_t>(first, 1); w < route.size() && route[w - 1].tick < to; ++w) {
+                if (route[w - 1].position == route[w].position) continue;  // standing still
                 lines.add(view.toScreen(route[w - 1].position), view.toScreen(route[w].position), paths.width, colour);
             }
         }
     }
     if (paths.echoes) {
-        for (const Path& path : *paths.echoes) {
+        for (std::size_t echo = 0; echo < paths.echoes->size(); ++echo) {
+            const Path& path = (*paths.echoes)[echo];
+            // A legend pick fades every path but that of a picked Echo.
+            const bool dim = paths.filter.active() && !paths.filter.has({By::Avatar, static_cast<int>(echo)});
+            const SDL_Color colour{190, 140, 255, static_cast<Uint8>(dim ? 45 : 255)};
             for (std::size_t p = 1; p < path.size(); ++p) {
-                lines.add(view.toScreen(path[p - 1]), view.toScreen(path[p]), paths.width, {190, 140, 255, 255});
+                lines.add(view.toScreen(path[p - 1]), view.toScreen(path[p]), paths.echoWidth, colour);
             }
         }
     }
     lines.draw(renderer);
-    // Hospital (large) and clinics (small): a square with a cross.
+    // Buildings: a symbol for what they are for, in their type's colour.
     for (const sim::Place& place : sim.places()) {
-        const bool hospital = place.kind == sim::PlaceKind::Hospital;
-        const float size = hospital ? 11.0f : 7.0f;
-        const SDL_Color colour = hospital ? kHospitalColour : kClinicColour;
-        drawPattern(renderer, viewer::square(), view.toScreen(place.position), size, colour);
-        drawPattern(renderer, viewer::plusMark(), view.toScreen(place.position), size, colour);
+        if (sim.map()) break;  // drawn with the map
+        const sim::TypeInfo& type = sim.types()[place.type];
+        const float size = type.role == sim::Role::Hospital ? 11.0f : 7.0f;
+        SDL_Color colour = colourOf(type);
+        const Pick* what = paths.filter.what();
+        if (paths.filter.active() && !(paths.filter.picks.size() == 1 && what && what->by == By::Type &&
+                                       sim.types().isA(place.type, static_cast<std::uint8_t>(what->value)))) {
+            colour.a = 45;
+        }
+        drawPattern(renderer, placeMark(type.role), view.toScreen(place.position), size, colour);
+        if (medicalRole(type.role)) {
+            drawPattern(renderer, viewer::plusMark(), view.toScreen(place.position), size, colour);
+        }
     }
     static const viewer::Pattern plus = viewer::plusMark(), cross = viewer::crossMark();
     const float ring = std::max(r + 3.0f, 5.0f);
@@ -379,19 +546,38 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
         const sim::Entity& entity = sim.entities()[i];
         const sim::Vec3i& position = sim.positions()[i];
         const bool dead = entity.condition == sim::Condition::Dead;
-        SDL_Color colour = dead ? kDeadColour : colourOf(entity.kind);
-        if (faded(i)) colour.a = 45;
+        SDL_Color colour = dead ? kDeadColour : colourOf(sim.types()[entity.type]);
+        const bool dim = faded(i);
+        if (dim) colour.a = 45;
+        // The marks around a faded entity fade with it.
+        const auto shade = [dim](SDL_Color mark) {
+            if (dim) mark.a = 45;
+            return mark;
+        };
         dot(position, r, colour);
         if (dead) {
-            drawPattern(renderer, cross, view.toScreen(position), ring, kDeadMark);
+            drawPattern(renderer, cross, view.toScreen(position), ring, shade(kDeadMark));
             continue;  // a dead body needs no further status
         }
         if (entity.condition == sim::Condition::Injured) {
-            drawPattern(renderer, plus, view.toScreen(position), ring, kInjuredMark);
+            drawPattern(renderer, plus, view.toScreen(position), ring, shade(kInjuredMark));
         }
         if (entity.state != sim::EntityState::Neutral) {
             const StatusStyle& style = styleOf(entity.state);
-            drawPattern(renderer, style.pattern, view.toScreen(position), ring, style.colour);
+            drawPattern(renderer, style.pattern, view.toScreen(position), ring, shade(style.colour));
+        }
+        if (const std::uint8_t mood = sim.moodOf(i)) {
+            SDL_FPoint at = view.toScreen(position);
+            at.x += ring;
+            at.y -= ring;
+            for (const MoodStyle& style : kMoodStyles) {
+                if ((mood & style.mood) == 0) continue;
+                const float side = std::max(2.0f, r);
+                const SDL_FRect mark{at.x, at.y - side, side, side};
+                SDL_SetRenderDrawColor(renderer, style.colour.r, style.colour.g, style.colour.b, colour.a);
+                SDL_RenderFillRect(renderer, &mark);
+                at.x += side + 1;
+            }
         }
     }
 
@@ -411,8 +597,11 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
     const auto avatars = sim.avatars();
     for (std::size_t i = 0; i < avatars.size(); ++i) {
         const bool live = i + 1 == avatars.size();
-        drawDiamond(renderer, view.toScreen(avatars[i].position), r + (live ? 6.0f : 4.0f),
-                    live ? SDL_FColor{1.0f, 0.3f, 0.9f, 1.0f} : SDL_FColor{0.75f, 0.55f, 1.0f, 0.65f});
+        SDL_FColor colour = live ? SDL_FColor{1.0f, 0.3f, 0.9f, 1.0f} : SDL_FColor{0.75f, 0.55f, 1.0f, 0.65f};
+        if (paths.filter.active() && !paths.filter.has({By::Avatar, static_cast<int>(i)})) {
+            colour.a = 0.18f;
+        }
+        drawDiamond(renderer, view.toScreen(avatars[i].position), r + (live ? 6.0f : 4.0f), colour);
     }
     SDL_SetRenderClipRect(renderer, nullptr);
 }
@@ -424,67 +613,196 @@ void beginPanel(const char* title, float x, float width, float height) {
     ImGui::Begin(title, nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
 }
 
-constexpr float kLegendHeight = 390.0f;
+// The legend takes the lower part of the left column.
+float legendHeight(float window) { return std::max(390.0f, window * 0.58f); }
 
-// Every colour, shape and line pattern used on the map.
-void legend(float top, float height) {
-    ImGui::SetNextWindowPos({0, top});
-    ImGui::SetNextWindowSize({kListWidth, height});
-    ImGui::Begin("Legend", nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
-    ImDrawList* draw = ImGui::GetWindowDrawList();
-    const auto colour = [](SDL_Color c) { return IM_COL32(c.r, c.g, c.b, c.a); };
-    // One row: reserves the space for the symbol and returns its centre.
-    const auto row = [&](const char* text) {
-        const ImVec2 at = ImGui::GetCursorScreenPos();
-        ImGui::Dummy({22, ImGui::GetTextLineHeight()});
-        ImGui::SameLine();
-        ImGui::TextUnformatted(text);
-        return ImVec2{at.x + 11, at.y + ImGui::GetTextLineHeight() / 2};
-    };
-    const auto lines = [&](const viewer::Pattern& pattern, ImVec2 c, float radius, SDL_Color tint) {
+// How many entities each legend row stands for.
+struct Counts {
+    std::vector<int> types;                  // including everything under the type
+    std::vector<std::vector<int>> variants;  // per type
+    int condition[3] = {};
+    int state[10] = {};
+    int mood[3] = {};
+    int activity[sim::kActivityCount] = {};
+};
+
+Counts countAll(const sim::Simulation& sim) {
+    const sim::Taxonomy& types = sim.types();
+    Counts counts;
+    counts.types.assign(types.size(), 0);
+    counts.variants.resize(types.size());
+    for (std::size_t t = 0; t < types.size(); ++t) {
+        counts.variants[t].assign(types[static_cast<std::uint8_t>(t)].variants.size(), 0);
+    }
+    for (std::size_t i = 0; i < sim.entities().size(); ++i) {
+        const sim::Entity& e = sim.entities()[i];
+        ++counts.types[e.type];
+        const auto variant = types.variantOf(e.type, e.id);
+        for (std::size_t v = 0; v < counts.variants[e.type].size(); ++v) {
+            if (types[e.type].variants[v] == variant) ++counts.variants[e.type][v];
+        }
+        if (types[e.type].living) ++counts.condition[static_cast<int>(e.condition)];
+        ++counts.state[static_cast<int>(e.state)];
+        for (int m = 0; m < 3; ++m) counts.mood[m] += (sim.moodOf(i) & kMoodStyles[m].mood) != 0;
+        if (e.kind == sim::EntityKind::Npc) ++counts.activity[static_cast<int>(sim.activityOf(i))];
+    }
+    // A map lists everything that stands on it; open ground has only its places.
+    if (sim.map()) {
+        for (const sim::MapThing& thing : sim.map()->things) ++counts.types[thing.type];
+    } else {
+        for (const sim::Place& place : sim.places()) ++counts.types[place.type];
+    }
+    // Children come after their parents, so one pass from the end adds everything up.
+    for (std::size_t t = types.size(); t-- > 1;) {
+        counts.types[types[static_cast<std::uint8_t>(t)].parent] += counts.types[t];
+    }
+    return counts;
+}
+
+// The legend is also the filter: a tree of everything there is, with its symbol and count.
+// Clicking a row highlights what it stands for; clicking it again shows everything.
+class Legend {
+public:
+    void draw(const sim::Simulation& sim, Filter& filter, float top, float height) {
+        ImGui::SetNextWindowPos({0, top});
+        ImGui::SetNextWindowSize({kListWidth, height});
+        ImGui::Begin("Legend (click to highlight)", nullptr,
+                     ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
+        const Counts counts = countAll(sim);
+        const sim::Taxonomy& types = sim.types();
+        if (filter.active()) {
+            if (ImGui::Button("Show everything")) filter = {};
+        } else {
+            ImGui::TextDisabled("One pick per group; groups combine.");
+        }
+
+        if (branch("You", "You and your Echoes", filter, std::nullopt, true)) {
+            const auto avatars = sim.avatars().size();
+            const ImU32 live = IM_COL32(255, 77, 230, 255), echo = IM_COL32(190, 140, 255, 190);
+            leaf("Present you", filter, {By::Avatar, static_cast<int>(avatars) - 1}, DiamondMark{live});
+            for (std::size_t e = 0; e + 1 < avatars; ++e) {
+                const std::string name = "Echo " + std::to_string(e + 1);
+                leaf(name.c_str(), filter, {By::Avatar, static_cast<int>(e)}, DiamondMark{echo});
+            }
+            ImGui::TreePop();
+        }
+        for (const std::uint8_t child : types[0].children) typeNode(types, counts, child, filter);
+
+        if (branch("Physical", "Physical status", filter, std::nullopt, false)) {
+            static constexpr const char* kNames[] = {"healthy", "injured", "dead"};
+            for (int c = 0; c < 3; ++c) {
+                leaf(counted(kNames[c], counts.condition[c]).c_str(), filter, {By::Condition, c}, [c](ImVec2 at) {
+                    if (c == 1) lines(viewer::plusMark(), at, 6, kInjuredMark);
+                    if (c == 2) lines(viewer::crossMark(), at, 6, kDeadMark);
+                });
+            }
+            for (const auto state : {sim::EntityState::Held, sim::EntityState::Knocked, sim::EntityState::Displaced}) {
+                stateLeaf(counts, state, filter);
+            }
+            ImGui::TreePop();
+        }
+        if (branch("Emotional", "Emotional status", filter, std::nullopt, false)) {
+            for (int m = 0; m < 3; ++m) {
+                leaf(counted(kMoodStyles[m].name, counts.mood[m]).c_str(), filter,
+                     {By::Mood, kMoodStyles[m].mood}, [m](ImVec2 at) {
+                         ImGui::GetWindowDrawList()->AddRectFilled({at.x - 3, at.y - 3}, {at.x + 3, at.y + 3},
+                                                                   colour(kMoodStyles[m].colour));
+                     });
+            }
+            ImGui::TreePop();
+        }
+        if (branch("Behaviour", "Current behaviour", filter, std::nullopt, false)) {
+            for (const auto state : {sim::EntityState::Neutral, sim::EntityState::Returning,
+                                     sim::EntityState::SeekingCare, sim::EntityState::Resting,
+                                     sim::EntityState::CallingAmbulance, sim::EntityState::CallingFriend,
+                                     sim::EntityState::GoingHome}) {
+                stateLeaf(counts, state, filter);
+            }
+            ImGui::TreePop();
+        }
+        if (branch("Activity", "Activity (their plan)", filter, std::nullopt, false)) {
+            for (int a = 0; a < sim::kActivityCount; ++a) {
+                leaf(counted(kActivityNames[a], counts.activity[a]).c_str(), filter, {By::Activity, a},
+                     [](ImVec2) {});
+            }
+            ImGui::TreePop();
+        }
+        ImGui::End();
+    }
+
+private:
+    static ImU32 colour(SDL_Color c) { return IM_COL32(c.r, c.g, c.b, c.a); }
+    static void lines(const viewer::Pattern& pattern, ImVec2 c, float radius, SDL_Color tint) {
         for (const viewer::Segment& s : pattern) {
-            draw->AddLine({c.x + s.x1 * radius, c.y + s.y1 * radius}, {c.x + s.x2 * radius, c.y + s.y2 * radius},
-                          colour(tint));
+            ImGui::GetWindowDrawList()->AddLine({c.x + s.x1 * radius, c.y + s.y1 * radius},
+                                                {c.x + s.x2 * radius, c.y + s.y2 * radius}, colour(tint));
+        }
+    }
+    static std::string counted(const char* name, int count) { return std::string(name) + "  " + std::to_string(count); }
+    struct DiamondMark {
+        ImU32 tint;
+        void operator()(ImVec2 c) const {
+            ImGui::GetWindowDrawList()->AddQuadFilled({c.x, c.y - 6}, {c.x + 6, c.y}, {c.x, c.y + 6}, {c.x - 6, c.y}, tint);
         }
     };
-    const auto dot = [&](const char* text, SDL_Color tint) {
-        const ImVec2 c = row(text);
-        draw->AddCircleFilled(c, 4, colour(tint));
-    };
-    const auto diamondShape = [&](const char* text, ImU32 tint) {
-        const ImVec2 c = row(text);
-        draw->AddQuadFilled({c.x, c.y - 6}, {c.x + 6, c.y}, {c.x, c.y + 6}, {c.x - 6, c.y}, tint);
-    };
 
-    ImGui::SeparatorText("What it is");
-    dot("NPC", colourOf(sim::EntityKind::Npc));
-    dot("Creature", colourOf(sim::EntityKind::Creature));
-    dot("Object", colourOf(sim::EntityKind::StaticObject));
-    dot("Rolling tube", colourOf(sim::EntityKind::RollingObject));
-    diamondShape("You", IM_COL32(255, 77, 230, 255));
-    diamondShape("Echoes", IM_COL32(190, 140, 255, 170));
-    {
-        const ImVec2 c = row("Hospital / clinic");
-        lines(viewer::square(), c, 6, kHospitalColour);
-        lines(viewer::plusMark(), c, 6, kHospitalColour);
+    // A row that opens and closes. Clicking its text picks it, if it stands for something.
+    static bool branch(const char* id, const std::string& text, Filter& filter, const std::optional<Pick>& pick, bool open) {
+        ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanAvailWidth;
+        if (pick) flags |= ImGuiTreeNodeFlags_OpenOnArrow;
+        if (pick && filter.has(*pick)) flags |= ImGuiTreeNodeFlags_Selected;
+        if (open) flags |= ImGuiTreeNodeFlags_DefaultOpen;
+        const bool expanded = ImGui::TreeNodeEx(id, flags, "%s", text.c_str());
+        if (pick && ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) filter.toggle(*pick);
+        return expanded;
     }
-    ImGui::SeparatorText("Status");
-    for (std::size_t i = 1; i < statusStyles().size(); ++i) {
-        const StatusStyle& style = statusStyles()[i];
-        lines(style.pattern, row(style.name), 6, style.colour);
+
+    template <typename Symbol>
+    static void leaf(const char* text, Filter& filter, const Pick& pick, Symbol symbol) {
+        const float indent = ImGui::GetTreeNodeToLabelSpacing();
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        ImGui::PushID(static_cast<int>(pick.by) * 100000 + pick.value * 100 + pick.variant);
+        if (ImGui::Selectable("##row", filter.has(pick))) filter.toggle(pick);
+        ImGui::PopID();
+        symbol(ImVec2{at.x + indent / 2 + 2, at.y + ImGui::GetTextLineHeight() / 2});
+        ImGui::GetWindowDrawList()->AddText({at.x + indent + 4, at.y}, ImGui::GetColorU32(ImGuiCol_Text), text);
     }
-    {
-        const ImVec2 c = row("injured");
-        draw->AddCircleFilled(c, 4, colour(colourOf(sim::EntityKind::Npc)));
-        lines(viewer::plusMark(), c, 7, kInjuredMark);
+
+    static void stateLeaf(const Counts& counts, sim::EntityState state, Filter& filter) {
+        const StatusStyle& style = styleOf(state);
+        const char* name = state == sim::EntityState::Neutral     ? "following plan"
+                           : state == sim::EntityState::Returning ? "returning (new route)"
+                                                                  : style.name;
+        leaf(counted(name, counts.state[static_cast<int>(state)]).c_str(), filter,
+             {By::State, static_cast<int>(state)},
+             [&style](ImVec2 at) { lines(style.pattern, at, 5, style.colour); });
     }
-    {
-        const ImVec2 c = row("dead");
-        draw->AddCircleFilled(c, 4, colour(kDeadColour));
-        lines(viewer::crossMark(), c, 7, kDeadMark);
+
+    static void typeNode(const sim::Taxonomy& types, const Counts& counts, std::uint8_t number, Filter& filter) {
+        const sim::TypeInfo& type = types[number];
+        const Pick pick{By::Type, number};
+        const std::string text = counted(type.name.c_str(), counts.types[number]);
+        const auto symbol = [&type](ImVec2 at) {
+            if (type.simulated) {
+                ImGui::GetWindowDrawList()->AddCircleFilled(at, 4, colour(colourOf(type)));
+            } else {
+                lines(placeMark(type.role), at, 5, colourOf(type));
+                if (medicalRole(type.role)) lines(viewer::plusMark(), at, 5, colourOf(type));
+            }
+        };
+        if (type.children.empty() && type.variants.empty()) {
+            leaf(text.c_str(), filter, pick, symbol);
+            return;
+        }
+        if (!branch(type.id.c_str(), text, filter, pick, false)) return;
+        for (const std::uint8_t child : type.children) typeNode(types, counts, child, filter);
+        for (std::size_t v = 0; v < type.variants.size(); ++v) {
+            leaf(counted(type.variants[v].c_str(), counts.variants[number][v]).c_str(), filter,
+                 {By::Variant, number, static_cast<int>(v)}, symbol);
+        }
+        ImGui::TreePop();
     }
-    ImGui::End();
-}
+};
 
 // Which entities the list shows: everything, or the NPCs with one status.
 // Filters 1..10 are the EntityStates, then injured and dead.
@@ -516,6 +834,7 @@ enum ListColumn { kColumnName, kColumnX, kColumnY, kColumnStatus };
 // every frame, so that rows can be clicked while entities move.
 struct ListView {
     int filter = kFilterAll;
+    Filter picked;  // in the legend
     int column = kColumnName;
     bool descending = false;
     bool stale = true;
@@ -538,7 +857,7 @@ void sortRows(const sim::Simulation& sim, ListView& view) {
         switch (view.column) {
             case kColumnName: {
                 // By name, then by number as a number: "Ada 16" before "Ada 128".
-                const std::string name = sim::entityName(e.id, e.kind);
+                const std::string name = sim.nameOf(i);
                 key.text = name.substr(0, name.rfind(' '));
                 key.number = e.id;
                 break;
@@ -559,9 +878,25 @@ void sortRows(const sim::Simulation& sim, ListView& view) {
     for (std::size_t row = 0; row < keys.size(); ++row) view.rows[row] = keys[row].index;
 }
 
-void entityList(const sim::Simulation& sim, ListView& view, std::optional<std::size_t>& selected,
-                std::optional<std::size_t>& hovered, float height) {
-    beginPanel("Entities", 0, kListWidth, height - kLegendHeight);
+// Everything that is wrong or unusual with an entity, in one line.
+std::string statusText(const sim::Simulation& sim, std::size_t i) {
+    const sim::Entity& e = sim.entities()[i];
+    if (e.condition == sim::Condition::Dead) return "dead";
+    std::string text = e.condition == sim::Condition::Injured ? "hurt" : "";
+    const auto add = [&](const char* word) {
+        if (!text.empty()) text += ", ";
+        text += word;
+    };
+    if (e.state != sim::EntityState::Neutral) add(styleOf(e.state).name);
+    for (const MoodStyle& style : kMoodStyles) {
+        if (sim.moodOf(i) & style.mood) add(style.name);
+    }
+    return text;
+}
+
+void entityList(const sim::Simulation& sim, ListView& view, const Filter& picked,
+                std::optional<std::size_t>& selected, std::optional<std::size_t>& hovered, float height) {
+    beginPanel("Entities", 0, kListWidth, height - legendHeight(height));
 
     // A tab for every status that at least one NPC has right now.
     int counts[kFilterCount] = {};
@@ -608,12 +943,12 @@ void entityList(const sim::Simulation& sim, ListView& view, std::optional<std::s
             view.stale = true;
         }
         const Uint64 now = SDL_GetTicks();
-        if (view.stale || filter != view.filter || view.rows.size() != static_cast<std::size_t>(counts[filter]) ||
-            now - view.builtAt > 250) {
+        if (view.stale || filter != view.filter || !(picked == view.picked) || now - view.builtAt > 250) {
+            view.picked = picked;
             view.filter = filter;
             view.rows.clear();
             for (std::uint32_t i = 0; i < sim.entities().size(); ++i) {
-                if (passes(sim.entities()[i], filter)) view.rows.push_back(i);
+                if (passes(sim.entities()[i], filter) && matches(sim, i, picked)) view.rows.push_back(i);
             }
             sortRows(sim, view);
             view.stale = false;
@@ -626,11 +961,10 @@ void entityList(const sim::Simulation& sim, ListView& view, std::optional<std::s
             for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
                 const std::size_t i = view.rows[static_cast<std::size_t>(row)];
                 const sim::Vec3i p = sim.positions()[i];
-                const sim::Entity& entity = sim.entities()[i];
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn();
                 ImGui::PushID(static_cast<int>(i));
-                if (ImGui::Selectable(sim::entityName(entity.id, entity.kind).c_str(), selected == i,
+                if (ImGui::Selectable(sim.nameOf(i).c_str(), selected == i,
                                       ImGuiSelectableFlags_SpanAllColumns)) {
                     selected = i;
                 }
@@ -641,10 +975,7 @@ void entityList(const sim::Simulation& sim, ListView& view, std::optional<std::s
                 ImGui::TableNextColumn();
                 ImGui::Text("%.1f", p.y / 1000.0);
                 ImGui::TableNextColumn();
-                const char* doing = entity.state == sim::EntityState::Neutral ? "" : styleOf(entity.state).name;
-                if (entity.condition == sim::Condition::Dead) ImGui::TextUnformatted("dead");
-                else if (entity.condition == sim::Condition::Injured) ImGui::Text("hurt %s", doing);
-                else ImGui::TextUnformatted(doing);
+                ImGui::TextUnformatted(statusText(sim, i).c_str());
             }
         }
         ImGui::EndTable();
@@ -709,11 +1040,13 @@ PanelResult sidePanel(const sim::Simulation& sim, viewer::Settings& draft, const
         draft.playerSpeed = static_cast<int>(playerSpeed * 10 + 0.5f);
     }
     ImGui::SliderInt("Dot size", &draft.dotRadiusPixels, 1, 12);
-    ImGui::SliderInt("Path width", &draft.pathWidth, 1, 8);
+    ImGui::SliderInt("NPC path width", &draft.pathWidth, 1, 8);
+    ImGui::SliderInt("Echo path width", &draft.echoPathWidth, 1, 8);
     ImGui::PopItemWidth();
     ImGui::Checkbox("Echo paths", &draft.echoPaths);
     ImGui::SameLine();
     ImGui::Checkbox("All NPC paths", &draft.allPaths);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("The routes of the minute being played");
     ImGui::Checkbox("Highlight affected (fade others)", &draft.fadeOthers);
     ImGui::Checkbox("VSync", &draft.vsync);
     if (draft.echoPaths && sim.echoTracks().empty()) ImGui::TextDisabled("No Echoes yet: finish a loop.");
@@ -732,10 +1065,32 @@ PanelResult sidePanel(const sim::Simulation& sim, viewer::Settings& draft, const
     ImGui::InputScalar("Loop (s)", ImGuiDataType_U32, &draft.sim.loopSeconds);
     noteEnter();
     ImGui::TextDisabled("Restarts the world:");
+    {
+        const auto& maps = sim.types().maps();
+        const char* current = draft.sim.map == 0 || draft.sim.map > maps.size() ? "Open ground (random places)"
+                                                                           : maps[draft.sim.map - 1].name.c_str();
+        if (ImGui::BeginCombo("Map", current)) {
+            for (std::uint32_t m = 0; m <= maps.size(); ++m) {
+                const char* name = m == 0 ? "Open ground (random places)" : maps[m - 1].name.c_str();
+                if (ImGui::Selectable(name, draft.sim.map == m) && draft.sim.map != m) {
+                    // A map brings its size and the number it was laid out for; used at once.
+                    draft.sim.map = m;
+                    if (m > 0) {
+                        draft.sim.mapSizeMetres = maps[m - 1].sizeMetres;
+                        draft.sim.entityCount = maps[m - 1].entities;
+                    }
+                    entered = true;
+                }
+            }
+            ImGui::EndCombo();
+        }
+    }
     ImGui::InputScalar("Seed", ImGuiDataType_U64, &draft.sim.seed);
     noteEnter();
-    ImGui::InputScalar("Map (m)", ImGuiDataType_S32, &draft.sim.mapSizeMetres);
+    ImGui::BeginDisabled(draft.sim.map != 0);
+    ImGui::InputScalar("Size (m)", ImGuiDataType_S32, &draft.sim.mapSizeMetres);
     noteEnter();
+    ImGui::EndDisabled();
     ImGui::PopItemWidth();
     ImGui::BeginDisabled(draft.sim == active.sim);
     result.apply = ImGui::Button("Apply");
@@ -771,12 +1126,32 @@ PanelResult sidePanel(const sim::Simulation& sim, viewer::Settings& draft, const
         const sim::Entity& entity = sim.entities()[*selected];
         const sim::Vec3i p = sim.positions()[*selected];
         const auto route = sim.routeOf(*selected);
-        ImGui::Text("%s", sim::entityName(entity.id, entity.kind).c_str());
-        ImGui::Text("Id %u   %s", entity.id, nameOf(entity.condition));
-        ImGui::Text("Doing: %s", styleOf(entity.state).name);
+        const sim::TypeInfo& type = sim.types()[entity.type];
+        ImGui::Text("%s", sim.nameOf(*selected).c_str());
+        // Where it sits in the tree, from the top down.
+        std::string path = type.name;
+        for (std::uint8_t up = type.parent; up != sim::kNoType && up != 0; up = sim.types()[up].parent) {
+            path = sim.types()[up].name + " > " + path;
+        }
+        const auto variant = sim.types().variantOf(entity.type, entity.id);
+        if (!variant.empty()) path += " (" + std::string(variant) + ")";
+        ImGui::TextWrapped("%s", path.c_str());
+        ImGui::Text("Id %u", entity.id);
+        if (type.living) {
+            ImGui::Text("Physical: %s", nameOf(entity.condition));
+            std::string feels;
+            for (const MoodStyle& style : kMoodStyles) {
+                if (sim.moodOf(*selected) & style.mood) feels += (feels.empty() ? "" : ", ") + std::string(style.name);
+            }
+            ImGui::Text("Emotional: %s", feels.empty() ? "calm" : feels.c_str());
+        }
+        ImGui::Text("Behaviour: %s", entity.state == sim::EntityState::Neutral ? "following plan" : styleOf(entity.state).name);
+        if (entity.kind == sim::EntityKind::Npc) {
+            ImGui::Text("Activity: %s", kActivityNames[static_cast<int>(sim.activityOf(*selected))]);
+        }
         for (const std::uint32_t other : sim.friendsOf(*selected)) {
             if (other != sim::kNoFriend) {
-                ImGui::Text("Friend: %s", sim::entityName(other, sim::EntityKind::Npc).c_str());
+                ImGui::Text("Friend: %s", sim.nameOf(other).c_str());
             }
         }
         const bool held = entity.state == sim::EntityState::Held;
@@ -920,6 +1295,17 @@ Transport timeBar(const sim::Simulation& sim, bool& paused, int& speed, float x,
     return result;
 }
 
+// The types file beside the program, if there is a usable one, else the built-in types.
+std::shared_ptr<const sim::Taxonomy> loadTypes(const fs::path& file, std::string& note) {
+    std::ifstream stream(file, std::ios::binary);
+    if (!stream) return sim::Taxonomy::builtin();
+    const std::string text{std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+    std::string error;
+    if (auto types = sim::Taxonomy::parse(text, error)) return types;
+    note = "types.json is not usable, using the built-in types: " + error;
+    return sim::Taxonomy::builtin();
+}
+
 int run(const Options& options) {
     fs::create_directories(options.settingsDir);
     const fs::path saved = options.settingsDir / "settings.json";
@@ -938,7 +1324,7 @@ int run(const Options& options) {
     }
     SDL_Window* window = nullptr;
     SDL_Renderer* renderer = nullptr;
-    if (!SDL_CreateWindowAndRenderer("Chronography Prototype " CHRONO_VERSION " " CHRONO_BUILD " (stage 2)", 1460, 900, SDL_WINDOW_RESIZABLE,
+    if (!SDL_CreateWindowAndRenderer("Chronography Prototype " CHRONO_VERSION " " CHRONO_BUILD " (stage 4)", 1460, 900, SDL_WINDOW_RESIZABLE,
                                      &window, &renderer)) {
         std::fprintf(stderr, "Window creation failed: %s\n", SDL_GetError());
         return 1;
@@ -953,7 +1339,10 @@ int run(const Options& options) {
     ImGui_ImplSDL3_InitForSDLRenderer(window, renderer);
     ImGui_ImplSDLRenderer3_Init(renderer);
 
-    auto simulation = std::make_unique<sim::Simulation>(active.sim);
+    std::string typesNote;
+    const auto types = loadTypes(fromUtf8(base ? base : "") / "types.json", typesNote);
+    auto simulation = std::make_unique<sim::Simulation>(active.sim, types);
+    active.sim = draft.sim = simulation->config();  // a map brings its own size
     std::optional<std::size_t> selected;
     if (options.select && *options.select < simulation->entities().size()) selected = options.select;
 
@@ -965,7 +1354,9 @@ int run(const Options& options) {
     viewer::ScenarioRunner scenario;
     std::vector<Path> echoPaths;  // one per Echo, made when first needed
     std::vector<std::uint32_t> affected;  // per entity, the tick a player first affected it
-    std::string sessionNote;
+    std::string sessionNote = typesNote;
+    Legend legend;
+    Filter picked;  // in the legend
     const fs::path sessionFile = options.settingsDir / "session.chrono";
     Uint64 chargeStart = 0;  // when the right button went down on the map, 0 = not charging
     sim::Vec3i chargeAt;
@@ -981,7 +1372,7 @@ int run(const Options& options) {
     forget();
     const auto rebuild = [&](const sim::SimConfig& config) {
         simulation.reset();  // free the old one first, large runs need the memory
-        simulation = std::make_unique<sim::Simulation>(config);
+        simulation = std::make_unique<sim::Simulation>(config, types);
         if (selected && *selected >= simulation->entities().size()) selected.reset();
         list.rows.clear();
         list.stale = true;
@@ -1006,7 +1397,8 @@ int run(const Options& options) {
         if (simulation->tick() == 0) std::fill(affected.begin(), affected.end(), 0);
         for (std::size_t i = 0; i < affected.size(); ++i) {
             const sim::Entity& e = simulation->entities()[i];
-            if (affected[i] == 0 && (e.state != sim::EntityState::Neutral || e.condition != sim::Condition::Healthy)) {
+            if (affected[i] == 0 && (e.state != sim::EntityState::Neutral || e.condition != sim::Condition::Healthy ||
+                                     simulation->moodOf(i) != 0)) {
                 affected[i] = simulation->tick();
             }
         }
@@ -1018,6 +1410,7 @@ int run(const Options& options) {
     long frame = 0;
     Timings timings;
     double frameTotalMs = 0, stepTotalMs = 0, stepMaxMs = 0;
+    std::vector<double> frameTimes;  // for the command line report
     long steps = 0;
 
     while (running) {
@@ -1098,9 +1491,10 @@ int run(const Options& options) {
         if (frame > 0) {
             Timings::smooth(timings.frameMs, frameMs);
             frameTotalMs += frameMs;
+            if (frame > 10 && options.frames > 0) frameTimes.push_back(frameMs);  // not counting the start
         }
         const auto speed = static_cast<Uint64>(active.speed);
-        if (!paused) owed += (now - previous) * speed;
+        if (!paused) owed += options.fixedStep ? kTickNs * speed : (now - previous) * speed;
         previous = now;
         owed = std::min<Uint64>(owed, kTickNs * kMaxTicksPerFrame * speed);
         for (; owed >= kTickNs; owed -= kTickNs) {
@@ -1176,8 +1570,9 @@ int run(const Options& options) {
         const auto [seek, restartClicked] = timeBar(
             *simulation, paused, draft.speed, kListWidth, static_cast<float>(width) - kListWidth - kPanelWidth,
             static_cast<float>(height) - kTimeBarHeight);
-        entityList(*simulation, list, selected, hovered, static_cast<float>(height));
-        legend(static_cast<float>(height) - kLegendHeight, kLegendHeight);
+        entityList(*simulation, list, picked, selected, hovered, static_cast<float>(height));
+        legend.draw(*simulation, picked, static_cast<float>(height) - legendHeight(static_cast<float>(height)),
+                    legendHeight(static_cast<float>(height)));
         const PanelResult panel = sidePanel(*simulation, draft, active, selected, timings, recovered,
                                             camera.zoom, sessionNote, static_cast<float>(width) - kPanelWidth, static_cast<float>(height));
         ImGui::Render();
@@ -1187,14 +1582,15 @@ int run(const Options& options) {
         if (active.echoPaths) {
             const auto tracks = simulation->echoTracks();
             while (echoPaths.size() < tracks.size()) {
-                echoPaths.push_back(sim::trackPath(simulation->config(), tracks[echoPaths.size()],
-                                                   simulation->loopTicks(), 5));
+                echoPaths.push_back(corners(sim::trackPath(simulation->config(), tracks[echoPaths.size()],
+                                                           simulation->loopTicks(), 5)));
             }
         }
         const bool anyAffected = std::any_of(affected.begin(), affected.end(), [&](std::uint32_t t) { return t != 0 && t <= simulation->tick(); });
         drawMap(renderer, disc, view, *simulation, active.dotRadiusPixels, selected, hovered,
                 {active.allPaths, active.echoPaths ? &echoPaths : nullptr, static_cast<float>(active.pathWidth),
-                 active.fadeOthers && anyAffected ? &affected : nullptr});
+                 static_cast<float>(active.echoPathWidth),
+                 active.fadeOthers && anyAffected ? &affected : nullptr, picked});
         if (chargeStart != 0) {
             SDL_SetRenderDrawColor(renderer, 255, 90, 90, 255);
             drawCircle(renderer, view.toScreen(chargeAt), static_cast<float>(charge) * view.pixelsPerMillimetre);
@@ -1222,6 +1618,7 @@ int run(const Options& options) {
         active.allPaths = draft.allPaths;
         active.fadeOthers = draft.fadeOthers;
         active.pathWidth = draft.pathWidth;
+        active.echoPathWidth = draft.echoPathWidth;
         active.dotRadiusPixels = draft.dotRadiusPixels;
         if (active.vsync != draft.vsync) {
             active.vsync = draft.vsync;
@@ -1250,7 +1647,8 @@ int run(const Options& options) {
             active = draft = next;
             viewer::saveSettings(saved, active);
             SDL_SetRenderVSync(renderer, active.vsync ? 1 : 0);
-            if (panel.reset || next.sim.seed != old.sim.seed || next.sim.mapSizeMetres != old.sim.mapSizeMetres) {
+            if (panel.reset || next.sim.seed != old.sim.seed || next.sim.mapSizeMetres != old.sim.mapSizeMetres ||
+                next.sim.map != old.sim.map) {
                 if (!(next.sim == old.sim)) {
                     restart(active.sim);
                     restarted = true;
@@ -1260,7 +1658,7 @@ int run(const Options& options) {
                 sim::SimConfig config = simulation->config();
                 if (next.sim.entityCount != old.sim.entityCount) config.entityCount = next.sim.entityCount;
                 if (next.sim.loopSeconds != old.sim.loopSeconds) config.loopSeconds = next.sim.loopSeconds;
-                auto changed = std::make_unique<sim::Simulation>(config);
+                auto changed = std::make_unique<sim::Simulation>(config, types);
                 const std::uint32_t target = viewer::moveRecords(*simulation, *changed);
                 simulation = std::move(changed);
                 if (selected && *selected >= simulation->entities().size()) selected.reset();
@@ -1305,7 +1703,7 @@ int run(const Options& options) {
         }
         if (panel.load) {
             std::string error;
-            if (auto session = viewer::loadSession(sessionFile, error)) {
+            if (auto session = viewer::loadSession(sessionFile, error, types)) {
                 active.sim = draft.sim = session->config;
                 restart(active.sim);
                 simulation->load(std::move(session->echoes), std::move(session->live), session->loopsCompleted);
@@ -1350,8 +1748,12 @@ int run(const Options& options) {
 
     viewer::saveSettings(saved, active);
     if (options.frames > 0 && frame > 1) {
-        std::printf("entities %u  frames %ld  avg frame %.2f ms  ticks %ld  avg tick %.3f ms  max tick %.3f ms\n",
-                    active.sim.entityCount, frame, frameTotalMs / static_cast<double>(frame - 1), steps,
+        std::sort(frameTimes.begin(), frameTimes.end());
+        const auto percentile = [&](std::size_t percent) {
+            return frameTimes.empty() ? 0.0 : frameTimes[(frameTimes.size() - 1) * percent / 100];
+        };
+        std::printf("entities %u  frames %ld  avg frame %.2f ms  p99 frame %.2f ms  worst frame %.2f ms  ticks %ld  avg tick %.3f ms  max tick %.3f ms\n",
+                    active.sim.entityCount, frame, frameTotalMs / static_cast<double>(frame - 1), percentile(99), percentile(100), steps,
                     steps ? stepTotalMs / static_cast<double>(steps) : 0.0, stepMaxMs);
     }
 

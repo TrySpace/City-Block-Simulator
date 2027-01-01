@@ -36,6 +36,7 @@ Settings loadSettings(const std::filesystem::path& file, const Settings& fallbac
     readNumber(json, "loopSeconds", settings.sim.loopSeconds, sim::kMinLoopSeconds, sim::kMaxLoopSeconds);
     readNumber<std::uint64_t>(json, "seed", settings.sim.seed, 0, UINT64_MAX);
     readNumber(json, "mapSizeMetres", settings.sim.mapSizeMetres, sim::kMinMapMetres, sim::kMaxMapMetres);
+    readNumber<std::uint32_t>(json, "map", settings.sim.map, 0, 1000);
     readNumber(json, "dotRadiusPixels", settings.dotRadiusPixels, 1, 12);
     readNumber(json, "speed", settings.speed, 1, 32);
     readNumber(json, "playerSpeed", settings.playerSpeed, 10, 150);
@@ -47,6 +48,7 @@ Settings loadSettings(const std::filesystem::path& file, const Settings& fallbac
     readFlag("allPaths", settings.allPaths);
     readFlag("fadeOthers", settings.fadeOthers);
     readNumber(json, "pathWidth", settings.pathWidth, 1, 8);
+    readNumber(json, "echoPathWidth", settings.echoPathWidth, 1, 8);
     return settings;
 }
 
@@ -54,9 +56,11 @@ bool saveSettings(const std::filesystem::path& file, const Settings& settings) {
     const nlohmann::ordered_json json = {
         {"entityCount", settings.sim.entityCount}, {"loopSeconds", settings.sim.loopSeconds},
         {"seed", settings.sim.seed},               {"mapSizeMetres", settings.sim.mapSizeMetres},
+        {"map", settings.sim.map},
         {"dotRadiusPixels", settings.dotRadiusPixels}, {"vsync", settings.vsync}, {"speed", settings.speed}, {"playerSpeed", settings.playerSpeed},
         {"echoPaths", settings.echoPaths},          {"allPaths", settings.allPaths},
-        {"fadeOthers", settings.fadeOthers},        {"pathWidth", settings.pathWidth}};
+        {"fadeOthers", settings.fadeOthers},        {"pathWidth", settings.pathWidth},
+        {"echoPathWidth", settings.echoPathWidth}};
 
     // Write beside the target, then swap in, so a crash cannot leave half a file.
     std::filesystem::path temporary = file;

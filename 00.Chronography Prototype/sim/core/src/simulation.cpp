@@ -22,15 +22,13 @@ inline std::uint64_t mix(std::uint64_t hash, const Vec3i& p) {
     return mix(hash, static_cast<std::uint32_t>(p.z));
 }
 
-// State and condition as one value for hashing.
-inline std::uint32_t statusBits(const Entity& e) {
-    return static_cast<std::uint32_t>(e.state) | static_cast<std::uint32_t>(e.condition) << 8;
+// State, condition and mood as one value for hashing.
+inline std::uint32_t statusBits(const Entity& e, std::uint8_t mood) {
+    return static_cast<std::uint32_t>(e.state) | static_cast<std::uint32_t>(e.condition) << 8 |
+           static_cast<std::uint32_t>(mood) << 16;
 }
 
-// Speed for getting back to the plan, mm per tick.
-std::int64_t returnSpeed(EntityKind kind) { return kind == EntityKind::Creature ? 133 : 100; }
-
-bool isObject(EntityKind kind) { return kind == EntityKind::StaticObject || kind == EntityKind::RollingObject; }
+bool isObject(EntityKind kind) { return kind == EntityKind::StaticObject || kind == EntityKind::MovingObject; }
 
 }  // namespace
 
@@ -41,45 +39,154 @@ SimConfig clamped(SimConfig config) {
     return config;
 }
 
-std::string entityName(std::uint32_t id, EntityKind kind) {
-    static constexpr std::array<const char*, 16> kNames = {
-        "Ada", "Bram", "Cleo", "Dov", "Esme", "Finn", "Gita", "Hugo",
-        "Ines", "Jonas", "Kaya", "Lior", "Mina", "Noor", "Otto", "Pia"};
-    const std::string number = " " + std::to_string(id);
-    switch (kind) {
-        case EntityKind::Creature: return "Creature" + number;
-        case EntityKind::StaticObject: return "Object" + number;
-        case EntityKind::RollingObject: return "Tube" + number;
-        case EntityKind::Npc: break;
-    }
-    return kNames[id % kNames.size()] + number;
-}
-
-Simulation::Simulation(const SimConfig& config)
-    : config_(clamped(config)), loopTicks_(config_.loopSeconds * kTicksPerSecond) {
+Simulation::Simulation(const SimConfig& config, std::shared_ptr<const Taxonomy> types)
+    : config_(clamped(config)), types_(std::move(types)), loopTicks_(config_.loopSeconds * kTicksPerSecond) {
+    if (config_.map > types_->maps().size()) config_.map = 0;
+    if (map()) config_.mapSizeMetres = map()->sizeMetres;
     entities_.resize(config_.entityCount);
     cursors_.resize(config_.entityCount);
     positions_.resize(config_.entityCount);
     motions_.resize(config_.entityCount);
+    moods_.resize(config_.entityCount);
+    ways_.resize(config_.entityCount);
+    if (map()) layOut();
+    else makePlaces();
+    const Ground ground{places_, nav_.get(), anchors_, homes_, residents_, sights_};
     for (std::uint32_t id = 0; id < config_.entityCount; ++id) {
         const auto first = static_cast<std::uint32_t>(waypoints_.size());
-        const EntityKind kind = appendRoute(config_, id, waypoints_);
-        entities_[id] = {id, first, static_cast<std::uint32_t>(waypoints_.size()) - first, EntityState::Neutral, kind,
-                         Condition::Healthy};
+        const std::uint8_t type = appendRoute(config_, *types_, ground, id, waypoints_, activities_);
+        entities_[id] = {id, first, static_cast<std::uint32_t>(waypoints_.size()) - first, EntityState::Neutral,
+                         (*types_)[type].kind, Condition::Healthy, type};
     }
-    makePlaces();
     makeFriends();
     resetToStart();
+}
+
+// A map's buildings and parks are places. Each gets a door: outside the side that is nearest
+// a road, or else the side towards the middle of the map.
+void Simulation::layOut() {
+    const MapData& data = *map();
+    nav_ = std::make_shared<Nav>(data, *types_);
+    const std::int32_t edge = config_.mapSizeMetres * 1000, middle = edge / 2;
+    for (const MapThing& thing : data.things) {
+        const TypeInfo& type = (*types_)[thing.type];
+        if (type.role == Role::None) continue;
+        Vec3i door = thing.at;
+        if (type.solid) {
+            const std::int32_t reach = 1'200;
+            const std::int32_t rx = thing.shape == Shape::Box ? thing.half.x : thing.radius;
+            const std::int32_t ry = thing.shape == Shape::Box ? thing.half.y : thing.radius;
+            const Vec3i sides[4] = {{thing.at.x, thing.at.y + ry + reach, 0}, {thing.at.x + rx + reach, thing.at.y, 0},
+                                    {thing.at.x, thing.at.y - ry - reach, 0}, {thing.at.x - rx - reach, thing.at.y, 0}};
+            std::int64_t best = INT64_MAX;
+            for (const Vec3i& side : sides) {
+                if (side.x < 0 || side.y < 0 || side.x > edge || side.y > edge || nav_->blocked(side)) continue;
+                std::int64_t score = distance(side, {middle, middle, 0});
+                for (const std::int32_t out : {0, 2'000, 4'000}) {
+                    const Vec3i probe{side.x + (side.x > thing.at.x) * out - (side.x < thing.at.x) * out,
+                                      side.y + (side.y > thing.at.y) * out - (side.y < thing.at.y) * out, 0};
+                    if (nav_->paved(probe)) {
+                        score -= 10'000'000 - out;
+                        break;
+                    }
+                }
+                if (score < best) {
+                    best = score;
+                    door = side;
+                }
+            }
+            door = nav_->freeNear(door);
+        }
+        places_.push_back({thing.type, door});
+        anchors_.push_back(nav_->addAnchor(door));
+        if (type.role == Role::Home) {
+            homes_.push_back(anchors_.back());
+            residents_.push_back(std::max(1u, thing.residents));
+        } else {
+            sights_.push_back(anchors_.back());
+        }
+    }
+    // A few spots out of doors, so that strolls do not only lead to front doors.
+    Random random(config_.seed ^ 0x51697453ULL);
+    for (int n = 0; n < 16; ++n) {
+        const std::int32_t x = random.between(0, edge);
+        const std::int32_t y = random.between(0, edge);
+        sights_.push_back(nav_->addAnchor(nav_->freeNear({x, y, 0})));
+    }
 }
 
 void Simulation::makePlaces() {
     Random random(config_.seed ^ 0x9A1CE5ULL);
     const std::int32_t edge = config_.mapSizeMetres * 1000;
-    for (const PlaceKind kind : {PlaceKind::Hospital, PlaceKind::Clinic, PlaceKind::Clinic}) {
-        const std::int32_t x = random.between(edge / 10, edge - edge / 10);
-        const std::int32_t y = random.between(edge / 10, edge - edge / 10);
-        places_.push_back({kind, {x, y, 0}});
+    for (std::size_t type = 0; type < types_->size(); ++type) {
+        for (std::uint32_t n = 0; n < (*types_)[static_cast<std::uint8_t>(type)].count; ++n) {
+            const std::int32_t x = random.between(edge / 10, edge - edge / 10);
+            const std::int32_t y = random.between(edge / 10, edge - edge / 10);
+            places_.push_back({static_cast<std::uint8_t>(type), {x, y, 0}});
+        }
     }
+}
+
+std::vector<Vec3i> Simulation::wayBetween(const Vec3i& from, const Vec3i& to) const {
+    if (!nav_) return {to};
+    std::vector<Vec3i> way;
+    if (const int anchor = nav_->anchorNear(to, 3'000); anchor >= 0) {
+        way = nav_->pathToAnchor(from, anchor);
+        if (way.back() != to) way.push_back(to);
+    } else {
+        way = nav_->path(from, to);
+    }
+    return smoothed(from, std::move(way), nav_.get());
+}
+
+void Simulation::send(std::size_t index, std::vector<Vec3i> way, std::int64_t speed, std::uint32_t arrive) {
+    const Vec3i here = positions_[index];
+    ways_[index].reset();
+    if (way.size() == 1) {
+        const auto needed = static_cast<std::uint32_t>(distance(here, way[0]) / speed + 1);
+        motions_[index] = {{tick_, here}, {std::max(tick_ + needed, arrive), way[0]}};
+        return;
+    }
+    auto points = std::make_shared<std::vector<Waypoint>>();
+    points->push_back({tick_, here});
+    std::int64_t walked = 0;
+    Vec3i last = here;
+    for (const Vec3i& p : way) {
+        walked += distance(last, p);
+        last = p;
+        const auto at = static_cast<std::uint32_t>(tick_ + walked / speed + 1);
+        if (at > points->back().tick) points->push_back({at, p});
+        else points->back().position = p;
+    }
+    if (arrive > points->back().tick) points->push_back({arrive, last});
+    ways_[index] = std::move(points);
+    followWay(index);
+}
+
+void Simulation::followWay(std::size_t index) {
+    const auto& way = *ways_[index];
+    std::size_t s = 1;
+    while (s + 1 < way.size() && way[s].tick <= tick_) ++s;
+    motions_[index] = {way[s - 1], way[s]};
+}
+
+std::uint32_t Simulation::arrival(std::size_t index) const {
+    return ways_[index] ? ways_[index]->back().tick : motions_[index].to.tick;
+}
+
+std::string Simulation::nameOf(std::size_t index) const {
+    static constexpr std::array<const char*, 16> kNames = {
+        "Ada", "Bram", "Cleo", "Dov", "Esme", "Finn", "Gita", "Hugo",
+        "Ines", "Jonas", "Kaya", "Lior", "Mina", "Noor", "Otto", "Pia"};
+    const Entity& e = entities_[index];
+    const std::string number = " " + std::to_string(e.id);
+    if (e.kind != EntityKind::Npc) return (*types_)[e.type].name + number;
+    return kNames[e.id % kNames.size()] + number;
+}
+
+Activity Simulation::activityOf(std::size_t index) const {
+    const auto route = routeOf(index);
+    return activities_[entities_[index].firstWaypoint + segmentAt(route, tick_)];
 }
 
 void Simulation::makeFriends() {
@@ -115,6 +222,8 @@ void Simulation::resetToStart() {
     for (std::size_t i = 0; i < entities_.size(); ++i) {
         entities_[i].state = EntityState::Neutral;
         entities_[i].condition = Condition::Healthy;
+        moods_[i] = 0;
+        ways_[i].reset();
         cursors_[i] = 0;
         positions_[i] = waypoints_[entities_[i].firstWaypoint].position;
     }
@@ -150,6 +259,7 @@ void Simulation::apply(const Command& command, std::size_t track) {
         case CommandType::Hold:
             if (id >= entities_.size() || entities_[id].condition == Condition::Dead) break;
             entities_[id].state = EntityState::Held;
+            ways_[id].reset();
             motions_[id] = {{tick_, positions_[id]}, {tick_, positions_[id]}};
             break;
         case CommandType::Release:
@@ -175,14 +285,16 @@ void Simulation::explode(const Command& command) {
         const std::int64_t dx = away == 0 ? 1 : static_cast<std::int64_t>(from.x) - centre.x;
         const std::int64_t dy = away == 0 ? 0 : static_cast<std::int64_t>(from.y) - centre.y;
         const std::int64_t length = away == 0 ? 1 : away;
-        const Vec3i to{static_cast<std::int32_t>(std::clamp<std::int64_t>(from.x + dx * push / length, 0, edge)),
-                       static_cast<std::int32_t>(std::clamp<std::int64_t>(from.y + dy * push / length, 0, edge)),
-                       from.z};
+        Vec3i to{static_cast<std::int32_t>(std::clamp<std::int64_t>(from.x + dx * push / length, 0, edge)),
+                 static_cast<std::int32_t>(std::clamp<std::int64_t>(from.y + dy * push / length, 0, edge)), from.z};
+        if (nav_) to = nav_->stopBefore(from, to);  // thrown against a wall, not into it
+        ways_[i].reset();
         entities_[i].state = EntityState::Knocked;
         motions_[i] = {{tick_, from}, {tick_ + kKnockTicks, to}};
 
         // The living are hurt by closeness: the inner third kills, the middle third injures.
-        if (isObject(entities_[i].kind) || entities_[i].condition == Condition::Dead) continue;
+        if (!living(i) || entities_[i].condition == Condition::Dead) continue;
+        if (away * 3 > radius) moods_[i] |= kShaken;
         if (away * 3 <= radius) {
             entities_[i].condition = Condition::Dead;
             dead.push_back(i);
@@ -193,84 +305,107 @@ void Simulation::explode(const Command& command) {
     if (!dead.empty()) reactToDeaths(centre, radius, dead);
 }
 
-// NPCs just outside the blast saw it and phone for an ambulance or a friend. Friends of
-// the dead get the bad news wherever they are and go home. Only NPCs the blast itself
-// left alone react.
+// Those just outside the blast saw it: they are distressed, and people phone for an
+// ambulance or a friend. Friends of the dead get the bad news wherever they are, grieve and
+// go home. Only those the blast itself left alone act on it. Which of these someone can do
+// is set by their type.
 void Simulation::reactToDeaths(const Vec3i& centre, std::int64_t radius, const std::vector<std::size_t>& dead) {
     const auto free = [&](std::size_t i) {
         const Entity& e = entities_[i];
-        return e.kind == EntityKind::Npc && e.condition == Condition::Healthy &&
+        return e.condition == Condition::Healthy &&
                (e.state == EntityState::Neutral || e.state == EntityState::Returning);
     };
     for (const std::size_t victim : dead) {
         for (const std::uint32_t other : friends_[victim]) {
-            if (other != kNoFriend && free(other)) {
-                walkTo(other, routeOf(other).front().position, returnSpeed(EntityKind::Npc), EntityState::GoingHome);
+            if (other == kNoFriend || entities_[other].condition == Condition::Dead) continue;
+            const TypeInfo& type = (*types_)[entities_[other].type];
+            if (!type.grieves) continue;
+            moods_[other] |= kGrieving;
+            if (free(other)) {
+                walkTo(other, routeOf(other).front().position, type.catchUp, EntityState::GoingHome);
             }
         }
     }
     for (std::size_t i = 0; i < entities_.size(); ++i) {
-        if (!free(i) || distance(centre, positions_[i]) > radius + kWitnessReach) continue;
+        if (!living(i) || entities_[i].condition == Condition::Dead) continue;
+        const std::int64_t away = distance(centre, positions_[i]);
+        if (away <= radius || away > radius + kWitnessReach) continue;
+        moods_[i] |= kDistressed;
+        if (!(*types_)[entities_[i].type].phones || !free(i)) continue;
         entities_[i].state = i % 3 == 0 ? EntityState::CallingAmbulance : EntityState::CallingFriend;
+        ways_[i].reset();
         motions_[i] = {{tick_, positions_[i]}, {tick_ + kCallTicks, positions_[i]}};
     }
 }
 
 void Simulation::walkTo(std::size_t index, const Vec3i& target, std::int64_t speed, EntityState state) {
-    const Vec3i here = positions_[index];
-    const auto needed = static_cast<std::uint32_t>(distance(here, target) / speed + 1);
     entities_[index].state = state;
-    motions_[index] = {{tick_, here}, {tick_ + needed, target}};
+    send(index, wayBetween(positions_[index], target), speed, 0);
 }
 
-// An injured NPC goes to the hospital, to the nearest clinic, or home for a plaster.
-// Which of the three is fixed per NPC by the seed. Creatures always go home. Limping is
+// The injured who seek medical help go to the hospital, to the nearest clinic, or home for a
+// plaster: which of the three is fixed per entity by the seed. Others go home. Limping is
 // half walking speed.
 void Simulation::seekCare(std::size_t index) {
     Vec3i target = routeOf(index).front().position;
     const auto choice = Random(config_.seed ^ (index * 0x2545F4914F6CDD1DULL)).next() % 3;
-    if (entities_[index].kind == EntityKind::Npc && choice != 2) {
-        const PlaceKind wanted = choice == 0 ? PlaceKind::Hospital : PlaceKind::Clinic;
+    const TypeInfo& type = (*types_)[entities_[index].type];
+    if (type.medical && choice != 2) {
+        const Role wanted = choice == 0 ? Role::Hospital : Role::Clinic;
         std::int64_t best = -1;
         for (const Place& place : places_) {
             const std::int64_t away = distance(positions_[index], place.position);
-            if (place.kind == wanted && (best < 0 || away < best)) {
+            if ((*types_)[place.type].role == wanted && (best < 0 || away < best)) {
                 best = away;
                 target = place.position;
             }
         }
     }
-    walkTo(index, target, returnSpeed(entities_[index].kind) / 2, EntityState::SeekingCare);
+    walkTo(index, target, std::max(1, type.catchUp / 2), EntityState::SeekingCare);
 }
 
-// Finds the earliest tick on which the entity can be where its plan says, running in a
-// straight line, and moves it there. If it cannot even get home before the loop ends, it
-// heads for home and stays "Returning" until the loop restarts.
+// Finds the earliest tick on which the entity can be where its plan says, running there, and
+// sends it. A way round things is longer than the straight line, so a meeting point that
+// turns out too far is tried again later. If it cannot even get home before the loop ends,
+// it heads for home and stays "Returning" until the loop restarts.
 void Simulation::startReturn(std::size_t index) {
     constexpr std::uint32_t kStride = 5;  // how finely meeting times are tried
     const Vec3i here = positions_[index];
-    const std::int64_t speed = returnSpeed(entities_[index].kind);
+    const std::int64_t speed = (*types_)[entities_[index].type].catchUp;
     const auto route = routeOf(index);
     entities_[index].state = EntityState::Returning;
 
     std::uint32_t segment = segmentAt(route, tick_);
-    for (std::uint32_t meet = tick_; meet < loopTicks_;) {
+    int searches = 0;
+    for (std::uint32_t meet = tick_; meet < loopTicks_ && searches < 4;) {
         meet = std::min(meet + kStride, loopTicks_);
         while (route[segment + 1].tick < meet) ++segment;
         const Vec3i there = tween(route[segment], route[segment + 1], meet);
-        if (distance(here, there) <= speed * (meet - tick_)) {
-            motions_[index] = {{tick_, here}, {meet, there}};
-            return;
+        if (distance(here, there) > speed * (meet - tick_)) continue;
+        std::vector<Vec3i> way = wayBetween(here, there);
+        ++searches;
+        std::int64_t length = 0;
+        Vec3i last = here;
+        for (const Vec3i& p : way) {
+            length += distance(last, p);
+            last = p;
         }
+        if (length <= speed * (meet - tick_)) {
+            send(index, std::move(way), speed, meet);
+            // Being there exactly on time is what lets the plan take over.
+            if (arrival(index) == meet) return;
+        }
+        meet = std::max(meet, tick_ + static_cast<std::uint32_t>(length / speed));
     }
     const Vec3i home = route.back().position;
-    const auto needed = static_cast<std::uint32_t>(distance(here, home) / speed + 1);
-    motions_[index] = {{tick_, here}, {std::max(tick_ + needed, loopTicks_ + 1), home}};
+    send(index, wayBetween(here, home), speed, loopTicks_ + 1);
 }
 
 void Simulation::updateEntity(std::size_t i) {
     Entity& entity = entities_[i];
     const Motion& motion = motions_[i];
+    // Along a way round things, move on to the next piece when the current one is done.
+    if (ways_[i] && entity.state != EntityState::Neutral && tick_ > motion.to.tick) followWay(i);
     switch (entity.state) {
         case EntityState::Neutral: {
             const Waypoint* route = waypoints_.data() + entity.firstWaypoint;
@@ -281,9 +416,10 @@ void Simulation::updateEntity(std::size_t i) {
             break;
         }
         case EntityState::Returning:
-            positions_[i] = tween(motion.from, motion.to, tick_);
-            if (tick_ == motion.to.tick) {
+            positions_[i] = tick_ < motion.to.tick ? tween(motion.from, motion.to, tick_) : motion.to.position;
+            if (tick_ == arrival(i)) {
                 entity.state = EntityState::Neutral;
+                ways_[i].reset();
                 cursors_[i] = segmentAt(routeOf(i), tick_);
             }
             break;
@@ -291,15 +427,16 @@ void Simulation::updateEntity(std::size_t i) {
             positions_[i] = tick_ < motion.to.tick ? tween(motion.from, motion.to, tick_) : motion.to.position;
             if (isObject(entity.kind) || entity.condition == Condition::Dead) {
                 if (tick_ >= motion.to.tick) entity.state = EntityState::Displaced;
-            } else if (tick_ >= motion.to.tick + kStunTicks) {
+            } else if (tick_ >= motion.to.tick + kStunTicks + entity.id % kTicksPerSecond) {
+                // Not all on the same tick: each one getting up may need a way found.
                 if (entity.condition == Condition::Injured) seekCare(i);
                 else startReturn(i);
             }
             break;
         case EntityState::SeekingCare:
         case EntityState::GoingHome:
-            positions_[i] = tween(motion.from, motion.to, tick_);
-            if (tick_ == motion.to.tick) entity.state = EntityState::Resting;
+            positions_[i] = tick_ < motion.to.tick ? tween(motion.from, motion.to, tick_) : motion.to.position;
+            if (tick_ == arrival(i)) entity.state = EntityState::Resting;
             break;
         case EntityState::CallingAmbulance:
         case EntityState::CallingFriend:
@@ -345,7 +482,7 @@ void Simulation::step() {
     std::uint64_t hash = mix(trace_, tick_);
     for (std::size_t i = 0; i < entities_.size(); ++i) {
         updateEntity(i);
-        hash = mix(mix(hash, positions_[i]), statusBits(entities_[i]));
+        hash = mix(mix(hash, positions_[i]), statusBits(entities_[i], moods_[i]));
     }
     trace_ = hash;
     for (Avatar& avatar : avatars_) {
@@ -394,9 +531,10 @@ void Simulation::takeSnapshot() {
     if (at != snapshots_.end() && (*at)->tick == tick_) return;  // played before, and unchanged
     auto snapshot = std::make_shared<Snapshot>(Snapshot{tick_, trace_, {}, avatars_});
     for (std::size_t i = 0; i < entities_.size(); ++i) {
-        if (entities_[i].state != EntityState::Neutral || entities_[i].condition != Condition::Healthy) {
-            snapshot->disturbed.push_back(
-                {static_cast<std::uint32_t>(i), entities_[i].state, entities_[i].condition, motions_[i]});
+        if (entities_[i].state != EntityState::Neutral || entities_[i].condition != Condition::Healthy ||
+            moods_[i] != 0) {
+            snapshot->disturbed.push_back({static_cast<std::uint32_t>(i), entities_[i].state, entities_[i].condition,
+                                           moods_[i], motions_[i], ways_[i]});
         }
     }
     snapshots_.insert(at, std::move(snapshot));
@@ -432,8 +570,13 @@ void Simulation::restore(const Snapshot& snapshot) {
     for (const Disturbed& d : snapshot.disturbed) {
         entities_[d.id].state = d.state;
         entities_[d.id].condition = d.condition;
+        moods_[d.id] = d.mood;
+        // Still on plan: only their condition or mood differs.
+        if (d.state == EntityState::Neutral) continue;
         motions_[d.id] = d.motion;
-        const Motion& m = d.motion;
+        ways_[d.id] = d.way;
+        if (d.way) followWay(d.id);
+        const Motion& m = motions_[d.id];
         positions_[d.id] = d.state == EntityState::Held ? m.from.position
                            : tick_ < m.to.tick          ? tween(m.from, m.to, tick_)
                                                         : m.to.position;
@@ -478,7 +621,7 @@ std::size_t Simulation::snapshotBytes() const {
 std::uint64_t Simulation::stateChecksum() const {
     std::uint64_t hash = mix(kHashStart, tick_);
     for (std::size_t i = 0; i < entities_.size(); ++i) {
-        hash = mix(mix(hash, positions_[i]), statusBits(entities_[i]));
+        hash = mix(mix(hash, positions_[i]), statusBits(entities_[i], moods_[i]));
     }
     for (const Avatar& avatar : avatars_) hash = mix(hash, avatar.position);
     return hash;

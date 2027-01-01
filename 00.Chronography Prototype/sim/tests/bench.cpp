@@ -1,6 +1,10 @@
 // Timing of the simulation core alone: a quiet loop, explosions hitting part and all of
 // the map, and rewinding. Usage: sim_bench [entityCount ...]   (default: 1000 10000)
 // With --disk <folder> it instead plays 30-minute loops and measures what saving them takes.
+// With --profile [entityCount ...] it reports memory, load times, spikes and many Echoes.
+// With --stress [entityCount ...] (default: 1000 10000) it runs the worst cases and says whether
+// any tick goes over its budget; it exits with 1 if so. stress.ps1 runs this and the viewer.
+// With --soak it repeats building, playing and seeking, and reports whether memory grows.
 
 #include <algorithm>
 #include <chrono>
@@ -8,10 +12,18 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#if defined(_WIN32)
+#define NOMINMAX
+#include <windows.h>
+#include <psapi.h>
+#endif
+
+#include "reshape.h"
 #include "session.h"
 #include "sim/random.h"
 #include "sim/simulation.h"
@@ -116,6 +128,118 @@ void snapshotTicks(std::uint32_t count) {
                 worstWith, worstWithout);
 }
 
+// Memory this process holds for itself, in MB (0 where not measured).
+double memoryMb() {
+#if defined(_WIN32)
+    PROCESS_MEMORY_COUNTERS_EX counters{};
+    counters.cb = sizeof counters;
+    GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters), sizeof counters);
+    return static_cast<double>(counters.PrivateUsage) / 1e6;
+#else
+    return 0;
+#endif
+}
+
+template <typename Work>
+double timed(Work work) {
+    const auto start = Clock::now();
+    work();
+    return ms(Clock::now() - start);
+}
+
+// A loop with a large blast in it, so that there is an Echo to replay and damage to carry.
+void playLoop(sim::Simulation& s, double* worst = nullptr) {
+    const std::int32_t edge = s.config().mapSizeMetres * 1000;
+    const std::uint32_t loop = s.loopsCompleted();
+    s.queue(sim::Command::move(1, 0));
+    while (s.loopsCompleted() == loop) {
+        if (s.tick() == 60) s.queue(sim::Command::explode(edge / 2, edge / 2, edge / 4));
+        const double took = timed([&] { s.step(); });
+        if (worst) *worst = std::max(*worst, took);
+    }
+}
+
+void profile(std::uint32_t count) {
+    const sim::SimConfig config{count, 60, 1, 200};
+    const double before = memoryMb();
+    std::unique_ptr<sim::Simulation> s;
+    const double build = timed([&] { s = std::make_unique<sim::Simulation>(config); });
+    const double world = memoryMb() - before;
+    double worst = 0;
+    const double first = timed([&] { playLoop(*s, &worst); });
+    std::printf("entities %u (60 s loop, 200 m)\n", count);
+    std::printf("  build %.0f ms, world %.1f MB\n", build, world);
+    std::printf("  one loop with a blast: %.0f ms of simulation, worst tick %.2f ms\n", first, worst);
+    for (int i = 0; i < 20; ++i) playLoop(*s);
+    worst = 0;
+    const double crowded = timed([&] { playLoop(*s, &worst); });
+    std::printf("  with 21 Echoes: %.0f ms, worst tick %.2f ms, mismatches %u\n", crowded, worst, s->mismatches());
+    while (s->tick() < s->loopTicks() - 1) s->step();
+    std::printf("  memory after a full loop %.1f MB (snapshots %.1f MB)\n", memoryMb() - before,
+                static_cast<double>(s->snapshotBytes()) / 1e6);
+    std::printf("  last tick of a loop (restart) %.2f ms\n", timed([&] { s->step(); }));
+    sim::SimConfig more = config;
+    more.entityCount += count / 10;
+    for (int t = 0; t < 900; ++t) s->step();
+    const double reshape = timed([&] {
+        sim::Simulation next(more);
+        const std::uint32_t target = viewer::moveRecords(*s, next);
+        while (next.tick() < target) next.step();
+    });
+    std::printf("  changing the entity count half way through a loop %.0f ms\n", reshape);
+}
+
+// The hardest the simulation gets: twenty Echoes that all blast on the same tick, then the
+// same with a blast over the whole map. Returns false if a tick went over its 33 ms.
+bool stress(std::uint32_t count, std::uint32_t map) {
+    constexpr double kBudgetMs = 1000.0 / sim::kTicksPerSecond;
+    sim::SimConfig config{count, 60, 1, 200};
+    config.map = map;
+    std::unique_ptr<sim::Simulation> built;
+    const double build = timed([&] { built = std::make_unique<sim::Simulation>(config); });
+    sim::Simulation& s = *built;
+    const std::int32_t edge = s.config().mapSizeMetres * 1000;
+    double worst = 0, worstSeek = 0;
+    for (int i = 0; i < 20; ++i) playLoop(s);
+    playLoop(s, &worst);
+    s.queue(sim::Command::explode(edge / 2, edge / 2, edge * 3 / 2));
+    while (s.tick() < s.loopTicks() - 1) {
+        const double took = timed([&] { s.step(); });
+        worst = std::max(worst, took);
+    }
+    for (std::uint32_t target = 149; target < s.loopTicks(); target += 300) {
+        worstSeek = std::max(worstSeek, timed([&] { s.seekTo(target); }));
+    }
+    const bool holds = worst <= kBudgetMs && s.mismatches() == 0;
+    std::printf("core %u, %s: build %.0f ms, worst tick %.2f ms (budget %.1f), worst skip %.0f ms, mismatches %u, %s\n",
+                count, s.map() ? s.map()->name.c_str() : "open ground", build, worst, kBudgetMs, worstSeek,
+                s.mismatches(), holds ? "holds" : "BUCKLES");
+    return holds;
+}
+
+void soak() {
+    double start = 0;
+    for (int round = 1; round <= 200; ++round) {
+        {
+            sim::Simulation s({2000, 20, 1, 100});
+            for (int i = 0; i < 3; ++i) playLoop(s);
+            for (int t = 0; t < 400; ++t) s.step();
+            s.seekTo(100);
+            s.seekTo(500);
+            const auto file = std::filesystem::temp_directory_path() / "chrono_soak.bin";
+            std::string error;
+            viewer::writeSession(file, viewer::capture(s, {}));
+            viewer::loadSession(file, error);
+            std::filesystem::remove(file);
+        }
+        if (round == 20) start = memoryMb();
+        if (round % 60 == 0 || round == 20 || round == 200) {
+            std::printf("soak round %3d: %.1f MB\n", round, memoryMb());
+        }
+    }
+    std::printf("growth over the last 180 rounds: %.1f MB\n", memoryMb() - start);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -127,6 +251,24 @@ int main(int argc, char** argv) {
         disk(argv[2], 50, 50);
         disk(argv[2], 1000, 200);
         disk(argv[2], 10000, 200);
+        return 0;
+    }
+    // --stress is open ground, --stress-map the map with the most in the way.
+    const std::string_view mode = argc >= 2 ? argv[1] : "";
+    if (mode == "--stress" || mode == "--stress-map") {
+        std::vector<std::uint32_t> sizes;
+        for (int i = 2; i < argc; ++i) sizes.push_back(static_cast<std::uint32_t>(std::strtoul(argv[i], nullptr, 10)));
+        if (sizes.empty()) sizes = {1000, 10000};
+        bool holds = true;
+        for (const std::uint32_t size : sizes) holds = stress(size, mode == "--stress" ? 0 : 2) && holds;
+        return holds ? 0 : 1;
+    }
+    if (argc >= 2 && std::string_view(argv[1]) == "--soak") {
+        soak();
+        return 0;
+    }
+    if (argc >= 2 && std::string_view(argv[1]) == "--profile") {
+        for (int i = 2; i < argc; ++i) profile(static_cast<std::uint32_t>(std::strtoul(argv[i], nullptr, 10)));
         return 0;
     }
     std::vector<std::uint32_t> counts;
