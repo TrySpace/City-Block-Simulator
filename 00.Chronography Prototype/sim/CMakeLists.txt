@@ -1,0 +1,77 @@
+# Chronography Prototype, stage 1.
+# Targets: sim_core (library), sim_settings (JSON settings), sim_tests, sim_bench, sim_viewer.
+cmake_minimum_required(VERSION 3.28)
+project(chronography_sim LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+option(SIM_BUILD_VIEWER "Build the SDL + Dear ImGui viewer (downloads SDL and ImGui)" ON)
+
+if(MSVC)
+  set(SIM_WARNINGS /W4 /permissive- /utf-8)
+else()
+  set(SIM_WARNINGS -Wall -Wextra -Wpedantic)
+endif()
+
+include(FetchContent)
+FetchContent_Declare(nlohmann_json
+  GIT_REPOSITORY https://github.com/nlohmann/json.git
+  GIT_TAG v3.12.0
+  GIT_SHALLOW TRUE)
+FetchContent_MakeAvailable(nlohmann_json)
+
+# The simulation itself. No UI, graphics, engine or file dependencies.
+add_library(sim_core STATIC core/src/simulation.cpp core/src/routes.cpp)
+target_include_directories(sim_core PUBLIC core/include)
+target_compile_options(sim_core PRIVATE ${SIM_WARNINGS})
+
+# Settings and crash marker, shared by the viewer and the tests.
+add_library(sim_settings STATIC viewer/settings.cpp)
+target_include_directories(sim_settings PUBLIC viewer)
+target_link_libraries(sim_settings PUBLIC sim_core PRIVATE nlohmann_json::nlohmann_json)
+target_compile_options(sim_settings PRIVATE ${SIM_WARNINGS})
+
+enable_testing()
+add_executable(sim_tests tests/tests.cpp)
+target_link_libraries(sim_tests PRIVATE sim_core sim_settings)
+target_compile_options(sim_tests PRIVATE ${SIM_WARNINGS})
+add_test(NAME determinism COMMAND sim_tests)
+
+add_executable(sim_bench tests/bench.cpp)
+target_link_libraries(sim_bench PRIVATE sim_core)
+target_compile_options(sim_bench PRIVATE ${SIM_WARNINGS})
+
+if(SIM_BUILD_VIEWER)
+  set(SDL_SHARED OFF)
+  set(SDL_STATIC ON)
+  set(SDL_TEST_LIBRARY OFF)
+  FetchContent_Declare(SDL3
+    GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
+    GIT_TAG release-3.4.22
+    GIT_SHALLOW TRUE)
+  FetchContent_Declare(imgui
+    GIT_REPOSITORY https://github.com/ocornut/imgui.git
+    GIT_TAG v1.93.1
+    GIT_SHALLOW TRUE)
+  FetchContent_MakeAvailable(SDL3 imgui)
+
+  # Dear ImGui ships no CMake file, so the parts the viewer needs are listed here.
+  add_library(imgui STATIC
+    ${imgui_SOURCE_DIR}/imgui.cpp
+    ${imgui_SOURCE_DIR}/imgui_draw.cpp
+    ${imgui_SOURCE_DIR}/imgui_tables.cpp
+    ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+    ${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp
+    ${imgui_SOURCE_DIR}/backends/imgui_impl_sdlrenderer3.cpp)
+  target_include_directories(imgui PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
+  target_link_libraries(imgui PUBLIC SDL3::SDL3-static)
+
+  add_executable(sim_viewer viewer/main.cpp)
+  target_link_libraries(sim_viewer PRIVATE sim_core sim_settings imgui SDL3::SDL3-static)
+  target_compile_options(sim_viewer PRIVATE ${SIM_WARNINGS})
+  add_custom_command(TARGET sim_viewer POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      ${CMAKE_CURRENT_SOURCE_DIR}/config/defaults.json $<TARGET_FILE_DIR:sim_viewer>/defaults.json)
+endif()

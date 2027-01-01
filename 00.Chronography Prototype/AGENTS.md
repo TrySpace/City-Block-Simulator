@@ -6,6 +6,8 @@ City Block Simulator: a stealth puzzle game in which an ethereal time-guardian l
 
 Scope: we are not building a huge simulation now; that is far in the future. The goal is a prototype with some interesting puzzles, then a final level in the real world if there is time.
 
+Priority now: a playable tutorial section.
+
 ## Prototype (this folder)
 - [PLAN 0.md](PLAN%200.md): what each stage does.
 - [IMPLEMENTATION.md](IMPLEMENTATION.md): how it is built, decisions, status and measurements.
@@ -22,7 +24,7 @@ Scope: we are not building a huge simulation now; that is far in the future. The
 - [../NPCs.md](../NPCs.md): NPC data, scheduler, state and profile.
 - [../CONSEQUENCES.md](../CONSEQUENCES.md): how NPCs and the environment react to interference.
 - [../LORE.md](../LORE.md): background story.
-- [../ROADMAP.md](../ROADMAP.md): schedule to the prototype.
+- [../ROADMAP.md](../ROADMAP.md): order and focus of the work toward the prototype.
 
 ## Game mechanics (separate repository)
 `docs/Game-Mechanics` at the root of `orders-of-magnitude` is its own git repository.

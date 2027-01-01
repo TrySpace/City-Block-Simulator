@@ -1,0 +1,42 @@
+// Viewer settings, how they are stored, and the crash marker.
+#pragma once
+
+#include <filesystem>
+
+#include "sim/types.h"
+
+namespace viewer {
+
+struct Settings {
+    sim::SimConfig sim;
+    int dotRadiusPixels = 3;  // 1..12
+    bool vsync = true;
+    friend bool operator==(const Settings&, const Settings&) = default;
+};
+
+// Reads a settings file on top of `fallback`. A missing or broken file, or a missing or
+// wrongly typed value, keeps the fallback value. Results are forced into allowed ranges.
+Settings loadSettings(const std::filesystem::path& file, const Settings& fallback = {});
+
+// Writes the settings as JSON. Returns false if the file could not be written.
+bool saveSettings(const std::filesystem::path& file, const Settings& settings);
+
+// A file that exists while the app runs. If it is already there at start, the previous
+// run did not end cleanly (crash, kill or hang), and the caller should use defaults.
+class RunMarker {
+public:
+    explicit RunMarker(std::filesystem::path file);
+    bool previousRunCrashed() const { return crashed_; }
+    // Call only on a normal exit. There is deliberately no destructor that does this.
+    void markCleanExit();
+
+private:
+    std::filesystem::path file_;
+    bool crashed_ = false;
+};
+
+// The start-up rule: defaults after a crash (and the saved file is overwritten with
+// them), otherwise the saved settings.
+Settings startupSettings(const std::filesystem::path& saved, const Settings& defaults, bool previousRunCrashed);
+
+}  // namespace viewer

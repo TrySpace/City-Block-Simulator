@@ -59,7 +59,7 @@ Each NPC and creature goes certain places each loop. Some objects are just there
 Test simple interference on entities by pausing them by clicking on them, and then letting them go again and have the engine find their path back so they can go back to their normal predetermined schedule. Measure impact on performance.
 Test multiple entity interference at once; right click to make explosion; affect several entities at once; measure performance; the longer you hold click the larger the radius so we can test more affect at once.
 
-We add the player as a controllable (WASD) point with its own special color and shape; this movement gets tracked, and at the end you respawn at the same starting location and can move around again while seeing your past versions move around.
+We add the player as a controllable (WASD) point with its own special color and shape; your inputs get recorded (see `../ARCHITECTURE.md`), and at the end you respawn at the same starting location and can move around again while seeing your past versions move around.
 We can speed up time to test multiple loops. The loop length stays configurable.
 We should also test rewind to test determinism is intact.
 

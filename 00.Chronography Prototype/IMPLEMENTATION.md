@@ -8,6 +8,8 @@ Status: built and tested on 2027-01-01. Build commands are in `stack/LIBRARIES.m
 - Routes are timed waypoints, mostly tweens between them, so interference can later replace the rest of a route.
 - A debug panel tweaks settings. Settings are saved locally, with a reset-to-defaults button, and reset after a crash.
 - Random routes are generated from a saved seed. Z is stored but stays 0.
+- Recording (from stage two): an input log is the source of truth; snapshots of the full world state are saved periodically for jumping to a timestamp and quick rewinds. The snapshot interval is set by measuring.
+- Rerouting (later): a changed path takes effect on a tick fixed at the moment of interference, even if calculating it is spread out, so loops stay identical.
 - The simulation does not use the GPU. Compute shaders are possible later for visuals and untouched background crowds.
 
 ## Stage 1 done when

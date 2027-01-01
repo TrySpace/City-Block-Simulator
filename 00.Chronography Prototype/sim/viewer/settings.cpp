@@ -1,0 +1,81 @@
+#include "settings.h"
+
+#include <algorithm>
+#include <fstream>
+#include <system_error>
+
+#include <nlohmann/json.hpp>
+
+namespace viewer {
+namespace {
+
+// Reads a whole number if present, limited to [low, high].
+template <typename T>
+void readNumber(const nlohmann::json& json, const char* key, T& value, T low, T high) {
+    const auto found = json.find(key);
+    if (found == json.end() || !found->is_number_integer()) return;
+    if (found->is_number_unsigned()) {
+        const auto number = found->template get<std::uint64_t>();
+        value = number > static_cast<std::uint64_t>(high) ? high : std::max(low, static_cast<T>(number));
+    } else {
+        const auto number = found->template get<std::int64_t>();
+        value = number < 0 ? low : std::clamp(static_cast<T>(number), low, high);
+    }
+}
+
+}  // namespace
+
+Settings loadSettings(const std::filesystem::path& file, const Settings& fallback) {
+    Settings settings = fallback;
+    std::ifstream stream(file);
+    if (!stream) return settings;
+    const auto json = nlohmann::json::parse(stream, nullptr, /*allow_exceptions=*/false);
+    if (!json.is_object()) return settings;
+
+    readNumber(json, "entityCount", settings.sim.entityCount, sim::kMinEntities, sim::kMaxEntities);
+    readNumber(json, "loopSeconds", settings.sim.loopSeconds, sim::kMinLoopSeconds, sim::kMaxLoopSeconds);
+    readNumber<std::uint64_t>(json, "seed", settings.sim.seed, 0, UINT64_MAX);
+    readNumber(json, "mapSizeMetres", settings.sim.mapSizeMetres, sim::kMinMapMetres, sim::kMaxMapMetres);
+    readNumber(json, "dotRadiusPixels", settings.dotRadiusPixels, 1, 12);
+    if (const auto found = json.find("vsync"); found != json.end() && found->is_boolean()) {
+        settings.vsync = found->get<bool>();
+    }
+    return settings;
+}
+
+bool saveSettings(const std::filesystem::path& file, const Settings& settings) {
+    const nlohmann::ordered_json json = {
+        {"entityCount", settings.sim.entityCount}, {"loopSeconds", settings.sim.loopSeconds},
+        {"seed", settings.sim.seed},               {"mapSizeMetres", settings.sim.mapSizeMetres},
+        {"dotRadiusPixels", settings.dotRadiusPixels}, {"vsync", settings.vsync}};
+
+    // Write beside the target, then swap in, so a crash cannot leave half a file.
+    std::filesystem::path temporary = file;
+    temporary += ".tmp";
+    {
+        std::ofstream stream(temporary);
+        if (!(stream << json.dump(2) << '\n')) return false;
+    }
+    std::error_code error;
+    std::filesystem::rename(temporary, file, error);
+    return !error;
+}
+
+RunMarker::RunMarker(std::filesystem::path file) : file_(std::move(file)) {
+    std::error_code error;
+    crashed_ = std::filesystem::exists(file_, error);
+    std::ofstream(file_) << "running\n";
+}
+
+void RunMarker::markCleanExit() {
+    std::error_code error;
+    std::filesystem::remove(file_, error);
+}
+
+Settings startupSettings(const std::filesystem::path& saved, const Settings& defaults, bool previousRunCrashed) {
+    if (!previousRunCrashed) return loadSettings(saved, defaults);
+    saveSettings(saved, defaults);
+    return defaults;
+}
+
+}  // namespace viewer

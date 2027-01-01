@@ -1,0 +1,8 @@
+{
+  "entityCount": 1000,
+  "loopSeconds": 60,
+  "seed": 1,
+  "mapSizeMetres": 200,
+  "dotRadiusPixels": 3,
+  "vsync": true
+}

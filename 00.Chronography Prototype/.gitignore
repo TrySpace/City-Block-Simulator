@@ -1,0 +1,6 @@
+# Build output
+sim/build/
+# Local settings and crash marker, if the viewer is pointed at a folder inside the project
+settings.json
+running.marker
+*.tmp
