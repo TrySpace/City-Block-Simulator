@@ -30,7 +30,6 @@ inline void addArcs(Pattern& out, float radius, int count, float part) {
 
 inline Pattern solidRing() { Pattern p; addArcs(p, 1.0f, 1, 1.0f); return p; }
 inline Pattern dashedRing() { Pattern p; addArcs(p, 1.0f, 6, 0.55f); return p; }
-inline Pattern dottedRing() { Pattern p; addArcs(p, 1.0f, 10, 0.15f); return p; }
 inline Pattern threeArcs() { Pattern p; addArcs(p, 1.0f, 3, 0.75f); return p; }
 inline Pattern doubleRing() { Pattern p; addArcs(p, 1.0f, 1, 1.0f); addArcs(p, 1.4f, 1, 1.0f); return p; }
 
@@ -40,6 +39,28 @@ inline Pattern spikes() {
     for (int i = 0; i < 8; ++i) {
         const float a = 6.2831853f * static_cast<float>(i) / 8;
         p.push_back({0.8f * std::cos(a), 0.8f * std::sin(a), 1.5f * std::cos(a), 1.5f * std::sin(a)});
+    }
+    return p;
+}
+
+// A circle that comes back on itself, with an arrow head: "on the way back to plan".
+inline Pattern circularArrow() {
+    constexpr float kRadius = 1.3f, kStart = -0.6f, kSweep = 4.9f;  // radians
+    constexpr int kSteps = 14;
+    Pattern p;
+    for (int i = 0; i < kSteps; ++i) {
+        const float a = kStart + kSweep * static_cast<float>(i) / kSteps;
+        const float b = kStart + kSweep * static_cast<float>(i + 1) / kSteps;
+        p.push_back({kRadius * std::cos(a), kRadius * std::sin(a), kRadius * std::cos(b), kRadius * std::sin(b)});
+    }
+    // The head: two barbs swept back from a tip just past the end of the arc.
+    const float end = kStart + kSweep;
+    const float x = kRadius * std::cos(end), y = kRadius * std::sin(end);
+    const float tx = -std::sin(end), ty = std::cos(end);  // direction of travel
+    const float nx = std::cos(end), ny = std::sin(end);   // outwards
+    const float tipX = x + 0.45f * tx, tipY = y + 0.45f * ty;
+    for (const float side : {0.65f, -0.65f}) {
+        p.push_back({tipX, tipY, x - 0.45f * tx + side * nx, y - 0.45f * ty + side * ny});
     }
     return p;
 }

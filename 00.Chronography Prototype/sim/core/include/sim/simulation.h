@@ -34,7 +34,7 @@ public:
     void queue(const Command& command);
 
     // Advances one tick: commands, entities, players. On reaching the end of the loop the
-    // live input log becomes a past self and the simulation is back at tick 0.
+    // live input log becomes an Echo and the simulation is back at tick 0.
     void step();
 
     // Goes back to an earlier tick of the current loop, from the nearest snapshot, by
@@ -57,17 +57,17 @@ public:
     // The up to two friends of an NPC (kNoFriend where there is none).
     const std::array<std::uint32_t, 2>& friendsOf(std::size_t index) const { return friends_[index]; }
 
-    // One avatar per past self (same order as pastTracks()), then the live player last.
+    // one avatar per Echo (same order as echoTracks()), then the live player last.
     std::span<const Avatar> avatars() const { return avatars_; }
-    std::span<const Track> pastTracks() const { return past_; }
+    std::span<const Track> echoTracks() const { return echoes_; }
     const Track& liveTrack() const { return live_; }
 
     // Hash of the current state (tick, entities, players).
     std::uint64_t stateChecksum() const;
     // Hash over the entities on every tick of the last complete loop.
     std::optional<std::uint64_t> lastLoopChecksum() const { return lastLoop_; }
-    // Loops that should have repeated the previous one but did not, plus replayed past
-    // selves that left their recorded path. Anything above 0 is a bug.
+    // Loops that should have repeated the previous one but did not, plus replayed
+    // Echoes that left their recorded path. Anything above 0 is a bug.
     std::uint32_t mismatches() const { return mismatches_; }
 
     std::size_t snapshotCount() const { return snapshots_.size(); }
@@ -120,9 +120,9 @@ private:
     std::vector<std::array<std::uint32_t, 2>> friends_;
     std::vector<Place> places_;
 
-    std::vector<Track> past_;
+    std::vector<Track> echoes_;
     Track live_;
-    std::vector<Avatar> avatars_;         // past_.size() + 1
+    std::vector<Avatar> avatars_;         // echoes_.size() + 1
     std::vector<std::size_t> next_;       // per track, the next command to replay
     std::vector<Command> pending_;        // queued live commands
     std::vector<Snapshot> snapshots_;     // of the current loop, in tick order

@@ -121,8 +121,8 @@ void Simulation::resetToStart() {
         cursors_[i] = 0;
         positions_[i] = waypoints_[entities_[i].firstWaypoint].position;
     }
-    avatars_.assign(past_.size() + 1, Avatar{spawnPoint(config_), 0, 0, kPlayerStep, kHashStart});
-    next_.assign(past_.size() + 1, 0);
+    avatars_.assign(echoes_.size() + 1, Avatar{spawnPoint(config_), 0, 0, kPlayerStep, kHashStart});
+    next_.assign(echoes_.size() + 1, 0);
 }
 
 void Simulation::queue(const Command& command) { pending_.push_back(command); }
@@ -314,7 +314,7 @@ void Simulation::step() {
 
     // 2. Every version of the player acts, oldest first, so the latest interaction wins.
     for (std::size_t t = 0; t < avatars_.size(); ++t) {
-        const Track& track = t < past_.size() ? past_[t] : live_;
+        const Track& track = t < echoes_.size() ? echoes_[t] : live_;
         while (next_[t] < track.commands.size() && track.commands[next_[t]].tick == tick_) {
             apply(track.commands[next_[t]++], t);
         }
@@ -342,14 +342,14 @@ void Simulation::finishLoop() {
                                         [](const Command& c) { return c.touchesWorld(); });
     if (!interfered && lastLoop_ && *lastLoop_ != trace_) ++mismatches_;
     lastLoop_ = trace_;
-    for (std::size_t t = 0; t < past_.size(); ++t) {
-        if (avatars_[t].pathHash != past_[t].pathHash) ++mismatches_;
+    for (std::size_t t = 0; t < echoes_.size(); ++t) {
+        if (avatars_[t].pathHash != echoes_[t].pathHash) ++mismatches_;
     }
 
     if (!live_.commands.empty()) {
         live_.loop = loopsCompleted_;
         live_.pathHash = avatars_.back().pathHash;
-        past_.push_back(std::move(live_));
+        echoes_.push_back(std::move(live_));
         live_ = {};
     }
     ++loopsCompleted_;
@@ -388,7 +388,7 @@ void Simulation::restore(const Snapshot& snapshot) {
                                                         : m.to.position;
     }
     for (std::size_t t = 0; t < next_.size(); ++t) {
-        const auto& log = (t < past_.size() ? past_[t] : live_).commands;
+        const auto& log = (t < echoes_.size() ? echoes_[t] : live_).commands;
         next_[t] = static_cast<std::size_t>(
             std::upper_bound(log.begin(), log.end(), tick_,
                              [](std::uint32_t tick, const Command& c) { return tick < c.tick; }) -

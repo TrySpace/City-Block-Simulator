@@ -9,7 +9,7 @@
 namespace sim {
 
 inline constexpr std::int32_t kPlayerStep = 133;     // default speed, mm per tick (4 m/s)
-inline constexpr std::int32_t kMaxPlayerStep = 500;  // fastest accepted speed (15 m/s)
+inline constexpr std::int32_t kMaxPlayerStep = 1000; // fastest accepted speed (30 m/s, sprinting)
 
 // The input log of one loop of play: the source of truth for one version of the player.
 // A finished track is never edited, so that a later redo of part of it can always be

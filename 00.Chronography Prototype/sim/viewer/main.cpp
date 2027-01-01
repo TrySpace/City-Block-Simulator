@@ -2,8 +2,9 @@
 // selected entity and a settings panel. It reads the simulation, tells it to step or
 // rewind, and passes the user's actions to it as commands.
 //
-// WASD moves the player. Left click holds or releases an entity. Hold the right button
-// for an explosion: the longer, the larger. Space pauses.
+// WASD moves the player, with Shift at double speed. Hovering an entity shows its path. Left click holds or releases an entity. Hold the right button
+// for an explosion: the longer, the larger. Space pauses. The mouse wheel zooms the map,
+// dragging with the middle button moves it.
 //
 // Command line (all optional, used for checking without clicking):
 //   --settings-dir <dir>   keep settings and crash marker there instead of the user folder
@@ -11,6 +12,8 @@
 //   --screenshot <file>    with --frames: save the last frame as a BMP
 //   --select <index>       start with this entity selected
 //   --demo 1               feed a fixed script of player commands
+//   --hover <index>        show this entity as if the mouse were over it
+//   --zoom <factor>        start zoomed in on the middle of the map
 
 #include <algorithm>
 #include <cstdio>
@@ -22,6 +25,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -38,7 +42,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr float kListWidth = 280.0f;
+constexpr float kListWidth = 340.0f;
 constexpr float kPanelWidth = 340.0f;
 constexpr int kMaxTicksPerFrame = 5;  // beyond this the sim slows down instead of freezing
 
@@ -48,6 +52,8 @@ struct Options {
     long frames = 0;
     std::optional<std::size_t> select;
     bool demo = false;
+    std::optional<std::size_t> hover;
+    float zoom = 1;
 };
 
 // SDL hands out UTF-8 paths; std::filesystem needs to be told so.
@@ -62,6 +68,8 @@ Options parseOptions(int argc, char** argv) {
         else if (key == "--frames") options.frames = std::strtol(argv[i + 1], nullptr, 10);
         else if (key == "--select") options.select = std::strtoull(argv[i + 1], nullptr, 10);
         else if (key == "--demo") options.demo = std::strtol(argv[i + 1], nullptr, 10) != 0;
+        else if (key == "--hover") options.hover = std::strtoull(argv[i + 1], nullptr, 10);
+        else if (key == "--zoom") options.zoom = std::strtof(argv[i + 1], nullptr);
     }
     if (options.settingsDir.empty()) {
         char* folder = SDL_GetPrefPath("Chronography", "Prototype");
@@ -88,21 +96,53 @@ SDL_Texture* makeDisc(SDL_Renderer* renderer) {
     return disc;
 }
 
+constexpr float kMaxZoom = 40.0f;
+
+// Which part of the map is on screen. The centre is a fraction of the map's width.
+struct Camera {
+    float zoom = 1;
+    float x = 0.5f, y = 0.5f;
+
+    // Never shows anything beyond the map's edges.
+    void clamp() {
+        zoom = std::clamp(zoom, 1.0f, kMaxZoom);
+        const float half = 0.5f / zoom;
+        x = std::clamp(x, half, 1 - half);
+        y = std::clamp(y, half, 1 - half);
+    }
+    // Zooms while the point at (u, v), fractions of the view, stays where it is.
+    void zoomAt(float u, float v, float factor) {
+        const float next = std::clamp(zoom * factor, 1.0f, kMaxZoom);
+        x += (u - 0.5f) * (1 / zoom - 1 / next);
+        y += (v - 0.5f) * (1 / zoom - 1 / next);
+        zoom = next;
+        clamp();
+    }
+};
+
 // The square area of the window that shows the map, between the two side panels.
 struct MapView {
     float left = 0, top = 0, size = 1;
     float pixelsPerMillimetre = 1;
+    float originX = 0, originY = 0;  // the map position at the top left corner, mm
 
-    static MapView fit(float width, float height, std::int32_t mapSizeMetres) {
+    static MapView fit(float width, float height, std::int32_t mapSizeMetres, const Camera& camera) {
         constexpr float kMargin = 12.0f;
         const float free = width - kListWidth - kPanelWidth;
         const float size = std::max(1.0f, std::min(free, height) - 2 * kMargin);
-        return {kListWidth + (free - size) / 2, (height - size) / 2, size,
-                size / (static_cast<float>(mapSizeMetres) * 1000.0f)};
+        const float mapMm = static_cast<float>(mapSizeMetres) * 1000.0f;
+        const float half = 0.5f / camera.zoom;
+        return {kListWidth + (free - size) / 2, (height - size) / 2, size, size * camera.zoom / mapMm,
+                (camera.x - half) * mapMm, (camera.y - half) * mapMm};
     }
     SDL_FPoint toScreen(const sim::Vec3i& p) const {
-        return {left + static_cast<float>(p.x) * pixelsPerMillimetre,
-                top + static_cast<float>(p.y) * pixelsPerMillimetre};
+        return {left + (static_cast<float>(p.x) - originX) * pixelsPerMillimetre,
+                top + (static_cast<float>(p.y) - originY) * pixelsPerMillimetre};
+    }
+    // The map position under a point of the window.
+    sim::Vec3i toMap(float x, float y) const {
+        return {static_cast<std::int32_t>(originX + (x - left) / pixelsPerMillimetre),
+                static_cast<std::int32_t>(originY + (y - top) / pixelsPerMillimetre), 0};
     }
     bool contains(float x, float y) const {
         return x >= left && x <= left + size && y >= top && y <= top + size;
@@ -134,7 +174,7 @@ const std::vector<StatusStyle>& statusStyles() {
         {"neutral", {160, 160, 160, 255}, {}},
         {"held", {255, 255, 255, 255}, viewer::solidRing()},
         {"knocked", {255, 80, 80, 255}, viewer::spikes()},
-        {"returning", {255, 190, 70, 255}, viewer::dottedRing()},
+        {"returning", {255, 190, 70, 255}, viewer::circularArrow()},
         {"displaced", {170, 170, 180, 255}, viewer::square()},
         {"seeking care", {255, 110, 170, 255}, viewer::dashedRing()},
         {"resting", {90, 220, 210, 255}, viewer::doubleRing()},
@@ -175,11 +215,35 @@ void drawCircle(SDL_Renderer* renderer, SDL_FPoint c, float r) {
     SDL_RenderLines(renderer, points, kSides + 1);
 }
 
+// An entity's planned route and, if it is on its way somewhere else, the line there.
+void drawPath(SDL_Renderer* renderer, const MapView& view, const sim::Simulation& sim, std::size_t index,
+              SDL_Color planned) {
+    const auto route = sim.routeOf(index);
+    SDL_SetRenderDrawColor(renderer, planned.r, planned.g, planned.b, planned.a);
+    for (std::size_t i = 1; i < route.size(); ++i) {
+        const SDL_FPoint a = view.toScreen(route[i - 1].position), b = view.toScreen(route[i].position);
+        SDL_RenderLine(renderer, a.x, a.y, b.x, b.y);
+    }
+    const sim::EntityState state = sim.entities()[index].state;
+    if (state == sim::EntityState::Returning || state == sim::EntityState::SeekingCare ||
+        state == sim::EntityState::GoingHome) {
+        const SDL_Color colour = styleOf(state).colour;
+        const SDL_FPoint a = view.toScreen(sim.positions()[index]),
+                         b = view.toScreen(sim.motionOf(index).to.position);
+        SDL_SetRenderDrawColor(renderer, colour.r, colour.g, colour.b, colour.a);
+        SDL_RenderLine(renderer, a.x, a.y, b.x, b.y);
+    }
+}
+
 void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, const sim::Simulation& sim,
-             int radius, std::optional<std::size_t> selected) {
+             int radius, std::optional<std::size_t> selected, std::optional<std::size_t> hovered) {
     const SDL_FRect ground{view.left, view.top, view.size, view.size};
     SDL_SetRenderDrawColor(renderer, 34, 38, 46, 255);
     SDL_RenderFillRect(renderer, &ground);
+    // Zoomed in, much of the map lies outside the square.
+    const SDL_Rect clip{static_cast<int>(view.left), static_cast<int>(view.top), static_cast<int>(view.size),
+                        static_cast<int>(view.size)};
+    SDL_SetRenderClipRect(renderer, &clip);
 
     const float r = static_cast<float>(radius);
     const auto dot = [&](const sim::Vec3i& position, float size, SDL_Color colour) {
@@ -216,25 +280,18 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
         }
     }
 
+    if (hovered && hovered != selected) {
+        drawPath(renderer, view, sim, *hovered, {200, 200, 210, 255});
+        SDL_SetRenderDrawColor(renderer, 200, 200, 210, 255);
+        drawCircle(renderer, view.toScreen(sim.positions()[*hovered]), r + 10);
+    }
     if (selected) {
-        // The selected entity: planned route, the way back if it is returning, then the dot.
-        const auto route = sim.routeOf(*selected);
-        SDL_SetRenderDrawColor(renderer, 110, 110, 60, 255);
-        for (std::size_t i = 1; i < route.size(); ++i) {
-            const SDL_FPoint a = view.toScreen(route[i - 1].position), b = view.toScreen(route[i].position);
-            SDL_RenderLine(renderer, a.x, a.y, b.x, b.y);
-        }
-        if (sim.entities()[*selected].state == sim::EntityState::Returning) {
-            const SDL_FPoint a = view.toScreen(sim.positions()[*selected]),
-                             b = view.toScreen(sim.motionOf(*selected).to.position);
-            SDL_SetRenderDrawColor(renderer, 255, 190, 70, 255);
-            SDL_RenderLine(renderer, a.x, a.y, b.x, b.y);
-        }
+        drawPath(renderer, view, sim, *selected, {150, 140, 60, 255});
         SDL_SetRenderDrawColor(renderer, 255, 230, 90, 255);
         drawCircle(renderer, view.toScreen(sim.positions()[*selected]), r + 10);
     }
 
-    // Past selves, then the live player on top.
+    // Echoes, then the live player on top.
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
     const auto avatars = sim.avatars();
     for (std::size_t i = 0; i < avatars.size(); ++i) {
@@ -242,6 +299,7 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
         drawDiamond(renderer, view.toScreen(avatars[i].position), r + (live ? 6.0f : 4.0f),
                     live ? SDL_FColor{1.0f, 0.3f, 0.9f, 1.0f} : SDL_FColor{0.75f, 0.55f, 1.0f, 0.65f});
     }
+    SDL_SetRenderClipRect(renderer, nullptr);
 }
 
 // Pins an ImGui window to a fixed rectangle.
@@ -289,7 +347,7 @@ void legend(float top, float height) {
     dot("Object", colourOf(sim::EntityKind::StaticObject));
     dot("Rolling tube", colourOf(sim::EntityKind::RollingObject));
     diamondShape("You", IM_COL32(255, 77, 230, 255));
-    diamondShape("Past selves", IM_COL32(190, 140, 255, 170));
+    diamondShape("Echoes", IM_COL32(190, 140, 255, 170));
     {
         const ImVec2 c = row("Hospital / clinic");
         lines(viewer::square(), c, 6, kHospitalColour);
@@ -313,23 +371,168 @@ void legend(float top, float height) {
     ImGui::End();
 }
 
-void entityList(const sim::Simulation& sim, std::optional<std::size_t>& selected, float height) {
-    beginPanel("Entities", 0, kListWidth, height - kLegendHeight);
-    ImGuiListClipper clipper;  // only the visible rows are built, so the list stays cheap
-    clipper.Begin(static_cast<int>(sim.entities().size()));
-    while (clipper.Step()) {
-        for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
-            const auto i = static_cast<std::size_t>(row);
-            const sim::Vec3i p = sim.positions()[i];
-            const sim::Entity& entity = sim.entities()[i];
-            char label[96];
-            std::snprintf(label, sizeof label, "%-13s %6.1f %6.1f %s", sim::entityName(entity.id, entity.kind).c_str(),
-                          p.x / 1000.0, p.y / 1000.0, entity.condition == sim::Condition::Dead      ? "dead"
-                          : entity.condition == sim::Condition::Injured ? "hurt"
-                          : entity.state == sim::EntityState::Neutral   ? ""
-                                                                        : "*");
-            if (ImGui::Selectable(label, selected == i)) selected = i;
+// Which entities the list shows: everything, or the NPCs with one status.
+// Filters 1..10 are the EntityStates, then injured and dead.
+constexpr int kFilterAll = 0;
+constexpr int kStateCount = 10;
+constexpr int kFilterInjured = kStateCount + 1;
+constexpr int kFilterDead = kStateCount + 2;
+constexpr int kFilterCount = kStateCount + 3;
+
+bool passes(const sim::Entity& e, int filter) {
+    if (filter == kFilterAll) return true;
+    if (e.kind != sim::EntityKind::Npc) return false;
+    if (filter == kFilterDead) return e.condition == sim::Condition::Dead;
+    if (e.condition == sim::Condition::Dead) return false;  // the dead only appear under "dead"
+    if (filter == kFilterInjured) return e.condition == sim::Condition::Injured;
+    return static_cast<int>(e.state) == filter - 1;
+}
+
+const char* filterName(int filter) {
+    if (filter == kFilterAll) return "all";
+    if (filter == kFilterInjured) return "injured";
+    if (filter == kFilterDead) return "dead";
+    return statusStyles()[static_cast<std::size_t>(filter - 1)].name;
+}
+
+enum ListColumn { kColumnName, kColumnX, kColumnY, kColumnStatus };
+
+// What the list remembers between frames. The order is rebuilt a few times a second, not
+// every frame, so that rows can be clicked while entities move.
+struct ListView {
+    int filter = kFilterAll;
+    int column = kColumnName;
+    bool descending = false;
+    bool stale = true;
+    Uint64 builtAt = 0;
+    std::vector<std::uint32_t> rows;  // entity indices in display order
+};
+
+void sortRows(const sim::Simulation& sim, ListView& view) {
+    // One sort key per row, made once: a text part and a number part.
+    struct Key {
+        std::string text;
+        std::int64_t number;
+        std::uint32_t index;
+    };
+    std::vector<Key> keys;
+    keys.reserve(view.rows.size());
+    for (const std::uint32_t i : view.rows) {
+        const sim::Entity& e = sim.entities()[i];
+        Key key{{}, 0, i};
+        switch (view.column) {
+            case kColumnName: {
+                // By name, then by number as a number: "Ada 16" before "Ada 128".
+                const std::string name = sim::entityName(e.id, e.kind);
+                key.text = name.substr(0, name.rfind(' '));
+                key.number = e.id;
+                break;
+            }
+            case kColumnX: key.number = sim.positions()[i].x; break;
+            case kColumnY: key.number = sim.positions()[i].y; break;
+            default: key.number = static_cast<int>(e.condition) * 100 + static_cast<int>(e.state); break;
         }
+        keys.push_back(std::move(key));
+    }
+    const auto before = [](const Key& a, const Key& b) {
+        if (a.text != b.text) return a.text < b.text;
+        if (a.number != b.number) return a.number < b.number;
+        return a.index < b.index;
+    };
+    if (view.descending) std::sort(keys.rbegin(), keys.rend(), before);
+    else std::sort(keys.begin(), keys.end(), before);
+    for (std::size_t row = 0; row < keys.size(); ++row) view.rows[row] = keys[row].index;
+}
+
+void entityList(const sim::Simulation& sim, ListView& view, std::optional<std::size_t>& selected,
+                std::optional<std::size_t>& hovered, float height) {
+    beginPanel("Entities", 0, kListWidth, height - kLegendHeight);
+
+    // A tab for every status that at least one NPC has right now.
+    int counts[kFilterCount] = {};
+    for (const sim::Entity& e : sim.entities()) {
+        ++counts[kFilterAll];
+        if (e.kind != sim::EntityKind::Npc) continue;
+        if (e.condition == sim::Condition::Dead) {
+            ++counts[kFilterDead];
+            continue;
+        }
+        if (e.condition == sim::Condition::Injured) ++counts[kFilterInjured];
+        ++counts[1 + static_cast<int>(e.state)];
+    }
+    int filter = kFilterAll;
+    if (ImGui::BeginTabBar("status", ImGuiTabBarFlags_TabListPopupButton | ImGuiTabBarFlags_FittingPolicyScroll)) {
+        for (int f = 0; f < kFilterCount; ++f) {
+            if (counts[f] == 0) continue;
+            char label[64];
+            std::snprintf(label, sizeof label, "%s %d###tab%d", filterName(f), counts[f], f);
+            if (ImGui::BeginTabItem(label)) {
+                filter = f;
+                ImGui::EndTabItem();
+            }
+        }
+        ImGui::EndTabBar();
+    }
+
+    constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_Sortable | ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg |
+                                       ImGuiTableFlags_BordersInnerV;
+    if (ImGui::BeginTable("entities", 4, kFlags)) {
+        ImGui::TableSetupScrollFreeze(0, 1);
+        ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_DefaultSort, 100);
+        ImGui::TableSetupColumn("X", ImGuiTableColumnFlags_WidthFixed, 42);
+        ImGui::TableSetupColumn("Y", ImGuiTableColumnFlags_WidthFixed, 42);
+        ImGui::TableSetupColumn("Status", ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableHeadersRow();
+
+        if (ImGuiTableSortSpecs* specs = ImGui::TableGetSortSpecs(); specs && specs->SpecsDirty) {
+            if (specs->SpecsCount > 0) {
+                view.column = specs->Specs[0].ColumnIndex;
+                view.descending = specs->Specs[0].SortDirection == ImGuiSortDirection_Descending;
+            }
+            specs->SpecsDirty = false;
+            view.stale = true;
+        }
+        const Uint64 now = SDL_GetTicks();
+        if (view.stale || filter != view.filter || view.rows.size() != static_cast<std::size_t>(counts[filter]) ||
+            now - view.builtAt > 250) {
+            view.filter = filter;
+            view.rows.clear();
+            for (std::uint32_t i = 0; i < sim.entities().size(); ++i) {
+                if (passes(sim.entities()[i], filter)) view.rows.push_back(i);
+            }
+            sortRows(sim, view);
+            view.stale = false;
+            view.builtAt = now;
+        }
+
+        ImGuiListClipper clipper;  // only the visible rows are built, so the list stays cheap
+        clipper.Begin(static_cast<int>(view.rows.size()));
+        while (clipper.Step()) {
+            for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
+                const std::size_t i = view.rows[static_cast<std::size_t>(row)];
+                const sim::Vec3i p = sim.positions()[i];
+                const sim::Entity& entity = sim.entities()[i];
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::PushID(static_cast<int>(i));
+                if (ImGui::Selectable(sim::entityName(entity.id, entity.kind).c_str(), selected == i,
+                                      ImGuiSelectableFlags_SpanAllColumns)) {
+                    selected = i;
+                }
+                if (ImGui::IsItemHovered()) hovered = i;
+                ImGui::PopID();
+                ImGui::TableNextColumn();
+                ImGui::Text("%.1f", p.x / 1000.0);
+                ImGui::TableNextColumn();
+                ImGui::Text("%.1f", p.y / 1000.0);
+                ImGui::TableNextColumn();
+                const char* doing = entity.state == sim::EntityState::Neutral ? "" : styleOf(entity.state).name;
+                if (entity.condition == sim::Condition::Dead) ImGui::TextUnformatted("dead");
+                else if (entity.condition == sim::Condition::Injured) ImGui::Text("hurt %s", doing);
+                else ImGui::TextUnformatted(doing);
+            }
+        }
+        ImGui::EndTable();
     }
     ImGui::End();
 }
@@ -357,7 +560,7 @@ struct PanelResult {
 
 PanelResult sidePanel(const sim::Simulation& sim, viewer::Settings& draft, const viewer::Settings& active,
                       bool& paused, const std::optional<std::size_t>& selected, const Timings& timings,
-                      bool recovered, float x, float height) {
+                      bool recovered, float zoom, float x, float height) {
     PanelResult result;
     beginPanel("Debug", x, kPanelWidth, height);
     if (recovered) ImGui::TextColored({1, 0.6f, 0.3f, 1}, "Last run ended unexpectedly: defaults loaded.");
@@ -381,7 +584,7 @@ PanelResult sidePanel(const sim::Simulation& sim, viewer::Settings& draft, const
     ImGui::Text("Time  %5.1f / %u s", static_cast<double>(sim.tick()) / sim::kTicksPerSecond, sim.config().loopSeconds);
     ImGui::Text("Tick  %u / %u", sim.tick(), sim.loopTicks());
     ImGui::Text("Loops completed  %u", sim.loopsCompleted());
-    ImGui::Text("Past selves %zu   Live inputs %zu", sim.pastTracks().size(), sim.liveTrack().commands.size());
+    ImGui::Text("Echoes %zu   Live inputs %zu", sim.echoTracks().size(), sim.liveTrack().commands.size());
     ImGui::Text("Snapshots %zu (%.1f kB)", sim.snapshotCount(), static_cast<double>(sim.snapshotBytes()) / 1e3);
     if (const auto last = sim.lastLoopChecksum()) {
         ImGui::Text("Loop checksum  %016llx", static_cast<unsigned long long>(*last));
@@ -392,21 +595,35 @@ PanelResult sidePanel(const sim::Simulation& sim, viewer::Settings& draft, const
     }
     ImGui::Text("Tick %.3f ms (worst %.2f)", timings.stepMs, timings.worstMs);
     ImGui::Text("Frame %.2f ms", timings.frameMs);
-    ImGui::TextDisabled("WASD move. Click: hold / release.");
+    ImGui::TextDisabled("WASD move, Shift: double speed.");
+    ImGui::TextDisabled("Click: hold / release.");
     ImGui::TextDisabled("Hold right button: explosion.");
+    ImGui::TextDisabled("Wheel: zoom (%.1fx). Middle drag: move.", zoom);
 
     ImGui::SeparatorText("Settings");
     ImGui::PushItemWidth(150);
+    // Enter in a field does the same as the Apply button.
+    bool entered = false;
+    const auto noteEnter = [&] {
+        entered |= ImGui::IsItemDeactivated() && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
+                                                  ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false));
+    };
     ImGui::InputScalar("Entities", ImGuiDataType_U32, &draft.sim.entityCount);
+    noteEnter();
     ImGui::InputScalar("Loop (s)", ImGuiDataType_U32, &draft.sim.loopSeconds);
+    noteEnter();
     ImGui::InputScalar("Seed", ImGuiDataType_U64, &draft.sim.seed);
+    noteEnter();
     ImGui::InputScalar("Map (m)", ImGuiDataType_S32, &draft.sim.mapSizeMetres);
+    noteEnter();
     ImGui::SliderInt("Dot size", &draft.dotRadiusPixels, 1, 12);
+    noteEnter();
     ImGui::Checkbox("VSync", &draft.vsync);
     ImGui::PopItemWidth();
     ImGui::BeginDisabled(draft == active);
     result.apply = ImGui::Button("Apply");
     ImGui::EndDisabled();
+    result.apply |= entered && !(draft == active);
     ImGui::SameLine();
     result.reset = ImGui::Button("Reset to defaults");
     ImGui::TextDisabled("Changing entities, loop, seed or map restarts.");
@@ -459,7 +676,7 @@ int run(const Options& options) {
     }
     SDL_Window* window = nullptr;
     SDL_Renderer* renderer = nullptr;
-    if (!SDL_CreateWindowAndRenderer("Chronography Prototype - stage 2", 1400, 820, SDL_WINDOW_RESIZABLE,
+    if (!SDL_CreateWindowAndRenderer("Chronography Prototype " CHRONO_VERSION " (stage 2)", 1460, 840, SDL_WINDOW_RESIZABLE,
                                      &window, &renderer)) {
         std::fprintf(stderr, "Window creation failed: %s\n", SDL_GetError());
         return 1;
@@ -481,14 +698,20 @@ int run(const Options& options) {
     // Player input bookkeeping.
     std::optional<std::pair<int, int>> sentMove = std::pair{0, 0};  // last direction sent
     std::uint32_t seenLoop = 0;
-    int sentSpeed = active.playerSpeed;
+    std::int32_t sentStep = 0;  // speed of the last movement sent, mm per tick
+    ListView list;
     Uint64 chargeStart = 0;  // when the right button went down on the map, 0 = not charging
     sim::Vec3i chargeAt;
+    Camera camera;
+    camera.zoom = options.zoom;
+    camera.clamp();
 
     const auto rebuild = [&] {
         simulation.reset();  // free the old one first, large runs need the memory
         simulation = std::make_unique<sim::Simulation>(active.sim);
         if (selected && *selected >= simulation->entities().size()) selected.reset();
+        list.rows.clear();
+        list.stale = true;
     };
 
     constexpr Uint64 kTickNs = SDL_NS_PER_SECOND / sim::kTicksPerSecond;
@@ -503,6 +726,7 @@ int run(const Options& options) {
         SDL_Event event;
         bool clicked = false, rightDown = false, rightUp = false;
         float clickX = 0, clickY = 0;
+        float wheel = 0, wheelX = 0, wheelY = 0, dragX = 0, dragY = 0;
         while (SDL_PollEvent(&event)) {
             ImGui_ImplSDL3_ProcessEvent(&event);
             if (event.type == SDL_EVENT_QUIT) running = false;
@@ -518,6 +742,17 @@ int run(const Options& options) {
                 clickX = event.button.x;
                 clickY = event.button.y;
             }
+            if (event.type == SDL_EVENT_MOUSE_WHEEL) {
+                SDL_ConvertEventToRenderCoordinates(renderer, &event);
+                wheel += event.wheel.y;
+                wheelX = event.wheel.mouse_x;
+                wheelY = event.wheel.mouse_y;
+            }
+            if (event.type == SDL_EVENT_MOUSE_MOTION && (event.motion.state & SDL_BUTTON_MMASK)) {
+                SDL_ConvertEventToRenderCoordinates(renderer, &event);
+                dragX += event.motion.xrel;
+                dragY += event.motion.yrel;
+            }
         }
 
         // Send the movement keys to the simulation when they change, and again after a loop
@@ -531,13 +766,16 @@ int run(const Options& options) {
             seenLoop = simulation->loopsCompleted();
             sentMove = std::pair{0, 0};
         }
-        // A new speed only needs sending while moving; otherwise the next move carries it.
-        const bool speedChanged = sentSpeed != active.playerSpeed && move != std::pair{0, 0};
+        // Shift doubles the speed. A changed speed only needs sending while moving;
+        // otherwise the next movement carries it.
+        const bool sprint = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
+        const std::int32_t step =
+            active.playerSpeed * 100 / static_cast<int>(sim::kTicksPerSecond) * (sprint ? 2 : 1);
+        const bool speedChanged = step != sentStep && move != std::pair{0, 0};
         if (!paused && (move != sentMove || speedChanged)) {
-            const std::int32_t step = active.playerSpeed * 100 / static_cast<int>(sim::kTicksPerSecond);
             simulation->queue(sim::Command::move(move.first, move.second, step));
             sentMove = move;
-            sentSpeed = active.playerSpeed;
+            sentStep = step;
         }
         if (options.demo) {
             // A fixed script: walk right, hold an entity, explode in the middle, release.
@@ -580,17 +818,31 @@ int run(const Options& options) {
 
         int width = 0, height = 0;
         SDL_GetRenderOutputSize(renderer, &width, &height);
-        const MapView view = MapView::fit(static_cast<float>(width), static_cast<float>(height),
-                                          simulation->config().mapSizeMetres);
+        const auto fit = [&] {
+            return MapView::fit(static_cast<float>(width), static_cast<float>(height),
+                                simulation->config().mapSizeMetres, camera);
+        };
+        MapView view = fit();
 
         ImGui_ImplSDLRenderer3_NewFrame();
         ImGui_ImplSDL3_NewFrame();
         ImGui::NewFrame();
 
+        if (!ImGui::GetIO().WantCaptureMouse) {
+            if (wheel != 0 && view.contains(wheelX, wheelY)) {
+                camera.zoomAt((wheelX - view.left) / view.size, (wheelY - view.top) / view.size,
+                              SDL_powf(1.2f, wheel));
+            }
+            camera.x -= dragX / (view.size * camera.zoom);
+            camera.y -= dragY / (view.size * camera.zoom);
+            camera.clamp();
+            view = fit();
+        }
         const auto toMm = [&](float pixels) { return static_cast<std::int64_t>(pixels / view.pixelsPerMillimetre); };
         const bool onMap = view.contains(clickX, clickY) && !ImGui::GetIO().WantCaptureMouse;
         if (clicked && onMap) {
-            selected = viewer::pickEntity(simulation->positions(), toMm(clickX - view.left), toMm(clickY - view.top),
+            const sim::Vec3i at = view.toMap(clickX, clickY);
+            selected = viewer::pickEntity(simulation->positions(), at.x, at.y,
                                           toMm(static_cast<float>(active.dotRadiusPixels) + 5));
             if (selected) {
                 const auto id = static_cast<std::uint32_t>(*selected);
@@ -601,8 +853,7 @@ int run(const Options& options) {
         // Explosion: the radius grows 10 m per second of holding, from 2 m.
         if (rightDown && onMap) {
             chargeStart = now;
-            chargeAt = {static_cast<std::int32_t>(toMm(clickX - view.left)),
-                        static_cast<std::int32_t>(toMm(clickY - view.top)), 0};
+            chargeAt = view.toMap(clickX, clickY);
         }
         const std::int32_t charge = static_cast<std::int32_t>(std::min<Uint64>(
             2000 + (now - chargeStart) / 100'000, static_cast<Uint64>(simulation->config().mapSizeMetres) * 1500));
@@ -611,15 +862,28 @@ int run(const Options& options) {
             chargeStart = 0;
         }
 
-        entityList(*simulation, selected, static_cast<float>(height));
+        // The entity under the mouse, on the map or (set by the list) in a list row.
+        std::optional<std::size_t> hovered;
+        if (options.hover && *options.hover < simulation->entities().size()) hovered = options.hover;
+        if (SDL_GetMouseFocus() == window && !ImGui::GetIO().WantCaptureMouse) {
+            float x = 0, y = 0;
+            SDL_GetMouseState(&x, &y);
+            SDL_RenderCoordinatesFromWindow(renderer, x, y, &x, &y);
+            if (view.contains(x, y)) {
+                const sim::Vec3i at = view.toMap(x, y);
+                hovered = viewer::pickEntity(simulation->positions(), at.x, at.y,
+                                             toMm(static_cast<float>(active.dotRadiusPixels) + 5));
+            }
+        }
+        entityList(*simulation, list, selected, hovered, static_cast<float>(height));
         legend(static_cast<float>(height) - kLegendHeight, kLegendHeight);
         const PanelResult panel = sidePanel(*simulation, draft, active, paused, selected, timings, recovered,
-                                            static_cast<float>(width) - kPanelWidth, static_cast<float>(height));
+                                            camera.zoom, static_cast<float>(width) - kPanelWidth, static_cast<float>(height));
         ImGui::Render();
 
         SDL_SetRenderDrawColor(renderer, 18, 20, 24, 255);
         SDL_RenderClear(renderer);
-        drawMap(renderer, disc, view, *simulation, active.dotRadiusPixels, selected);
+        drawMap(renderer, disc, view, *simulation, active.dotRadiusPixels, selected, hovered);
         if (chargeStart != 0) {
             SDL_SetRenderDrawColor(renderer, 255, 90, 90, 255);
             drawCircle(renderer, view.toScreen(chargeAt), static_cast<float>(charge) * view.pixelsPerMillimetre);
@@ -640,13 +904,14 @@ int run(const Options& options) {
         SDL_RenderPresent(renderer);
 
         // Speeds do not rebuild the world, so they apply at once. The player's speed is
-        // part of each Move command, so past selves keep the speed they had.
+        // part of each Move command, so Echoes keep the speed they had.
         active.speed = draft.speed;
         active.playerSpeed = draft.playerSpeed;
         if (panel.command) simulation->queue(*panel.command);
         if (panel.rewindTo) {
             simulation->rewindTo(*panel.rewindTo);
             sentMove = move;  // only a change of keys may overwrite the recording
+            sentStep = step;
             timings.worstMs = 0;
         }
 

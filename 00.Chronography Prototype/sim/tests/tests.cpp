@@ -97,7 +97,7 @@ void quietLoopsRepeat() {
     CHECK(a.mismatches() == 0);
     CHECK(a.lastLoopChecksum() == first);
     CHECK(b.lastLoopChecksum() == first);
-    CHECK(a.pastTracks().empty());
+    CHECK(a.echoTracks().empty());
 
     sim::Simulation other({1000, 60, 2, 200});
     runLoop(other);
@@ -119,34 +119,34 @@ void knownChecksum() {
     CHECK(got == 0x74d4266e49baab1bULL);
 }
 
-// What was done in one loop is done again by a past self in every later loop.
+// What was done in one loop is done again by an Echo in every later loop.
 void interferenceReplays() {
     sim::Simulation s({1000, 30, 3, 200});
     std::vector<std::uint64_t> recorded;
     playScript(s);
-    runLoop(s);  // wraps: the script is now a past self
+    runLoop(s);  // wraps: the script is now an Echo
     const auto played = s.lastLoopChecksum();
-    CHECK(s.pastTracks().size() == 1);
+    CHECK(s.echoTracks().size() == 1);
 
     sim::Simulation again({1000, 30, 3, 200});
     playScript(again);
     while (again.loopsCompleted() == 0) again.step();
     CHECK(again.lastLoopChecksum() == played);
 
-    // Replay loops, with no new input, reproduce the world and the past self's path.
+    // Replay loops, with no new input, reproduce the world and the Echo's path.
     for (int loop = 0; loop < 3; ++loop) {
         while (s.loopsCompleted() < static_cast<std::uint32_t>(loop + 2)) s.step();
     }
     CHECK(s.mismatches() == 0);
-    CHECK(s.pastTracks().size() == 1);
+    CHECK(s.echoTracks().size() == 1);
     stepTo(s, 500);
-    CHECK(s.avatars()[0].position == sim::avatarPositionAt(s.config(), s.pastTracks()[0], 500));
+    CHECK(s.avatars()[0].position == sim::avatarPositionAt(s.config(), s.echoTracks()[0], 500));
 
     // A second version adds to the first; the next quiet loop repeats both.
     act(s, {sim::Command::explode(50'000, 50'000, 30'000)});
     const std::uint32_t loop = s.loopsCompleted();
     while (s.loopsCompleted() < loop + 3) s.step();
-    CHECK(s.pastTracks().size() == 2);
+    CHECK(s.echoTracks().size() == 2);
     CHECK(s.mismatches() == 0);
 }
 
@@ -212,7 +212,7 @@ void rewindReplays() {
     const sim::SimConfig config{1000, 30, 3, 200};
     sim::Simulation s(config);
     playScript(s);
-    runLoop(s);  // one past self exists
+    runLoop(s);  // one Echo exists
     while (s.tick() != 0) s.step();
     playScript(s);
     std::vector<std::uint64_t> states(s.loopTicks(), 0);
@@ -253,7 +253,7 @@ void redoAndSync() {
     CHECK(s.liveTrack().commands.size() == 2);
     while (s.loopsCompleted() == 0) s.step();
 
-    const sim::Track original = s.pastTracks()[0];
+    const sim::Track original = s.echoTracks()[0];
     sim::Track redo = original;  // walk around an obstacle, then sprint-free detour of equal length
     redo.commands = {original.commands[0]};
     const auto add = [&](std::uint32_t tick, int x, int y) {
@@ -339,7 +339,7 @@ void injuryAndDeath() {
     CHECK(arrived);
     CHECK(atPlace > 0);
 
-    // A new loop starts healthy until the past self's explosion happens again.
+    // A new loop starts healthy until the Echo's explosion happens again.
     s.step();
     for (const auto& e : s.entities()) {
         if (e.condition != sim::Condition::Healthy) { CHECK(false); break; }
@@ -348,7 +348,7 @@ void injuryAndDeath() {
     CHECK(s.mismatches() == 0);
 }
 
-// A faster player is recorded as such, so the past self walks the same path.
+// A faster player is recorded as such, so the Echo walks the same path.
 void playerSpeed() {
     sim::Simulation s({10, 10, 1, 200});
     stepTo(s, 10);
@@ -357,7 +357,28 @@ void playerSpeed() {
     CHECK(s.avatars().back().position.x == sim::spawnPoint(s.config()).x + 10 * 200);
     while (s.loopsCompleted() < 3) s.step();
     CHECK(s.mismatches() == 0);
-    CHECK(sim::avatarPositionAt(s.config(), s.pastTracks()[0], 20).x == sim::spawnPoint(s.config()).x + 10 * 200);
+    CHECK(sim::avatarPositionAt(s.config(), s.echoTracks()[0], 20).x == sim::spawnPoint(s.config()).x + 10 * 200);
+}
+
+// Sprinting is a change of speed in the log, also in the middle of a walk.
+void sprintReplays() {
+    sim::Simulation s({10, 10, 1, 200});
+    stepTo(s, 10);
+    act(s, {sim::Command::move(1, 0, 133)});
+    stepTo(s, 20);
+    act(s, {sim::Command::move(1, 0, 266)});
+    stepTo(s, 30);
+    act(s, {sim::Command::move(1, 0, 133)});
+    stepTo(s, 40);
+    const auto walked = s.avatars().back().position;
+    CHECK(walked.x == sim::spawnPoint(s.config()).x + 20 * 133 + 10 * 266);
+    while (s.loopsCompleted() < 3) s.step();
+    CHECK(s.mismatches() == 0);
+    stepTo(s, 40);
+    CHECK(s.avatars()[0].position == walked);
+    CHECK(sim::avatarPositionAt(s.config(), s.echoTracks()[0], 40) == walked);
+    // Double the fastest slider speed is accepted in full.
+    CHECK(sim::kMaxPlayerStep >= 2 * (150 * 100 / static_cast<int>(sim::kTicksPerSecond)));
 }
 
 void entityCountKeepsRoutes() {
@@ -429,6 +450,7 @@ int main() {
     rewindReplays();
     injuryAndDeath();
     playerSpeed();
+    sprintReplays();
     redoAndSync();
     entityCountKeepsRoutes();
     settingsAndCrashRecovery();

@@ -1,7 +1,8 @@
 # Chronography Prototype, stage 2.
 # Targets: sim_core (library), sim_settings (JSON settings), sim_tests, sim_bench, sim_viewer.
 cmake_minimum_required(VERSION 3.28)
-project(chronography_sim LANGUAGES C CXX)
+# One version per build handed over (see IMPLEMENTATION.md). Raise it before making the next one.
+project(chronography_sim VERSION 0.5 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -71,6 +72,10 @@ if(SIM_BUILD_VIEWER)
   add_executable(sim_viewer viewer/main.cpp)
   target_link_libraries(sim_viewer PRIVATE sim_core sim_settings imgui SDL3::SDL3-static)
   target_compile_options(sim_viewer PRIVATE ${SIM_WARNINGS})
+  target_compile_definitions(sim_viewer PRIVATE CHRONO_VERSION="${PROJECT_VERSION}")
+  # Release builds go to a folder per version, so that earlier versions stay runnable.
+  set_target_properties(sim_viewer PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}/../builds/v${PROJECT_VERSION}")
   add_custom_command(TARGET sim_viewer POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
       ${CMAKE_CURRENT_SOURCE_DIR}/config/defaults.json $<TARGET_FILE_DIR:sim_viewer>/defaults.json)
