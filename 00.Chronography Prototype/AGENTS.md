@@ -2,7 +2,7 @@
 Entry point and index for anyone (human or agent) developing this project.
 
 ## The project
-City Block Simulator: a stealth puzzle game in which an ethereal time-guardian loops a stretch of time, bodysnatches, and changes a predetermined world without causing paradoxes. The work now is the first step, the Chronography Prototype: a looping simulation to find out what is fun to play.
+City Block Simulator: a stealth puzzle game in which an ethereal time-guardian loops a stretch of time, possesses bodies and things, and changes a predetermined world without causing paradoxes. The work now is the first step, the Chronography Prototype: a looping simulation to find out what is fun to play.
 
 Scope: we are not building a huge simulation now; that is far in the future. The goal is a prototype with some interesting puzzles, then a final level in the real world if there is time.
 
@@ -18,7 +18,7 @@ Priority now: a playable tutorial section.
 
 ## Design documents
 - [../README.md](../README.md): the game and its phases.
-- [../MECHANICS.md](../MECHANICS.md): body-snatching, time loops, bubbles, chronography.
+- [../MECHANICS.md](../MECHANICS.md): possession, time loops, bubbles, chronography.
 - [../SIMULATOR.md](../SIMULATOR.md): simulator, Echo replays, conflicts between you and your Echoes.
 - [../ARCHITECTURE.md](../ARCHITECTURE.md): core components and what gets recorded.
 - [../NPCs.md](../NPCs.md): NPC data, scheduler, state and profile.

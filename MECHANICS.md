@@ -1,8 +1,9 @@
-# Body-Snatching
-A core mechanic is that you can take over a body of a human, animal or insect.
+# Possession
+A core mechanic is that you can possess a human, animal, insect or object. (Earlier called body-snatching.)
 You can initially only take over large animals, then humans, and then increasingly small animals and eventually bugs while you level up, in order to reach hard to reach spaces.
 It costs more energy to control smaller things.
-The player has no health. NPCs and creatures that you snatch might (to be specified later).
+A possessed object cannot move at first; later you can unlock making it make a noise, and later still nudging it so that it falls. This haunting frightens NPCs or makes them investigate.
+The player has no health. NPCs and creatures that you possess might (to be specified later).
 
 # Time Loops
 Inside a certain time period, (e.g. a day, 3 days or a week), you will loop around to the start once you reach the end. You will then be able to addend your previous gameplay. This way you can plan ahead, or do things that you could not have done on your own.
@@ -21,8 +22,8 @@ Inside an Echo's bubble you drop a big rock in front of that Echo, so it can't m
 3. Then you move on to the future timeline that was already there for that Echo. You might have to sprint a bit to sync up with that future self, especially if you walked around the rock instead of jumping over it.
 4. Once it is resolved you transition to your present self again: time rewinds with the new paths and stops just before the point where you got spit out, so you continue playing as present you.
 
-### Explosions and snatched Echoes
-Something like an explosion does not affect the ethereal versions of you. An Echo that is snatching a body can be hit. So when you cause the explosion and it hits an Echo's snatched body, you get the same rewind as above, and switch to that Echo to resolve their timeline.
+### Explosions and possessing Echoes
+Something like an explosion does not affect the ethereal versions of you. An Echo that is possessing something can be hit. So when you cause the explosion and it hits what an Echo is possessing, you get the same rewind as above, and switch to that Echo to resolve their timeline.
 
 # Chronography
 Chronography is the act of modifying the predetermined chronology/timeline. This includes a newly added Echo.

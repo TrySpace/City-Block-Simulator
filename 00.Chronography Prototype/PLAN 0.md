@@ -82,32 +82,57 @@ We distinguish loose objects from things that are immovable or attached to the w
 Buildings are basically boxes with openings and walls inside;
 We classify certain areas, like roads, residencies, work, store, public space, private space, nature. (we can research real life property law, zoning laws to determine a list of area types) And we can probably use the same or similar research to determine the classification of things; e.g. is a lamppost infrastructure or a utility, or is it its own category? How granular do we want to go? For now we keep it simple but in the future we might want to expand taxonomy depth.
 Each entity type has their own general areas where they will move; NPCs walk on footpaths, inside building etc. animals might walk mainly in parks, nature, but might cross roads. We're not building any intelligence yet, we're just building a predetermined scene that can be looped, instead of the previous randomized simulation tests.
+Buildings have insides: rooms either side of a corridor from the door, with people in the room that their job, pay or injury calls for.
 
-## Stage Five - Body Snatching
-Body-snatching is where you can takeover and control an NPC or creature and become visible in their world.
-Above zones can be used as areas where the player is not allowed to be; When snatching you can then walk around as an NPC that IS allowed to be there; and you won't alert other NPCs in your same class as long as you don't do really weird things.
-Snatching allows you to interact with objects in the physical world. However your etherial body cannot move through solid objects; to get through certain smaller spaces this requires snatching a small creature, which you are only able to later when you have progressed and collected a certain amount of XP-like items. At first you are able to snatch large creatures and NPCs of humanoid size (a bit bigger than your own size).
-You can snatch a body from a close distance. When not snatching you are invisible to the physical world.
-When you stop snatching the NPC will be left there, status confused, and will take some time readjusting, and then try to go back to where it would normally have been during the predetermined simulation loop; if that's far away it might run to catch up. In the case where it can never physically catch up, it will just adjust its schedule and still try to do the things it planned. This is the player affect/conflict-resolution layer.
-NPCs will respond with different symbols or emotes above their heads to indicate their status. We can start with emojis and later replace the used set with custom icons in the style that fits the game.
+## Stage Five - Determinism
+Nail down that the same world and the same inputs always give the same result, before anything builds on it: on every run, after a rewind or a save and load, in Debug and Release.
+The first result is a few randomly generated layouts to look at. One is picked and continued from, and becomes the basis for the first handmade deterministic levels, where names, companies and the like can be set by hand.
 
-## Stage Six - Deterministic Test Scenes
+## Stage Six - Time Rift Resolution
+What happens when you change something for an Echo (`../MECHANICS.md`, Time Rifts): you get spit out of its bubble and rewound, choose to resolve the rift, play that Echo past the interference, sync up with the timeline it already had, and return to your present self just before where you were.
+A rift that cannot be resolved puts you back before the interference.
+
+## Stage Seven - Possession
+Possession is where you take over an NPC, creature or object and act in the physical world through it.
+To test it in the top-down view: a follow camera, zoomed in on the player and moving with you, still from above. A click possesses what you click, from close by. Each thing you can possess moves its own way, so that they can be compared.
+Above zones can be used as areas where the player is not allowed to be; while possessing you can then walk around as an NPC that IS allowed to be there, and you won't alert other NPCs of your class as long as you don't do really weird things.
+Your ethereal body cannot move through solid objects; to get through certain smaller spaces you need to possess a small creature, which you are only able to do later when you have progressed and collected a certain amount of XP-like items. At first you can possess large creatures and NPCs of humanoid size (a bit bigger than your own).
+When not possessing you are invisible to the physical world.
+When you leave an NPC it is left there, status confused, takes some time readjusting, and then tries to get back to where it would have been; if that is far away it might run to catch up. If it can never catch up, it adjusts its schedule and still tries to do the things it planned. This is the player affect and conflict resolution layer.
+NPCs show symbols or emotes above their heads for their status. We can start with emojis and later replace them with icons in the style of the game.
+
+### Possessing objects: haunting
+Objects can be possessed too.
+1. At first you cannot move at all.
+2. Later you unlock making the object make a noise.
+3. Later still you can nudge it a little, for example so that it falls off something.
+
+This is haunting: it affects NPCs, frightening them or making them come and investigate. It is where the idea for the Haunted Cabin Simulator came from.
+
+## Stage Eight - World Building
+Define and refine the NPCs, creatures and objects further, including their tendencies per type, inherited and overridable like other properties:
+- how much of their time they are indoors (creatures mostly outside, with a small chance of getting in; a mouse about half),
+- what they stay close to (walls, bushes),
+- where they rest (birds mostly in trees, on high walls, on buildings),
+- where objects are likely to be.
+
+## Stage Nine - Deterministic Test Scenes
 We implement a few different predetermined scenes we can switch between to test, tiny loop (minimal puzzle type prototype), small map (house in forest), medium (hotel on island) and large map (City Block). We remember the one last selected.
 This is still minimal UI, top-down testing the core simulation. We can now also finetune and brainstorm about how the data should be shaped, how we will make our game engine talk to/interpret this data layer and the interaction layer; the affect & conflict resoltion layer.
 All maps have mostly flat or wavy landscapes (we can test the Z axis works correctly), except the city block is just flat concrete. The simple vertex models have no complex textures or lighting etc, just basic global illumination. The models are simple and serve as placeholders, and have no hitdetection or anything, purely for rough visualization of the simulation.
 
-## Stage Seven - Affect types testing
+## Stage Ten - Affect types testing
 Now interference with clicks in the simulation screen applies different effects.
 We can test and experiment to simulate different degrees and types of affect we impose on entities like NPCs to test their response;
-A freshly unsnatched NPC might panic based on the context or their personality type. This would be a second order affect that the player caused and their panic might influence other NPCs or it might affect the job they were supposed to be doing.
-For example a NPC should be watching a gate or monitor, but then either he gets snatched, or someone else gets snatched and distracts him by his panic after getting unsnatched
+An NPC you have just left might panic based on the context or their personality type. This would be a second order affect that the player caused and their panic might influence other NPCs or it might affect the job they were supposed to be doing.
+For example a NPC should be watching a gate or monitor, but then either they get possessed, or someone else does and distracts them by panicking afterwards
 
-## Stage Eight - Consequences & Replanning
+## Stage Eleven - Consequences & Replanning
 Once the deterministic work is in place, we test consequences: when an event is traumatic enough, like an explosion, an NPC replans their whole day. At the very least they leave the affected area, and if their home is outside it they go there. Other places to fall back on are described in `../CONSEQUENCES.md`.
 This includes injury and death: the injured go to a hospital, a clinic or home, and a death affects other NPCs, who call an ambulance or friends (`../CONSEQUENCES.md`).
 A replanned day has to stay deterministic, so that it repeats in every loop. Measure what it costs when many NPCs replan at once.
 
-## Stage Nine - Optimization
+## Stage Twelve - Optimization
 Another optimization pass. Push the sim to its limits. Try to see if half of NPCs are panicking, what if all of them are? What if we randomly set status on all NPCs? What cascading effects will certain actions have?
 Look into coarse-grained parallelism and other strategies to utilize multi-cores without creating a debugging nightmare.
 Monitor and report.
@@ -126,12 +151,12 @@ Primarily third person (might implement a 1st person toggle later, as long as it
 ### Interface
 Immersive interface, minimal onscreen HUD elements, if any.
 
-#### Snatching
-Snatching shows your etherial form disappearing like a cloud being sucked into the NPC/creature you are snatching.
-The two states look different: in your etherial form the physical world looks a bit foggier, more etherial, once you're body-snatching the world turns normal; as you see it from their eyes. Some things might be only visible to you in the world from the etherial form.
+#### Possession
+Possession shows your etherial form disappearing like a cloud being sucked into what you are possessing.
+The two states look different: in your etherial form the physical world looks a bit foggier, more etherial, once you're possessing someone the world turns normal; as you see it from their eyes. Some things might be only visible to you in the world from the etherial form.
 
 ### Mechanics
-In the tutorial, you might move around etherial objects because we are in the etherial realm, but later when you switch between ether and physical reality you might have to snatch NPCs to grab physical objects.
+In the tutorial, you might move around etherial objects because we are in the etherial realm, but later when you switch between ether and physical reality you might have to possess NPCs to grab physical objects.
 
 
 # Levels
@@ -149,7 +174,7 @@ Will have NPCs in the style of our aliens but as sort of test-dummies that move 
 #### Tutorial 1
 #### Tutorial 2
 #### Tutorial 3
-You body-snatch; now you are visible
+You possess someone; now you are visible
 Zones, stealth
 
 ## Final Challenge

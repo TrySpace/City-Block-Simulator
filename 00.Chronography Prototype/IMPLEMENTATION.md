@@ -13,7 +13,7 @@ Status: stages 1 to 3 built and tested on 2027-01-01, stage 4 built (0.10: types
 - The simulation does not use the GPU. Compute shaders are possible later for visuals and untouched background crowds.
 
 ## Prepare for
-NPC properties (relationships, home, work, safe spaces and more) will grow into complex graphs, used to replan a day after trauma (stage eight). Intended shape: keep them in their own tables that refer to entities and places by id, not as fields of `Entity`, so the per-tick data stays small. Not built yet.
+NPC properties (relationships, home, work, safe spaces and more) will grow into complex graphs, used to replan a day after trauma (stage eleven). Intended shape: keep them in their own tables that refer to entities and places by id, not as fields of `Entity`, so the per-tick data stays small. Not built yet.
 
 ## Stage 1 done when
 | Criterion | State |
@@ -104,7 +104,7 @@ Everything in the world has a type, in a tree in `sim/data/types.json`: Entity, 
 - Witnesses: healthy NPCs up to 15 m outside a blast that killed someone stand for 5 s calling an ambulance (every third) or a friend, then return to their plan.
 - Friends: NPCs form circles of three by the seed. Friends of the dead who were not hit go home at once and stay.
 - Places: the buildings and parks that have a `count` in `types.json`, placed by the seed.
-- Not yet: ambulances or visits arriving, healing, healthy NPCs leaving the area, replanned days (stage eight).
+- Not yet: ambulances or visits arriving, healing, healthy NPCs leaving the area, replanned days (stage eleven).
 
 ## How events chain
 There is no decision graph in the data yet; these rules are code in `sim/core/src/simulation.cpp` (`apply`, `explode`, `reactToDeaths`, `updateEntity`, `seekCare`, `startReturn`).

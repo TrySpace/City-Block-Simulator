@@ -10,7 +10,8 @@ The words used in this project. Add a term here when it becomes established.
 
 ## The player
 - **Ethereal form:** you when not in a body; invisible to the physical world.
-- **Body-snatching:** taking over a body to act in the physical world. See [MECHANICS.md](MECHANICS.md#body-snatching).
+- **Possession:** taking over an NPC, creature or object to act in the physical world (earlier: body-snatching). See [MECHANICS.md](MECHANICS.md#possession).
+- **Haunting:** what you do from inside an object: a noise or a nudge that frightens NPCs or draws them to look.
 
 ## World
 - **Entity:** anything simulated: NPC, creature or object.
