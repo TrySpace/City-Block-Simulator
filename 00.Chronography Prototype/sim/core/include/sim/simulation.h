@@ -174,10 +174,17 @@ private:
     void makePlaces();               // the buildings of a random world, from the seed
     void makeRooms();                // the inside of every place
     void makeIncidents();            // what happens by itself, from the seed (incidents.cpp)
+    void writtenIncidents();         // or as a level writes it
     void happen(const Incident&);
     bool living(std::size_t index) const { return (*types_)[entities_[index].type].living; }
     void makeFriends();              // friend circles of three NPCs, from the seed
     void makeJobs();                 // positions and pay, from the seed (jobs.cpp)
+    // The written entry of an entity of a level, or null.
+    const CastMember* castOf(std::size_t index) const {
+        const MapData* data = map();
+        return data && index < data->cast.size() ? &data->cast[index] : nullptr;
+    }
+    int placeOfThing(int thing) const;  // the place a thing of the map is, -1 if none
     void seekCare(std::size_t index);
     // Walks to a target, round whatever is in the way; on arrival the entity rests.
     void walkTo(std::size_t index, const Vec3i& target, std::int64_t speed, EntityState state);

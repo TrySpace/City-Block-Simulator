@@ -2,7 +2,7 @@
 # Targets: sim_core (library), sim_settings (JSON settings), sim_tests, sim_bench, sim_viewer.
 cmake_minimum_required(VERSION 3.28)
 # One version per build handed over (see IMPLEMENTATION.md). Raise it before making the next one.
-project(chronography_sim VERSION 0.23 LANGUAGES C CXX)
+project(chronography_sim VERSION 0.24 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -62,6 +62,7 @@ target_compile_definitions(sim_settings PUBLIC CHRONO_VERSION="${PROJECT_VERSION
 enable_testing()
 add_executable(sim_tests tests/tests.cpp)
 target_link_libraries(sim_tests PRIVATE sim_core sim_settings)
+target_compile_definitions(sim_tests PRIVATE LEVELS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data/levels")
 target_compile_options(sim_tests PRIVATE ${SIM_WARNINGS})
 add_test(NAME determinism COMMAND sim_tests)
 
@@ -101,7 +102,8 @@ if(SIM_BUILD_VIEWER)
   # The types file goes beside the program, where it can be edited without rebuilding.
   add_custom_command(TARGET sim_viewer POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${TYPES_FILE} $<TARGET_FILE_DIR:sim_viewer>/types.json)
-  target_compile_definitions(sim_viewer PRIVATE CHRONO_BUILD="$<CONFIG>")
+  target_compile_definitions(sim_viewer PRIVATE CHRONO_BUILD="$<CONFIG>"
+    LEVELS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data/levels")
   # Release builds go to a folder per version, so that earlier versions stay runnable.
   set_target_properties(sim_viewer PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}/../builds/v${PROJECT_VERSION}"
@@ -112,4 +114,8 @@ if(SIM_BUILD_VIEWER)
   add_custom_command(TARGET sim_viewer POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
       ${CMAKE_CURRENT_SOURCE_DIR}/data/icons.json $<TARGET_FILE_DIR:sim_viewer>/icons.json)
+  # Levels too: editable beside the program, read at every start.
+  add_custom_command(TARGET sim_viewer POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
+      ${CMAKE_CURRENT_SOURCE_DIR}/data/levels $<TARGET_FILE_DIR:sim_viewer>/levels)
 endif()

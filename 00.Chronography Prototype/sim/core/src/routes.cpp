@@ -292,6 +292,7 @@ struct Day {
     std::uint32_t id;
     const Job* job;
     int homePlace = -1;
+    const Script* script = nullptr;
 
     const Interior* interiorOf(int place) const {
         if (place < 0 || static_cast<std::size_t>(place) >= ground.interiors.size()) return nullptr;
@@ -379,9 +380,18 @@ struct Day {
         if (chapter.here != chapter.home) go(chapter.home, chapter.homeAnchor, Activity::AtHome);
     }
 
+    // Their own workplace or school: the one a level names, else the one habit picks.
+    void visitOwn(Role role, std::uint32_t until, Activity why) {
+        const int named = !script ? -1 : role == Role::Work ? script->work : script->school;
+        if (named >= 0) visitPlace(named, until, why);
+        else visit(role, habit, until, why);
+    }
+
     // Goes into a place of a role and stays until it is time to leave.
     void visit(Role role, std::uint64_t choice, std::uint32_t until, Activity why) {
-        const int place = placeWithRole(ground.places, types, role, choice);
+        visitPlace(placeWithRole(ground.places, types, role, choice), until, why);
+    }
+    void visitPlace(int place, std::uint32_t until, Activity why) {
         if (place < 0 || chapter.tick >= until) return;
         // At work by position, a pupil anywhere there is.
         const bool leads = job && (job->position == Position::Ceo || job->position == Position::Manager);
@@ -409,6 +419,31 @@ struct Day {
         else visit(Role::Leisure, choice, until, Activity::FreeTime);
     }
 
+    // A day as a level writes it: from place to place at the times given.
+    void follow(const Script& written) {
+        const auto whatAt = [&](int place) {
+            if (place < 0) return Activity::AtHome;
+            if (place == written.work) return Activity::Working;
+            if (place == written.school) return Activity::Studying;
+            const Role role = types[ground.places[static_cast<std::size_t>(place)].type].role;
+            return role == Role::Shop ? Activity::Shopping : Activity::FreeTime;
+        };
+        stayHome(at(written.day.front().leave), Activity::AtHome);
+        for (std::size_t s = 0; s < written.day.size(); ++s) {
+            const int place = written.day[s].place;
+            const std::uint32_t until = s + 1 < written.day.size() ? at(written.day[s + 1].leave) : chapter.length;
+            if (place < 0 || place == homePlace) {
+                goHome();
+                stayHome(until, Activity::AtHome);
+            } else {
+                visitPlace(place, until, whatAt(place));
+            }
+        }
+        goHome();
+        stayHome(chapter.length, Activity::AtHome);
+        if (chapter.tick < chapter.length || out().back().tick != chapter.length) chapter.end();
+    }
+
     void live(const TypeInfo& type) {
         const std::uint32_t work = type.day[static_cast<int>(Activity::Working)];
         const std::uint32_t study = type.day[static_cast<int>(Activity::Studying)];
@@ -423,11 +458,11 @@ struct Day {
             } else if (random.between(0, 1) == 0) {
                 // Some take a break at a cafe in the middle of it.
                 const std::uint32_t lunch = between(320, 380);
-                visit(where, habit, lunch, main);
+                visitOwn(where, lunch, main);
                 visit(Role::Leisure, random.next(), lunch + at(60), Activity::FreeTime);
-                visit(where, habit, end, main);
+                visitOwn(where, end, main);
             } else {
-                visit(where, habit, end, main);
+                visitOwn(where, end, main);
             }
             outing(type, chapter.tick, between(80, 140));
         } else {
@@ -675,15 +710,17 @@ Identity identityOf(const SimConfig& config, const Taxonomy& types, std::uint32_
 }
 
 std::uint8_t appendRoute(const SimConfig& config, const Taxonomy& types, const Ground& ground, std::uint32_t id,
-                         std::vector<Waypoint>& out, std::vector<Activity>& activity, const Job* job) {
+                         std::vector<Waypoint>& out, std::vector<Activity>& activity, const Job* job,
+                         const Script* script) {
     Random random = streamOf(config, id);
 
     const std::uint32_t loopTicks = config.loopSeconds * kTicksPerSecond;
     const std::int32_t mapSize = config.mapSizeMetres * 1000;
     Vec3i home{random.between(0, mapSize), random.between(0, mapSize), 0};
 
-    const std::uint8_t number =
+    std::uint8_t number =
         types.pick([&](std::uint32_t total) { return static_cast<std::uint32_t>(random.next() % total); });
+    if (script) number = script->type;
     const TypeInfo& type = types[number];
     const std::int32_t speed = type.fastest > 0 ? random.between(type.slowest, type.fastest) : 1;
     const std::uint64_t habit = random.next();
@@ -697,8 +734,8 @@ std::uint8_t appendRoute(const SimConfig& config, const Taxonomy& types, const G
     if (ground.nav) {
         std::uint64_t total = 0;
         for (const std::uint32_t residents : ground.residents) total += residents;
-        if (person && total > 0) {
-            std::uint64_t left = random.next() % total;
+        if (person && (total > 0 || script)) {
+            std::uint64_t left = total > 0 ? random.next() % total : 0;
             for (std::size_t h = 0; h < ground.homes.size(); ++h) {
                 if (left < ground.residents[h]) {
                     homeAnchor = ground.homes[h];
@@ -706,6 +743,7 @@ std::uint8_t appendRoute(const SimConfig& config, const Taxonomy& types, const G
                 }
                 left -= ground.residents[h];
             }
+            if (script && script->home >= 0) homeAnchor = ground.anchors[static_cast<std::size_t>(script->home)];
             const Vec3i door = ground.nav->anchor(homeAnchor);
             home = near(random, door, 2'500, mapSize, ground.nav);
             if (!ground.nav->clear(door, home)) home = door;
@@ -722,6 +760,7 @@ std::uint8_t appendRoute(const SimConfig& config, const Taxonomy& types, const G
         }
         home = ground.nav->freeNear(home);
     }
+    if (script && !person && script->at) home = ground.nav ? ground.nav->freeNear(*script->at) : *script->at;
     // With a daily routine those who have a house live inside it.
     Room house{home, home, std::max(0, std::min({2'000, home.x, mapSize - home.x})),
                std::max(0, std::min({2'000, home.y, mapSize - home.y})), false};
@@ -751,7 +790,10 @@ std::uint8_t appendRoute(const SimConfig& config, const Taxonomy& types, const G
     activity.push_back(Activity::AtHome);
     if (person && daily) {
         Chapter chapter{out, activity, 0, loopTicks, home, speed, &ground, ground.nav, homeAnchor};
-        Day{chapter, random, types, ground, house, speed, habit, id, job, homePlace}.live(type);
+        Day day{chapter, random, types, ground, house, speed, habit, id, job, homePlace, script};
+        if (!script) day.live(type);
+        else if (!script->day.empty()) day.follow(*script);
+        else day.live(type);
         return number;
     }
     if (person || type.movement == Movement::Wander) {

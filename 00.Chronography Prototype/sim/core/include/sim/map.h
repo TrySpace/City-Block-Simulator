@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -24,6 +25,32 @@ struct MapThing {
     std::uint8_t floors = 0;  // a building that can be entered, with this many floors
     std::uint8_t level = 0;   // stairs and lifts: the floor the first point is on
     std::string name;         // a given name (of a company); made up if empty
+    std::string id;           // what a level's people and events call it by
+};
+
+// One leg of a written day: when to set off, and where to.
+struct ScriptStep {
+    std::uint16_t leave = 0;  // thousandths of the loop
+    int thing = -1;           // index into things; -1: home
+};
+
+// A person, creature or object of a level, written out instead of drawn from the seed.
+struct CastMember {
+    std::string name;  // made up if empty
+    std::uint8_t type = 0;
+    std::optional<Vec3i> at;  // where a creature or object starts
+    int home = -1, work = -1, school = -1;  // indices into things
+    std::optional<Position> position;       // at work
+    std::vector<ScriptStep> day;            // empty: a day drawn from the occupation
+    std::vector<int> friends;               // indices into the cast
+};
+
+// Something a level has happen in its loop.
+struct LevelEvent {
+    std::uint8_t kind = 0;    // an IncidentKind
+    std::uint16_t at = 0;     // thousandths of the loop
+    int who = -1;             // index into the cast: a car, or the one it is about
+    int thing = -1;           // index into things: where
 };
 
 inline constexpr std::int32_t kFloorHeight = 3'000;  // mm
@@ -39,6 +66,10 @@ struct MapData {
     std::int32_t sizeMetres = 100;
     std::uint32_t entities = 200;  // how many the map was laid out for
     std::vector<MapThing> things;
+    // A level: who is there and what happens, written out. Empty for a plain map.
+    std::vector<CastMember> cast;
+    std::vector<LevelEvent> events;
+    std::uint64_t seed = 1;  // of a level: what is not written out is drawn from this, not from the world's
 
     int floors() const {  // how many there are to look at
         int most = 1;

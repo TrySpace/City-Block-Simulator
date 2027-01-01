@@ -45,6 +45,13 @@ void Simulation::makeJobs() {
         const auto p = static_cast<std::size_t>(place);
         staff[p < placeThing_.size() ? placeThing_[p] : place].push_back(i);
     }
+    // A level's written positions stand, whatever the draw would have made of them.
+    const auto written = [&] {
+        for (std::size_t i = 0; i < entities_.size(); ++i) {
+            const CastMember* member = castOf(i);
+            if (member && member->position && jobs_[i]) jobs_[i]->position = *member->position;
+        }
+    };
     for (auto& [company, people] : staff) {
         // In an order of its own, so that who leads is not simply who comes first.
         std::stable_sort(people.begin(), people.end(), [&](std::size_t a, std::size_t b) {
@@ -62,6 +69,7 @@ void Simulation::makeJobs() {
             jobs_[people[n]] = Job{position, company};
         }
     }
+    written();
 }
 
 std::string Simulation::companyName(int company) const {

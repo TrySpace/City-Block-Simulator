@@ -2264,6 +2264,10 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
             }
             ImGui::EndCombo();
         }
+        // A level says who is there and brings its own seed.
+        const bool level = draft.sim.map > 0 && draft.sim.map <= maps.size() && !maps[draft.sim.map - 1].cast.empty();
+        if (level) ImGui::TextDisabled("A level: people and seed are in its file.");
+        ImGui::BeginDisabled(level);
         ImGui::PushItemWidth(ui(140));
         ImGui::InputScalar("##seed", ImGuiDataType_U64, &draft.sim.seed);
         noteEnter();
@@ -2289,11 +2293,14 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
             entered = true;
         }
 
+        ImGui::EndDisabled();
+        ImGui::BeginDisabled(level);
         ImGui::InputScalar("Entities", ImGuiDataType_U32, &draft.sim.entityCount);
         noteEnter();
         static constexpr std::pair<const char*, std::uint32_t> kCounts[] = {
             {"100", 100}, {"300", 300}, {"1,000", 1000}, {"3,000", 3000}, {"10,000", 10000}};
         entered |= presets("entities", kCounts, draft.sim.entityCount);
+        ImGui::EndDisabled();
 
         ImGui::InputScalar("Loop (s)", ImGuiDataType_U32, &draft.sim.loopSeconds);
         noteEnter();
@@ -2653,6 +2660,29 @@ std::shared_ptr<const sim::Taxonomy> loadTypes(const fs::path& file, std::string
     return sim::Taxonomy::builtin();
 }
 
+// The levels of the source folder, so that there is one place to edit them; on a computer
+// without it, the copies beside the program. In file name order.
+std::shared_ptr<const sim::Taxonomy> withLevels(std::shared_ptr<const sim::Taxonomy> types, const fs::path& beside,
+                                                std::string& note) {
+    std::error_code ignored;
+    fs::path folder = fromUtf8(LEVELS_DIR);
+    if (!fs::is_directory(folder, ignored)) folder = beside;
+    std::vector<fs::path> files;
+    for (fs::directory_iterator at(folder, ignored), end; !ignored && at != end; at.increment(ignored)) {
+        if (at->path().extension() == ".json") files.push_back(at->path());
+    }
+    std::sort(files.begin(), files.end());
+    std::vector<std::string> texts;
+    for (const fs::path& file : files) {
+        std::ifstream stream(file, std::ios::binary);
+        texts.emplace_back(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
+    }
+    std::string error;
+    auto result = sim::Taxonomy::withLevels(*types, texts, error);
+    if (!error.empty()) note = "A level was left out: " + error;
+    return result;
+}
+
 // Makes the interface `scale` times its size at 100%. Text is drawn anew at the size, not
 // stretched; the small fixed font only fits 100%, a scalable one takes over elsewhere.
 void scaleUi(float scale, ImFont* classic, ImFont* scalable) {
@@ -2733,7 +2763,8 @@ int run(const Options& options) {
     float scaledTo = 0;
 
     std::string typesNote;
-    const auto types = loadTypes(fromUtf8(base ? base : "") / "types.json", typesNote);
+    const auto types = withLevels(loadTypes(fromUtf8(base ? base : "") / "types.json", typesNote),
+                                  fromUtf8(base ? base : "") / "levels", typesNote);
     const std::vector<std::string> icons = viewer::loadIcons(fromUtf8(base ? base : "") / "icons.json", *types);
     auto simulation = buildWorld(window, renderer, active.sim, types);
     active.sim = draft.sim = simulation->config();  // a map brings its own size

@@ -1,5 +1,7 @@
 // Determinism and behaviour tests. Runs without a window; exit code 0 means all passed.
 
+#include <iterator>
+#include <algorithm>
 #include <cstdio>
 #include <string>
 #include <set>
@@ -479,6 +481,60 @@ void buildingsStandApart() {
             }
         }
         CHECK(overlapping == 0);
+    }
+}
+
+// The levels: everyone and everything as written, and an untouched loop that plays the same
+// every time, also after going back.
+void levelsWork() {
+    std::vector<std::string> texts;
+    std::vector<std::filesystem::path> files;
+    for (const auto& entry : std::filesystem::directory_iterator(LEVELS_DIR)) files.push_back(entry.path());
+    std::sort(files.begin(), files.end());
+    for (const auto& file : files) {
+        std::ifstream in(file, std::ios::binary);
+        texts.emplace_back(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    std::string error;
+    const auto base = sim::Taxonomy::builtin();
+    const auto types = sim::Taxonomy::withLevels(*base, texts, error);
+    if (!error.empty()) std::printf("level: %s\n", error.c_str());
+    CHECK(error.empty());
+    CHECK(types->maps().size() == base->maps().size() + files.size());
+    CHECK(files.size() >= 3);
+    for (auto map = static_cast<std::uint32_t>(base->maps().size()) + 1; map <= types->maps().size(); ++map) {
+        const sim::MapData& level = types->maps()[map - 1];
+        sim::SimConfig config{999, 120, 12345, 500, map};
+        config.events = 1;
+        sim::Simulation s(config, types);
+        CHECK(s.entities().size() == level.cast.size());
+        CHECK(s.config().seed == level.seed);
+        CHECK(s.incidents().size() == level.events.size());
+        // Every written event has someone in it, or it would show nothing.
+        for (const sim::Incident& incident : s.incidents()) {
+            std::printf("  event %d: %zu in it\n", static_cast<int>(incident.kind), incident.involved.size());
+            CHECK(!incident.involved.empty());
+        }
+        CHECK(s.nameOf(0) == "Ada");
+        CHECK(s.jobOf(0) && s.jobOf(0)->position == sim::Position::Ceo);
+        std::vector<std::uint64_t> seen{s.stateChecksum()};
+        while (s.tick() + 1 < s.loopTicks()) {
+            s.step();
+            seen.push_back(s.stateChecksum());
+        }
+        // Back and forth, in no particular order.
+        for (const std::uint32_t tick : {100u, 2900u, 1500u, 7u, 3500u, 1500u}) {
+            s.seekTo(tick);
+            CHECK(s.stateChecksum() == seen[tick]);
+        }
+        s.seekTo(s.loopTicks() - 1);
+        for (int loop = 0; loop < 3; ++loop) {
+            do s.step();
+            while (s.tick() != 0);
+        }
+        CHECK(s.mismatches() == 0);
+        std::printf("%s: %zu in it, loop checksum %016llx\n", level.name.c_str(), s.entities().size(),
+                    static_cast<unsigned long long>(*s.lastLoopChecksum()));
     }
 }
 
@@ -1146,6 +1202,7 @@ int main() {
     jobsWork();
     interiorsWork();
     buildingsStandApart();
+    levelsWork();
     floorsWork();
     inspectionWorks();
     interferenceReplays();

@@ -325,7 +325,7 @@ std::optional<Session> loadSession(const std::filesystem::path& file, std::strin
                       bytes->begin() + static_cast<std::ptrdiff_t>(in.at + baselineSize));
     in.at += baselineSize;
     if (saved != encodeBaseline(sim::Simulation(session.config, types))) {
-        error = "saved by a version that generates a different world";
+        error = "the world differs: another version, or its level was edited";
         return std::nullopt;
     }
     session.snapshots = getSnapshots(in);

@@ -50,6 +50,12 @@ Simulation::Simulation(const SimConfig& config, std::shared_ptr<const Taxonomy> 
         config_.map = 0;
     }
     if (map()) config_.mapSizeMetres = map()->sizeMetres;
+    // A level says who is there and has one daily round; the seed is its own too.
+    if (map() && !map()->cast.empty()) {
+        config_.entityCount = static_cast<std::uint32_t>(map()->cast.size());
+        config_.seed = map()->seed;
+        config_.routine = kDailyRoutine;
+    }
     entities_.resize(config_.entityCount);
     cursors_.resize(config_.entityCount);
     positions_.resize(config_.entityCount);
@@ -62,7 +68,8 @@ Simulation::Simulation(const SimConfig& config, std::shared_ptr<const Taxonomy> 
     if (config_.routine == kDailyRoutine) makeRooms();
     // Who everyone is comes first: where they sleep and sit depends on their job.
     for (std::uint32_t id = 0; id < config_.entityCount; ++id) {
-        const Identity who = identityOf(config_, *types_, id);
+        Identity who = identityOf(config_, *types_, id);
+        if (const CastMember* written = castOf(id)) who.type = written->type;
         entities_[id] = {id, 0, 0, EntityState::Neutral, (*types_)[who.type].kind, Condition::Healthy, who.type};
         habits_[id] = who.habit;
     }
@@ -70,8 +77,15 @@ Simulation::Simulation(const SimConfig& config, std::shared_ptr<const Taxonomy> 
     const Ground ground = this->ground();
     for (std::uint32_t id = 0; id < config_.entityCount; ++id) {
         const auto first = static_cast<std::uint32_t>(waypoints_.size());
+        std::optional<Script> script;
+        if (const CastMember* written = castOf(id)) {
+            script = Script{written->type, written->at, placeOfThing(written->home), placeOfThing(written->work),
+                            placeOfThing(written->school), {}};
+            for (const ScriptStep& step : written->day) script->day.push_back({step.leave, placeOfThing(step.thing)});
+        }
         const std::uint8_t type =
-            appendRoute(config_, *types_, ground, id, waypoints_, activities_, jobs_[id] ? &*jobs_[id] : nullptr);
+            appendRoute(config_, *types_, ground, id, waypoints_, activities_, jobs_[id] ? &*jobs_[id] : nullptr,
+                        script ? &*script : nullptr);
         entities_[id] = {id, first, static_cast<std::uint32_t>(waypoints_.size()) - first, EntityState::Neutral,
                          (*types_)[type].kind, Condition::Healthy, type};
     }
@@ -248,6 +262,7 @@ std::string Simulation::nameOf(std::size_t index) const {
         "Ada", "Bram", "Cleo", "Dov", "Esme", "Finn", "Gita", "Hugo",
         "Ines", "Jonas", "Kaya", "Lior", "Mina", "Noor", "Otto", "Pia"};
     const Entity& e = entities_[index];
+    if (const CastMember* written = castOf(index); written && !written->name.empty()) return written->name;
     const std::string number = " " + std::to_string(e.id);
     if (e.kind != EntityKind::Npc) return (*types_)[e.type].name + number;
     return kNames[e.id % kNames.size()] + number;
@@ -258,12 +273,30 @@ Activity Simulation::activityOf(std::size_t index) const {
     return activities_[entities_[index].firstWaypoint + segmentAt(route, tick_)];
 }
 
+int Simulation::placeOfThing(int thing) const {
+    const auto found = std::find(placeThing_.begin(), placeThing_.end(), thing);
+    return thing < 0 || found == placeThing_.end() ? -1 : static_cast<int>(found - placeThing_.begin());
+}
+
 int Simulation::regularPlaceOf(std::size_t index, Role role) const {
+    if (const CastMember* written = castOf(index)) {
+        const int named = role == Role::Work ? written->work : role == Role::Study ? written->school : -1;
+        if (named >= 0) return placeOfThing(named);
+    }
     return placeWithRole(places_, *types_, role, habits_[index]);
 }
 
 void Simulation::makeFriends() {
     friends_.assign(entities_.size(), {kNoFriend, kNoFriend});
+    if (map() && !map()->cast.empty()) {  // as written
+        for (std::size_t i = 0; i < entities_.size(); ++i) {
+            const auto& written = map()->cast[i].friends;
+            for (std::size_t f = 0; f < written.size() && f < 2; ++f) {
+                friends_[i][f] = static_cast<std::uint32_t>(written[f]);
+            }
+        }
+        return;
+    }
     std::vector<std::uint32_t> npcs;
     for (const Entity& e : entities_) {
         if (e.kind == EntityKind::Npc) npcs.push_back(e.id);

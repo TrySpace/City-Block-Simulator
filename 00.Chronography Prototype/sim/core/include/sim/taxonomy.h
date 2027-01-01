@@ -78,11 +78,16 @@ public:
     std::string_view variantOf(std::uint8_t type, std::uint32_t id) const;
     // The maps built into the program, read against these types.
     const std::vector<MapData>& maps() const { return maps_; }
+    // The same types with level files read as further maps, after the built-in ones. A file
+    // that cannot be used is left out and `error` says why. Levels are no part of hash(): a
+    // save is checked against the world its own level makes.
+    static std::shared_ptr<const Taxonomy> withLevels(const Taxonomy& base, const std::vector<std::string>& levels,
+                                                      std::string& error);
     // Identifies the files these came from, so that a save is not replayed under others.
     std::uint64_t hash() const { return hash_; }
 
 private:
-    bool addMap(std::string_view json, std::string& error);
+    bool addMap(std::string_view json, std::string& error, bool hashed = true);
 
     std::vector<TypeInfo> types_;
     std::vector<MapData> maps_;

@@ -20,6 +20,10 @@ constexpr std::size_t kMostSick = 8;          // from one bad lunch
 void Simulation::makeIncidents() {
     incidents_.clear();
     if (config_.events == 0 || config_.routine != kDailyRoutine) return;
+    if (map() && !map()->cast.empty()) {
+        writtenIncidents();
+        return;
+    }
     Random random(config_.seed ^ 0x1C1DE2754E7A11ULL);
     // A time, as a share of the loop in permille.
     const auto at = [&](int low, int high) {
@@ -102,6 +106,43 @@ void Simulation::makeIncidents() {
     const std::uint32_t callAt = at(150, 250), called = someone();
     incidents_.push_back({callAt, IncidentKind::BadNews, planned(called, callAt), 0, -1, called, {called}});
 
+    std::stable_sort(incidents_.begin(), incidents_.end(),
+                     [](const Incident& a, const Incident& b) { return a.tick < b.tick; });
+}
+
+// A level's events: the ones it writes, at its times.
+void Simulation::writtenIncidents() {
+    for (const LevelEvent& event : map()->events) {
+        const auto kind = static_cast<IncidentKind>(event.kind);
+        const auto tick = static_cast<std::uint32_t>(
+            std::clamp<std::uint64_t>(std::uint64_t{loopTicks_} * event.at / 1000, 1, loopTicks_ - 1));
+        const int place = placeOfThing(event.thing);
+        const std::uint32_t subject = event.who < 0 ? kNobody : static_cast<std::uint32_t>(event.who);
+        Incident incident{tick, kind, {}, 0, place, subject, {}};
+        std::int64_t reach = 0;
+        if (subject != kNobody) {
+            incident.where = plannedPosition(subject, tick);
+            reach = kind == IncidentKind::CarCrash ? kCrashReach : 0;
+        } else if (place >= 0 && static_cast<std::size_t>(place) < rooms_.size()) {
+            const Room& room = rooms_[static_cast<std::size_t>(place)];
+            incident.where = room.centre;
+            reach = kind == IncidentKind::GasExplosion ? kGasReach : std::max(room.halfX, room.halfY) + 1'000;
+        } else {
+            continue;
+        }
+        incident.radius = static_cast<std::int32_t>(reach);
+        if (reach == 0) {
+            incident.involved = {subject};
+        } else {
+            for (std::size_t i = 0; i < entities_.size(); ++i) {
+                const Vec3i p = plannedPosition(i, tick);
+                if (living(i) && floorOf(p) == floorOf(incident.where) && distance(p, incident.where) <= reach) {
+                    incident.involved.push_back(static_cast<std::uint32_t>(i));
+                }
+            }
+        }
+        incidents_.push_back(std::move(incident));
+    }
     std::stable_sort(incidents_.begin(), incidents_.end(),
                      [](const Incident& a, const Incident& b) { return a.tick < b.tick; });
 }

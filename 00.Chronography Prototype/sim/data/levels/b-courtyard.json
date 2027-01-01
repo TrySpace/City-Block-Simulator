@@ -1,0 +1,75 @@
+{
+  "about": [
+    "A level: edit and restart the viewer. Distances in metres from the top left. Times are shares",
+    "of the loop, 0 to 1. A day is where someone sets off to and when; home is their own.",
+    "Events: crash (who: a car), gas and poisoning (where), collapse and badNews (who).",
+    "What is not written (walking speed, animal wandering) follows from this file's seed."
+  ],
+  "name": "Level B - Courtyard",
+  "size": 64,
+  "seed": 22,
+  "things": [
+    {"type": "road", "line": [[16, 16], [48, 16], [48, 48], [16, 48], [16, 16]], "width": 4},
+    {"type": "road", "line": [[32, 0], [32, 16]], "width": 4},
+    {"type": "road", "line": [[32, 48], [32, 64]], "width": 4},
+    {"type": "park", "id": "park", "at": [32, 32], "box": [22, 22]},
+    {"type": "house", "id": "h1", "at": [8, 8], "box": [9, 9], "residents": 4},
+    {"type": "house", "id": "h2", "at": [22, 7], "box": [9, 8], "residents": 4},
+    {"type": "house", "id": "h3", "at": [42, 7], "box": [9, 8], "residents": 4},
+    {"type": "apartments", "id": "h4", "at": [56, 10], "box": [9, 13], "residents": 12},
+    {"type": "office", "id": "office", "at": [7, 30], "box": [9, 14], "name": "Meridian Labs"},
+    {"type": "office", "id": "office2", "at": [57, 30], "box": [9, 10], "name": "Willow Bank"},
+    {"type": "shop", "id": "shop", "at": [8, 55], "box": [10, 9]},
+    {"type": "cafe", "id": "cafe", "at": [22, 56], "box": [9, 8]},
+    {"type": "school", "id": "school", "at": [44, 56], "box": [14, 9]},
+    {"type": "clinic", "id": "clinic", "at": [57, 44], "box": [9, 9]},
+    {"type": "water", "at": [32, 32], "radius": 2.5},
+    {"type": "tree", "at": [25, 25], "radius": 0.8},
+    {"type": "tree", "at": [39, 25], "radius": 0.8},
+    {"type": "tree", "at": [25, 39], "radius": 0.8},
+    {"type": "tree", "at": [39, 39], "radius": 0.8},
+    {"type": "tree", "at": [24, 32], "radius": 0.8},
+    {"type": "tree", "at": [40, 32], "radius": 0.8},
+    {"type": "lamppost", "at": [19, 19], "radius": 0.2},
+    {"type": "lamppost", "at": [45, 19], "radius": 0.2},
+    {"type": "lamppost", "at": [45, 45], "radius": 0.2},
+    {"type": "lamppost", "at": [19, 45], "radius": 0.2}
+  ],
+  "people": [
+    {"name": "Ada", "type": "employed", "home": "h1", "work": "office", "position": "ceo", "day": [{"at": 0.08, "to": "office"}, {"at": 0.32, "to": "cafe"}, {"at": 0.47, "to": "office"}, {"at": 0.63, "to": "cafe"}, {"at": 0.77, "to": "home"}], "friends": ["Bram", "Cleo"]},
+    {"name": "Bram", "type": "employed", "home": "h2", "work": "office", "position": "manager", "day": [{"at": 0.08, "to": "office"}, {"at": 0.36, "to": "cafe"}, {"at": 0.47, "to": "office"}, {"at": 0.64, "to": "shop"}, {"at": 0.79, "to": "home"}], "friends": ["Ada"]},
+    {"name": "Cleo", "type": "employed", "home": "h3", "work": "office", "position": "assistant", "day": [{"at": 0.09, "to": "office"}, {"at": 0.37, "to": "cafe"}, {"at": 0.47, "to": "office"}, {"at": 0.6, "to": "shop"}, {"at": 0.76, "to": "home"}], "friends": ["Ada", "Esme"]},
+    {"name": "Dov", "type": "employed", "home": "h4", "work": "office", "position": "staff", "day": [{"at": 0.07, "to": "office"}, {"at": 0.61, "to": "shop"}, {"at": 0.78, "to": "home"}], "friends": ["Finn"]},
+    {"name": "Esme", "type": "employed", "home": "h1", "work": "office2", "position": "manager", "day": [{"at": 0.08, "to": "office2"}, {"at": 0.35, "to": "cafe"}, {"at": 0.52, "to": "office2"}, {"at": 0.64, "to": "shop"}, {"at": 0.77, "to": "home"}], "friends": ["Cleo"]},
+    {"name": "Finn", "type": "employed", "home": "h2", "work": "office2", "position": "staff", "day": [{"at": 0.12, "to": "office2"}, {"at": 0.31, "to": "cafe"}, {"at": 0.51, "to": "office2"}, {"at": 0.59, "to": "cafe"}, {"at": 0.78, "to": "home"}], "friends": ["Dov", "Gita"]},
+    {"name": "Gita", "type": "employed", "home": "h3", "work": "shop", "position": "staff", "friends": ["Finn"], "day": [{"at": 0.07, "to": "shop"}, {"at": 0.69, "to": "home"}]},
+    {"name": "Hugo", "type": "employed", "home": "h4", "work": "clinic", "position": "specialist", "day": [{"at": 0.06, "to": "clinic"}, {"at": 0.73, "to": "home"}]},
+    {"name": "Ines", "type": "student", "home": "h1", "school": "school", "friends": ["Jonas"], "day": [{"at": 0.1, "to": "school"}, {"at": 0.58, "to": "park"}, {"at": 0.67, "to": "home"}]},
+    {"name": "Jonas", "type": "student", "home": "h2", "school": "school", "friends": ["Ines"], "day": [{"at": 0.14, "to": "school"}, {"at": 0.56, "to": "park"}, {"at": 0.7, "to": "home"}]},
+    {"name": "Kaya", "type": "retired", "home": "h3", "friends": ["Lior"], "day": [{"at": 0.23, "to": "park"}, {"at": 0.41, "to": "cafe"}, {"at": 0.52, "to": "home"}]},
+    {"name": "Lior", "type": "retired", "home": "h4", "friends": ["Kaya"], "day": [{"at": 0.32, "to": "shop"}, {"at": 0.39, "to": "cafe"}, {"at": 0.59, "to": "home"}]},
+    {"name": "Mina", "type": "worksFromHome", "home": "h1", "day": [{"at": 0.44, "to": "shop"}, {"at": 0.54, "to": "home"}]},
+    {"name": "Noor", "type": "homemaker", "home": "h2", "day": [{"at": 0.23, "to": "shop"}, {"at": 0.38, "to": "home"}, {"at": 0.59, "to": "park"}, {"at": 0.75, "to": "home"}]}
+  ],
+  "creatures": [
+    {"type": "dog", "name": "Rex", "at": [28, 28]},
+    {"type": "cat", "name": "Miso", "at": [13, 21]},
+    {"type": "pigeon", "name": "Pidge", "at": [36, 36]},
+    {"type": "rabbit", "name": "Clover", "at": [26, 38]}
+  ],
+  "objects": [
+    {"type": "bench", "at": [28, 22]},
+    {"type": "bench", "at": [36, 42]},
+    {"type": "bin", "at": [13, 40]},
+    {"type": "vending", "at": [52, 20]},
+    {"type": "crate", "at": [14, 61]},
+    {"type": "bag", "at": [50, 52]},
+    {"type": "car", "name": "Car", "at": [16, 28]}
+  ],
+  "events": [
+    {"kind": "badNews", "at": 0.22, "who": "Bram"},
+    {"kind": "poisoning", "at": 0.46, "where": "cafe"},
+    {"kind": "gas", "at": 0.72, "where": "shop"},
+    {"kind": "collapse", "at": 0.8, "who": "Kaya"}
+  ]
+}

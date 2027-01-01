@@ -36,9 +36,120 @@ std::int32_t millimetres(const json& metres) {
 }
 Vec3i point(const json& pair) { return {millimetres(pair.at(0)), millimetres(pair.at(1)), 0}; }
 
+// A share of the loop, 0 to 1, in thousandths.
+std::uint16_t share(const json& value) {
+    return static_cast<std::uint16_t>(std::llround(std::clamp(value.get<double>(), 0.0, 1.0) * 1000.0));
+}
+
+// The people, creatures, objects and events of a level.
+bool readCast(const json& file, const Taxonomy& types, MapData& map, std::string& error) {
+    const auto fail = [&](const std::string& what) {
+        error = "map \"" + map.name + "\": " + what;
+        return false;
+    };
+    const auto thing = [&](const std::string& id) {
+        for (std::size_t t = 0; t < map.things.size(); ++t) {
+            if (map.things[t].id == id) return static_cast<int>(t);
+        }
+        return -1;
+    };
+    // Where someone lives, works or goes has to be a building with a use.
+    const auto place = [&](const json& entry, const char* key, int& out) {
+        if (!entry.contains(key)) return true;
+        const std::string id = entry.at(key).get<std::string>();
+        out = thing(id);
+        return (out >= 0 && types[map.things[static_cast<std::size_t>(out)].type].role != Role::None) ||
+               fail("no building \"" + id + "\"");
+    };
+    static constexpr const char* kPositions[] = {"ceo", "manager", "specialist", "staff", "assistant"};
+    std::vector<const json*> entries;
+    for (const char* list : {"people", "creatures", "objects"}) {
+        if (!file.contains(list)) continue;
+        for (const json& entry : file.at(list)) {
+            CastMember member;
+            member.name = entry.value("name", std::string());
+            const std::string type = entry.at("type").get<std::string>();
+            member.type = types.find(type);
+            if (member.type == kNoType || !types[member.type].simulated) return fail("no type \"" + type + "\"");
+            if (entry.contains("at")) member.at = point(entry.at("at"));
+            if (!place(entry, "home", member.home) || !place(entry, "work", member.work) ||
+                !place(entry, "school", member.school)) {
+                return false;
+            }
+            const bool person = types[member.type].kind == EntityKind::Npc;
+            if (person && (member.home < 0 || types[map.things[static_cast<std::size_t>(member.home)].type].role != Role::Home)) {
+                return fail(member.name + " needs a home");
+            }
+            if (!person && !member.at) return fail("a creature or object needs \"at\"");
+            if (entry.contains("position")) {
+                const std::string word = entry.at("position").get<std::string>();
+                const auto found = std::find(std::begin(kPositions), std::end(kPositions), word);
+                if (found == std::end(kPositions)) return fail("no position \"" + word + "\"");
+                member.position = static_cast<Position>(found - std::begin(kPositions));
+            }
+            if (entry.contains("day")) {
+                std::uint16_t last = 0;
+                for (const json& step : entry.at("day")) {
+                    ScriptStep leg;
+                    leg.leave = share(step.at("at"));
+                    if (leg.leave < last) return fail(member.name + ": a day's times go up");
+                    last = leg.leave;
+                    if (step.at("to").get<std::string>() != "home" && !place(step, "to", leg.thing)) return false;
+                    member.day.push_back(leg);
+                }
+            }
+            map.cast.push_back(std::move(member));
+            entries.push_back(&entry);
+        }
+    }
+    const auto someone = [&](const std::string& name) {
+        for (std::size_t i = 0; i < map.cast.size(); ++i) {
+            if (map.cast[i].name == name) return static_cast<int>(i);
+        }
+        return -1;
+    };
+    for (std::size_t i = 0; i < map.cast.size(); ++i) {
+        if (!entries[i]->contains("friends")) continue;
+        for (const json& name : entries[i]->at("friends")) {
+            const int other = someone(name.get<std::string>());
+            if (other < 0) return fail("no friend \"" + name.get<std::string>() + "\"");
+            map.cast[i].friends.push_back(other);
+        }
+    }
+    static constexpr const char* kEvents[] = {"crash", "gas", "poisoning", "collapse", "badNews"};
+    if (file.contains("events")) {
+        for (const json& entry : file.at("events")) {
+            LevelEvent event;
+            const std::string kind = entry.at("kind").get<std::string>();
+            const auto found = std::find(std::begin(kEvents), std::end(kEvents), kind);
+            if (found == std::end(kEvents)) return fail("no event \"" + kind + "\"");
+            event.kind = static_cast<std::uint8_t>(found - std::begin(kEvents));
+            event.at = share(entry.at("at"));
+            if (entry.contains("who")) {
+                event.who = someone(entry.at("who").get<std::string>());
+                if (event.who < 0) return fail(kind + ": no such one");
+            }
+            if (!place(entry, "where", event.thing)) return false;
+            const bool aboutSomeone = kind == "crash" || kind == "collapse" || kind == "badNews";
+            if (aboutSomeone ? event.who < 0 : event.thing < 0) return fail(kind + " needs \"who\" or \"where\"");
+            map.events.push_back(event);
+        }
+    }
+    map.seed = file.value("seed", std::uint64_t{1});
+    if (!map.cast.empty()) map.entities = static_cast<std::uint32_t>(map.cast.size());
+    return true;
+}
+
 }  // namespace
 
-bool Taxonomy::addMap(std::string_view text, std::string& error) {
+std::shared_ptr<const Taxonomy> Taxonomy::withLevels(const Taxonomy& base, const std::vector<std::string>& levels,
+                                                     std::string& error) {
+    auto result = std::make_shared<Taxonomy>(base);
+    for (const std::string& level : levels) result->addMap(level, error, false);
+    return result;
+}
+
+bool Taxonomy::addMap(std::string_view text, std::string& error, bool hashed) {
     try {
         const json file = json::parse(text);
         MapData map;
@@ -55,6 +166,7 @@ bool Taxonomy::addMap(std::string_view text, std::string& error) {
             }
             thing.residents = std::min(entry.value("residents", 0u), 100'000u);
             thing.name = entry.value("name", std::string());
+            thing.id = entry.value("id", std::string());
             thing.floors = static_cast<std::uint8_t>(std::min(entry.value("floors", 0u), std::uint32_t{kMaxFloors}));
             thing.level = static_cast<std::uint8_t>(std::min(entry.value("level", 0u), std::uint32_t{kMaxFloors - 2}));
             if (entry.contains("line")) {
@@ -78,12 +190,13 @@ bool Taxonomy::addMap(std::string_view text, std::string& error) {
             }
             map.things.push_back(std::move(thing));
         }
+        if (!readCast(file, *this, map, error)) return false;
         maps_.push_back(std::move(map));
     } catch (const json::exception& problem) {
         error = problem.what();
         return false;
     }
-    mixIn(hash_, text);
+    if (hashed) mixIn(hash_, text);
     return true;
 }
 

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -46,6 +47,18 @@ struct Identity {
 };
 Identity identityOf(const SimConfig& config, const Taxonomy& types, std::uint32_t id);
 
+// What a level has written out about one entity, in the world's own terms.
+struct Script {
+    std::uint8_t type = 0;
+    std::optional<Vec3i> at;
+    int home = -1, work = -1, school = -1;  // indices into places
+    struct Step {
+        std::uint16_t leave = 0;  // thousandths of the loop
+        int place = -1;           // -1: home
+    };
+    std::vector<Step> day;
+};
+
 // Appends the planned route of entity `id` to `out` and returns its type. `activity` gets one
 // entry per waypoint: what the entity is about from there to the next one.
 // The route starts at tick 0, ends at tick loopSeconds * kTicksPerSecond on the same
@@ -53,7 +66,7 @@ Identity identityOf(const SimConfig& config, const Taxonomy& types, std::uint32_
 // It depends only on the seed, map, loop length and id, not on how many entities exist.
 std::uint8_t appendRoute(const SimConfig& config, const Taxonomy& types, const Ground& ground,
                          std::uint32_t id, std::vector<Waypoint>& out, std::vector<Activity>& activity,
-                         const Job* job = nullptr);
+                         const Job* job = nullptr, const Script* script = nullptr);
 
 // Which of the places with a role a choice number stands for, or -1 if there are none. With
 // an entity's habit this is where it always works or studies.
