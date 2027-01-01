@@ -24,6 +24,7 @@ ctest --test-dir sim/build -C Release --output-on-failure
 .\sim\build\Release\sim_bench.exe 1000 10000
 ```
 ```powershell
-.\sim\build\Release\sim_viewer.exe
+.\builds\v0.5\sim_viewer.exe
 ```
+Release builds of the viewer go to `builds\v<version>\` (see Versions in `../IMPLEMENTATION.md`).
 `-DSIM_BUILD_VIEWER=OFF` builds only the core, tests and benchmark (no SDL or ImGui download).

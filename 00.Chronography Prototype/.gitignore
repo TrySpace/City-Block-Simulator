@@ -4,3 +4,5 @@ sim/build/
 settings.json
 running.marker
 *.tmp
+# Kept viewer builds, one folder per version
+builds/

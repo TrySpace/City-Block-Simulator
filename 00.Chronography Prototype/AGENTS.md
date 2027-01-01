@@ -36,6 +36,7 @@ Priority now: a playable tutorial section.
 - [../01.Haunted Cabin Simulator/README.md](../01.Haunted%20Cabin%20Simulator/README.md): the next phase.
 
 ## Working rules
+- Before handing over a new viewer build, raise `VERSION` in `sim/CMakeLists.txt` (scheme in `IMPLEMENTATION.md`), so the previous build is kept.
 - The user makes the high-level decisions. Ask, with a recommendation.
 - Change `PLAN 0.md` only when a stage's details change; don't add sections to it. Implementation details go in `IMPLEMENTATION.md`, questions in `QUESTIONS.md`.
 - When a question in `QUESTIONS.md` is answered, move it out and record the answer in the document it belongs to.

@@ -81,7 +81,7 @@ NPC properties (relationships, home, work, safe spaces and more) will grow into 
 - Not yet: ambulances or visits arriving, healing, healthy NPCs leaving the area, replanned days (stage eight).
 
 ## Players and recording
-- The player moves at 4 m/s by default (slider, 1 to 15 m/s), WASD from the middle of the map, and is not affected by anything. The speed is part of each `Move` command, so Echoes keep theirs.
+- The player moves at 4 m/s by default (slider, 1 to 15 m/s; Shift doubles it), WASD from the middle of the map, and is not affected by anything. The speed is part of each `Move` command, so Echoes keep theirs.
 - Everything a player does is a `Command` with its tick. Each loop with input becomes a `Track`, replayed as an Echo in all later loops. Finished tracks are never edited.
 - Snapshots every 5 s hold the disturbed entities and the avatars; undisturbed entities follow from their route and the tick, so the full world state is restored from little data.
 - Rewind restores the nearest snapshot and replays. The live log is kept, and plays out again, until you give new input; that drops the live commands from that tick on.
@@ -93,20 +93,28 @@ What the design in `../MECHANICS.md` needs, and what is there:
 - Hand back to the present self: swap the revised track in, replay the loop from tick 0 (old snapshots are invalid) to just before the spit-out tick, and continue the live log. **To build.**
 - Detect that an action changes something for an Echo (bubbles). **To build.**
 
-## Naming still to change
-The code and viewer still say "past selves" / "past tracks". Rename to Echo with the next code change.
-
 ## Checksums
 - State checksum: FNV-style hash of tick, entities and players.
 - Loop checksum: entities hashed on every tick of a loop. A loop without new interference must match the previous one, and every Echo must walk its recorded path; the viewer counts mismatches.
 - `sim_tests` holds a reference checksum. Update it only when routes, rules or hashing change on purpose.
 
+## Versions
+- One 0.x per build handed over, for the viewer; 0.x.y for a fix to that build. The number is `VERSION` in `sim/CMakeLists.txt` and shows in the window title. The `Version` line in the plan files is the plan's own.
+- A Release build writes `builds/v<version>/`, so earlier versions stay runnable. `builds/` is local and not in git.
+- 0.1 stage 1; 0.2 first stage 2 (title still says stage 1); 0.3 injury, status patterns, legend; 0.4 hover paths, Shift speed, sortable list and tabs; 0.5 Enter applies, zoom.
+- Running two viewers at once makes the second one think the first crashed: it loads the defaults and overwrites the saved settings.
+
 ## Viewer
+- Mouse wheel zooms around the pointer (1x to 40x); dragging with the middle button moves the map.
+- Enter in a Settings field applies, like the Apply button.
 - Dot colour says what something is (NPC blue, creature green, object grey, tube brown). Status is a line pattern around it (`symbols.h`); injured has a red plus, dead a red cross. The legend under the entity list shows all of them. Live player a pink diamond, Echoes purple.
 - Left click selects and holds or releases; hold the right button for an explosion; list rows only select. Space pauses.
+- Hovering an entity, on the map or in the list, shows its planned route and where it is heading. The selected entity keeps showing its own.
+- Entity list: sortable by name, X, Y or status (reordered four times a second). Tabs show the NPCs with one status (neutral, returning, injured, dead and so on); a tab only exists while some NPC has that status.
+- "Returning" is drawn as a circle with an arrow head.
 - Debug panel: pause, restart (clears Echoes), rewind, speed, statistics, settings. "Apply" restarts if entities, loop, seed or map changed.
 - Limits: 1 to 200,000 entities, map 10 to 10,000 m.
-- Command line: `--settings-dir <dir>`, `--frames <n>`, `--screenshot <file.bmp>`, `--select <index>`, `--demo 1`.
+- Command line: `--settings-dir <dir>`, `--frames <n>`, `--screenshot <file.bmp>`, `--select <index>`, `--demo 1`, `--hover <index>`, `--zoom <factor>`.
 
 ## Settings
 - Saved as `settings.json` in `%APPDATA%\Chronography\Prototype` and restored on start.
@@ -127,4 +135,4 @@ Ryzen 5 1600, RTX 3070, 32 GB, Release build, 60 s loop, 200 m map. A tick has 3
 - Not yet measured on an older PC.
 
 ## Not checked yet
-- Real mouse clicks, right-button charging, WASD and the panel buttons have not been exercised by hand. The core behaviour behind them is tested, and a scripted run shows it in the viewer.
+- Real mouse clicks, hovering, tabs, column sorting, right-button charging, WASD with Shift and the panel buttons have not been exercised by hand. The core behaviour behind them is tested, and a scripted run shows it in the viewer.
