@@ -1,11 +1,12 @@
 // Saving a session to disk and reading it back. A session is the config, the planned
-// world (the baseline), every version of the player's inputs, and the state of the world
-// once a second for the current loop. Kept free of SDL so that it can be tested.
+// world (the baseline) and every version of the player's inputs, each on its exact tick.
+// Everything else follows by replaying. Kept free of SDL so that it can be tested.
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -14,64 +15,47 @@
 
 namespace viewer {
 
-struct EntityFrame {
-    std::int32_t x = 0, y = 0;  // mm
-    std::uint8_t state = 0, condition = 0;
-    friend bool operator==(const EntityFrame&, const EntityFrame&) = default;
-};
-
-// Everything's state at one whole second of the loop.
-struct Frame {
-    std::vector<EntityFrame> entities;
-    std::vector<sim::Vec3i> players;  // Echoes, then the live player
-    friend bool operator==(const Frame&, const Frame&) = default;
-};
-
-// Collects one frame per second of the current loop. Call record() on every tick.
-class StateRecorder {
-public:
-    static constexpr std::size_t kMaxBytes = 256u << 20;  // larger loops are not recorded
-
-    void record(const sim::Simulation& sim);
-    void clear() { frames_.clear(); }
-    // Drops the frames after `tick`, for use after a rewind.
-    void trim(std::uint32_t tick) {
-        const std::size_t keep = tick / sim::kTicksPerSecond + 1;
-        if (frames_.size() > keep) frames_.resize(keep);
-    }
-    const std::vector<Frame>& frames() const { return frames_; }
-    static bool fits(const sim::SimConfig& config);
-
-private:
-    std::vector<Frame> frames_;  // index = second of the loop
-};
-
 struct Session {
+    std::string version;  // of the build that saved it
     sim::SimConfig config;
     std::uint32_t loopsCompleted = 0;
     std::uint32_t tick = 0;
     std::vector<sim::Track> echoes;
     sim::Track live;
-    std::vector<Frame> frames;
+    // The current loop's snapshots, so that any point of it can be skipped to at once.
+    std::vector<sim::Simulation::Snapshot> snapshots;
+    // Per entity the tick a player first affected it, 0 for never (kept for the viewer).
+    std::vector<std::uint32_t> affected;
+    std::uint64_t checksum = 0;  // of the state at `tick`, to check the replay against
 };
+
+// What a save needs, taken from the running simulation. Cheap: snapshots are shared, not
+// copied, so that it can be written on another thread while the simulation goes on.
+struct SaveData {
+    sim::SimConfig config;
+    std::uint32_t loopsCompleted = 0;
+    std::uint32_t tick = 0;
+    std::vector<sim::Track> echoes;
+    sim::Track live;
+    std::vector<std::shared_ptr<const sim::Simulation::Snapshot>> snapshots;
+    std::vector<std::uint32_t> affected;
+    std::uint64_t checksum = 0;
+};
+
+SaveData capture(const sim::Simulation& sim, const std::vector<std::uint32_t>& affected);
 
 // The parts of a session file, as bytes. Separate so that their sizes can be measured.
 std::vector<std::uint8_t> encodeInputs(const std::vector<sim::Track>& echoes, const sim::Track& live);
 std::vector<std::uint8_t> encodeBaseline(const sim::Simulation& sim);
-// Every entity in full on every second: the simplest form, 10 bytes per entity.
-std::vector<std::uint8_t> encodeFramesFull(const std::vector<Frame>& frames);
-// The first second in full, then only what changed, as small differences.
-std::vector<std::uint8_t> encodeFramesDelta(const std::vector<Frame>& frames);
-// The 5 s snapshots. Not part of the file (a load rebuilds them); for measuring only.
-std::vector<std::uint8_t> encodeSnapshots(const sim::Simulation& sim);
+std::vector<std::uint8_t> encodeSnapshots(const std::vector<std::shared_ptr<const sim::Simulation::Snapshot>>& all);
 
-// Writes the simulation as it is, with the recorded frames. Returns the file size, or
-// nothing if the file could not be written.
-std::optional<std::size_t> saveSession(const std::filesystem::path& file, const sim::Simulation& sim,
-                                       const StateRecorder& recorder);
+// Writes a captured session. It builds its own copy of the world for the baseline, so it
+// touches nothing that is running. Returns the file size, or nothing if it could not write.
+std::optional<std::size_t> writeSession(const std::filesystem::path& file, const SaveData& data);
 
-// Reads a session file. On failure returns nothing and says why in `error`. The saved
-// baseline must equal the one this build generates from the config.
+// Reads a session file. On failure returns nothing and says why in `error`. The file must
+// have been saved with the same rules, and its baseline must equal the one this build
+// generates from the config.
 std::optional<Session> loadSession(const std::filesystem::path& file, std::string& error);
 
 }  // namespace viewer

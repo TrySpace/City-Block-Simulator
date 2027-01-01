@@ -2,7 +2,7 @@
 # Targets: sim_core (library), sim_settings (JSON settings), sim_tests, sim_bench, sim_viewer.
 cmake_minimum_required(VERSION 3.28)
 # One version per build handed over (see IMPLEMENTATION.md). Raise it before making the next one.
-project(chronography_sim VERSION 0.7 LANGUAGES C CXX)
+project(chronography_sim VERSION 0.8.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -33,6 +33,7 @@ add_library(sim_settings STATIC viewer/settings.cpp viewer/session.cpp)
 target_include_directories(sim_settings PUBLIC viewer)
 target_link_libraries(sim_settings PUBLIC sim_core PRIVATE nlohmann_json::nlohmann_json)
 target_compile_options(sim_settings PRIVATE ${SIM_WARNINGS})
+target_compile_definitions(sim_settings PUBLIC CHRONO_VERSION="${PROJECT_VERSION}")
 
 enable_testing()
 add_executable(sim_tests tests/tests.cpp)
@@ -72,7 +73,7 @@ if(SIM_BUILD_VIEWER)
   add_executable(sim_viewer viewer/main.cpp)
   target_link_libraries(sim_viewer PRIVATE sim_core sim_settings imgui SDL3::SDL3-static)
   target_compile_options(sim_viewer PRIVATE ${SIM_WARNINGS})
-  target_compile_definitions(sim_viewer PRIVATE CHRONO_VERSION="${PROJECT_VERSION}" CHRONO_BUILD="$<CONFIG>")
+  target_compile_definitions(sim_viewer PRIVATE CHRONO_BUILD="$<CONFIG>")
   # Release builds go to a folder per version, so that earlier versions stay runnable.
   set_target_properties(sim_viewer PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}/../builds/v${PROJECT_VERSION}"

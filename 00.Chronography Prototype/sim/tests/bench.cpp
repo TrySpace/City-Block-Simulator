@@ -45,8 +45,6 @@ void loop(sim::Simulation& simulation, const char* label, std::int32_t radius) {
 void disk(const std::filesystem::path& folder, std::uint32_t count, std::int32_t mapMetres) {
     sim::Simulation s({count, 1800, 1, mapMetres});
     sim::Random random(7);
-    viewer::StateRecorder recorder;
-    recorder.record(s);
     const std::int32_t edge = mapMetres * 1000;
     const auto played = Clock::now();
     while (s.tick() < s.loopTicks() - 1) {
@@ -55,7 +53,6 @@ void disk(const std::filesystem::path& folder, std::uint32_t count, std::int32_t
             s.queue(sim::Command::explode(random.between(0, edge), random.between(0, edge), edge / 10));
         }
         s.step();
-        recorder.record(s);
     }
     const double playMs = ms(Clock::now() - played);
 
@@ -65,30 +62,58 @@ void disk(const std::filesystem::path& folder, std::uint32_t count, std::int32_t
             .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
         std::printf("  %-14s %12zu bytes\n", name, bytes.size());
     };
-    std::printf("entities %u, map %d m, 30-minute loop (played in %.1f s, %zu s of states)\n", count, mapMetres,
-                playMs / 1000, recorder.frames().size());
+    std::printf("entities %u, map %d m, 30-minute loop (played in %.1f s)\n", count, mapMetres, playMs / 1000);
     write("inputs", viewer::encodeInputs({}, s.liveTrack()));
-    write("snapshots", viewer::encodeSnapshots(s));
+    const std::vector<std::shared_ptr<const sim::Simulation::Snapshot>> snapshots(s.snapshots().begin(),
+                                                                                  s.snapshots().end());
+    write("snapshots", viewer::encodeSnapshots(snapshots));
     write("baseline", viewer::encodeBaseline(s));
-    write("states-full", viewer::encodeFramesFull(recorder.frames()));
-    write("states-delta", viewer::encodeFramesDelta(recorder.frames()));
 
+    const std::vector<std::uint32_t> affected(s.entities().size(), 1);
     const std::filesystem::path file = folder / (tag + "-session.bin");
     auto start = Clock::now();
-    const auto size = viewer::saveSession(file, s, recorder);
-    const double saveMs = ms(Clock::now() - start);
+    const viewer::SaveData data = viewer::capture(s, affected);
+    const double captureMs = ms(Clock::now() - start);
+    start = Clock::now();
+    const auto size = viewer::writeSession(file, data);
+    const double writeMs = ms(Clock::now() - start);
     start = Clock::now();
     std::string error;
-    const auto session = viewer::loadSession(file, error);
+    auto session = viewer::loadSession(file, error);
     if (!size || !session) {
         std::printf("  FAILED: %s\n", error.c_str());
         return;
     }
     sim::Simulation again(session->config);
     again.load(session->echoes, session->live, session->loopsCompleted);
-    while (again.tick() < session->tick) again.step();
-    std::printf("  session file   %12zu bytes, save %.0f ms, load and replay %.0f ms, same world: %s\n", *size,
-                saveMs, ms(Clock::now() - start), again.stateChecksum() == s.stateChecksum() ? "yes" : "NO");
+    again.adoptSnapshots(std::move(session->snapshots));
+    again.seekTo(session->tick);
+    std::printf("  session file   %12zu bytes, capture %.3f ms, write %.0f ms, load %.0f ms, same world: %s\n",
+                *size, captureMs, writeMs, ms(Clock::now() - start),
+                again.stateChecksum() == session->checksum ? "yes" : "NO");
+    double worstSeek = 0;
+    for (std::uint32_t target = 149; target < s.loopTicks(); target += s.loopTicks() / 12) {
+        start = Clock::now();
+        again.seekTo(target);
+        worstSeek = std::max(worstSeek, ms(Clock::now() - start));
+    }
+    std::printf("  skipping around the loop: worst %.1f ms\n", worstSeek);
+}
+
+// The cost of the ticks that take a snapshot, in a world where everyone is disturbed.
+void snapshotTicks(std::uint32_t count) {
+    sim::Simulation s({count, 60, 1, 200});
+    s.queue(sim::Command::explode(100'000, 100'000, 200'000));
+    double worstWith = 0, worstWithout = 0;
+    while (s.tick() < s.loopTicks() - 1) {
+        const auto start = Clock::now();
+        s.step();
+        const double took = ms(Clock::now() - start);
+        double& worst = s.tick() % sim::kSnapshotInterval == 0 ? worstWith : worstWithout;
+        if (s.tick() > 60) worst = std::max(worst, took);
+    }
+    std::printf("entities %u, everyone disturbed: worst tick %.3f ms with a snapshot, %.3f ms without\n", count,
+                worstWith, worstWithout);
 }
 
 }  // namespace
@@ -96,6 +121,8 @@ void disk(const std::filesystem::path& folder, std::uint32_t count, std::int32_t
 int main(int argc, char** argv) {
     if (argc == 3 && std::string_view(argv[1]) == "--disk") {
         std::filesystem::create_directories(argv[2]);
+        snapshotTicks(1000);
+        snapshotTicks(10000);
         disk(argv[2], 40, 100);  // the cabin: 3 people, 20 animals and some objects
         disk(argv[2], 50, 50);
         disk(argv[2], 1000, 200);
@@ -130,7 +157,7 @@ int main(int argc, char** argv) {
         // Rewind from just before the end of a replayed, fully disturbed loop to its middle.
         while (all.tick() < all.loopTicks() - 1) all.step();
         const auto start = Clock::now();
-        all.rewindTo(all.loopTicks() / 2 + sim::kSnapshotInterval - 1);
+        all.seekTo(all.loopTicks() / 2 + sim::kSnapshotInterval - 1);
         std::printf("  rewind (worst case between snapshots) %.2f ms, replay mismatches %u\n",
                     ms(Clock::now() - start), all.mismatches() + simulation.mismatches() + part.mismatches());
     }

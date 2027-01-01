@@ -164,6 +164,13 @@ public:
         commands_.push_back(command);
     }
     void stop() { commands_.clear(); }
+    // The tick of the next command still to be given in this loop (at least 1), or the end.
+    std::uint32_t nextTick(const sim::Simulation& sim) const {
+        std::uint32_t next = sim.loopTicks();
+        if (loop_ != sim.loopsCompleted()) return next;
+        for (const ScriptedCommand& scripted : commands_) next = std::min(next, scripted.tick);
+        return std::max(next, 1u);
+    }
 
     // Each command is given once: after a rewind the recording itself plays it again.
     void beforeStep(sim::Simulation& sim) {

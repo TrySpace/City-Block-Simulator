@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "pick.h"
+#include "reshape.h"
 #include "scenarios.h"
 #include "session.h"
 #include "settings.h"
@@ -118,7 +119,7 @@ void knownChecksum() {
     s.step();
     const auto got = s.lastLoopChecksum().value_or(0);
     std::printf("reference loop checksum %016llx\n", static_cast<unsigned long long>(got));
-    CHECK(got == 0x6810b5d2a457c9d0ULL);
+    CHECK(got == 0x7264aa948b367887ULL);
 }
 
 // What was done in one loop is done again by an Echo in every later loop.
@@ -227,7 +228,7 @@ void rewindReplays() {
     bool same = true;
     stepTo(s, 800);
     for (const std::uint32_t target : {799u, 700u, 450u, 201u, 150u, 149u, 21u, 1u, 0u}) {
-        s.rewindTo(target);
+        s.seekTo(target);
         same = same && s.tick() == target;
         stepTo(s, 800);
         same = same && s.stateChecksum() == states[800];
@@ -250,7 +251,7 @@ void redoAndSync() {
     stepTo(s, 400);
     act(s, {sim::Command::move(0, 0)});
     stepTo(s, 500);
-    s.rewindTo(100);
+    s.seekTo(100);
     act(s, {sim::Command::move(0, 1)});
     CHECK(s.liveTrack().commands.size() == 2);
     while (s.loopsCompleted() == 0) s.step();
@@ -429,7 +430,7 @@ void scenariosRun() {
 
             // Rewinding part of the way and coming back gives the same state.
             const std::uint64_t end = s.stateChecksum();
-            s.rewindTo(s.loopTicks() / 3);
+            s.seekTo(s.loopTicks() / 3);
             while (s.tick() < s.loopTicks() - 1) advance();
             CHECK(s.stateChecksum() == end);
 
@@ -441,49 +442,137 @@ void scenariosRun() {
     }
 }
 
-// A saved session read back and replayed gives the same world, second by second.
+// A saved session read back and replayed gives the same world.
 void sessionsRoundTrip() {
     const auto file = std::filesystem::temp_directory_path() / "chrono_session_test.bin";
     sim::Simulation s({300, 20, 5, 200});
-    viewer::StateRecorder recorder;
-    recorder.record(s);
-    const auto advance = [&](sim::Simulation& simulation, viewer::StateRecorder& into) {
-        simulation.step();
-        into.record(simulation);
-    };
     const std::int32_t middle = s.config().mapSizeMetres * 500;
     s.queue(sim::Command::move(1, 0));
-    for (std::uint32_t t = 0; t < s.loopTicks(); ++t) advance(s, recorder);  // one Echo
+    for (std::uint32_t t = 0; t < s.loopTicks(); ++t) s.step();  // one Echo
     s.queue(sim::Command::explode(middle, middle, 40'000));
-    for (int t = 0; t < 400; ++t) advance(s, recorder);
-    CHECK(recorder.frames().size() == 14);
+    for (int t = 0; t < 400; ++t) s.step();
 
-    const auto size = viewer::saveSession(file, s, recorder);
+    const auto size = viewer::writeSession(file, viewer::capture(s, std::vector<std::uint32_t>(s.entities().size(), 7)));
     CHECK(size.has_value());
     std::string error;
     const auto session = viewer::loadSession(file, error);
     CHECK(session.has_value());
     if (!session) return;
-    CHECK(session->frames == recorder.frames());
     CHECK(session->tick == s.tick() && session->loopsCompleted == 1 && session->echoes.size() == 1);
+    CHECK(session->checksum == s.stateChecksum());
 
     sim::Simulation again(session->config);
     again.load(session->echoes, session->live, session->loopsCompleted);
-    viewer::StateRecorder replayed;
-    replayed.record(again);
-    while (again.tick() < session->tick) advance(again, replayed);
-    CHECK(replayed.frames() == session->frames);
-    CHECK(again.stateChecksum() == s.stateChecksum());
+    stepTo(again, session->tick);
+    CHECK(again.stateChecksum() == session->checksum);
+    CHECK(session->affected.size() == s.entities().size() && session->affected.front() == 7);
+    CHECK(session->version == CHRONO_VERSION);
 
-    // A save made just after a rewind still matches its replay.
-    again.rewindTo(100);
-    replayed.trim(100);
-    CHECK(replayed.frames().size() == 4);
+    // The saved snapshots skip straight there, without replaying from the start.
+    sim::Simulation skipped(session->config);
+    skipped.load(session->echoes, session->live, session->loopsCompleted);
+    CHECK(session->snapshots.size() == 2 && skipped.adoptSnapshots(session->snapshots));
+    skipped.jumpTowards(session->tick);
+    CHECK(skipped.tick() == 2 * sim::kSnapshotInterval);
+    skipped.seekTo(session->tick);
+    CHECK(skipped.stateChecksum() == session->checksum);
 
     // A cut-off file is refused.
     std::filesystem::resize_file(file, *size / 2);
     CHECK(!viewer::loadSession(file, error).has_value());
     std::filesystem::remove(file);
+}
+
+// Skipping back and forth lands on the same state; new input drops the old future.
+void snapshotsStayUntilTheFutureChanges() {
+    sim::Simulation s({300, 40, 5, 200});
+    const std::int32_t middle = s.config().mapSizeMetres * 500;
+    s.queue(sim::Command::explode(middle, middle, 60'000));
+    stepTo(s, 700);
+    const auto late = s.stateChecksum();
+    s.seekTo(200);
+    CHECK(s.snapshotCount() == 4);
+    s.jumpTowards(700);
+    CHECK(s.tick() == 600);
+    s.seekTo(700);
+    CHECK(s.stateChecksum() == late && s.snapshotCount() == 4);
+
+    s.seekTo(200);
+    s.queue(sim::Command::explode(middle, middle, 100'000));
+    s.step();
+    CHECK(s.snapshotCount() == 1);
+    stepTo(s, 700);
+    const auto changed = s.stateChecksum();
+    s.seekTo(100);
+    s.seekTo(700);
+    CHECK(s.stateChecksum() == changed && changed != late);
+}
+
+// More entities or a longer loop leave what was already there as it was.
+void worldsGrowWithoutChanging() {
+    const sim::Simulation small({100, 60, 3, 200}), crowded({200, 60, 3, 200}), longer({100, 150, 3, 200});
+    bool samePeople = true, sameStart = true;
+    for (std::size_t i = 0; i < 100; ++i) {
+        const auto a = small.routeOf(i), b = crowded.routeOf(i), c = longer.routeOf(i);
+        samePeople = samePeople && a.size() == b.size();
+        for (std::size_t w = 0; samePeople && w < a.size(); ++w) {
+            samePeople = a[w].tick == b[w].tick && a[w].position == b[w].position;
+        }
+        // Standing things are one long segment, so compare where they are, second by second.
+        for (std::uint32_t tick = 0; sameStart && tick <= small.loopTicks(); tick += 30) {
+            if (small.entities()[i].kind == sim::EntityKind::RollingObject) break;
+            sameStart = viewer::plannedAt(small, i, tick) == viewer::plannedAt(longer, i, tick);
+        }
+    }
+    CHECK(samePeople);
+    CHECK(sameStart);
+}
+
+// Changing the count or the length mid-loop gives the world as if it had always been so.
+void reshapingReplays() {
+    const auto play = [](sim::Simulation& s) {
+        stepTo(s, 5);
+        act(s, {sim::Command::move(1, 0), sim::Command::hold(3)});
+        while (s.loopsCompleted() == 0) s.step();
+        stepTo(s, 100);
+        act(s, {sim::Command::explode(100'000, 100'000, 30'000), sim::Command::move(0, 1)});
+        stepTo(s, 200);
+    };
+    sim::Simulation before({100, 20, 1, 200});
+    play(before);
+    for (const sim::SimConfig config : {sim::SimConfig{400, 20, 1, 200}, sim::SimConfig{100, 40, 1, 200},
+                                        sim::SimConfig{2, 20, 1, 200}, sim::SimConfig{100, 5, 1, 200}}) {
+        sim::Simulation after(config);
+        const std::uint32_t target = viewer::moveRecords(before, after);
+        stepTo(after, target);
+        CHECK(after.echoTracks().size() == 1 && after.tick() == target);
+        const std::uint64_t state = after.stateChecksum();
+        after.seekTo(target / 2);
+        stepTo(after, target);
+        CHECK(after.stateChecksum() == state);
+        while (after.loopsCompleted() == 1) after.step();
+        runLoop(after);
+        CHECK(after.mismatches() == 0);
+    }
+    // There and back again is where it started.
+    sim::Simulation bigger({400, 40, 1, 200}), back({100, 20, 1, 200});
+    stepTo(bigger, viewer::moveRecords(before, bigger));
+    stepTo(back, viewer::moveRecords(bigger, back));
+    CHECK(back.stateChecksum() == before.stateChecksum());
+}
+
+// An Echo from a shorter loop stops where its recording ends.
+void shortEchoesStandStill() {
+    sim::Simulation s({10, 5, 1, 200});
+    s.queue(sim::Command::move(1, 0));
+    runLoop(s);
+    sim::Simulation longer({10, 10, 1, 200});
+    stepTo(longer, viewer::moveRecords(s, longer));
+    stepTo(longer, 150);
+    const auto end = longer.avatars().front().position;
+    stepTo(longer, 250);
+    CHECK(longer.avatars().front().position == end);
+    CHECK(sim::trackPath(longer.config(), longer.echoTracks().front(), 250, 5).back() == end);
 }
 
 void echoPathFollowsTheEcho() {
@@ -571,6 +660,10 @@ int main() {
     npcsTravelFar();
     scenariosRun();
     sessionsRoundTrip();
+    snapshotsStayUntilTheFutureChanges();
+    worldsGrowWithoutChanging();
+    reshapingReplays();
+    shortEchoesStandStill();
     echoPathFollowsTheEcho();
     redoAndSync();
     entityCountKeepsRoutes();

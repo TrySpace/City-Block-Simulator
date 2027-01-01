@@ -1,9 +1,8 @@
 #include "session.h"
 
 #include <algorithm>
-#include <cstdlib>
 #include <fstream>
-#include <limits>
+#include <string_view>
 #include <system_error>
 
 namespace viewer {
@@ -12,8 +11,7 @@ namespace {
 using Bytes = std::vector<std::uint8_t>;
 
 constexpr std::uint32_t kMagic = 0x53524843;  // "CHRS"
-constexpr std::uint32_t kFormat = 1;
-constexpr std::int16_t kWide = std::numeric_limits<std::int16_t>::min();  // "full values follow"
+constexpr std::uint32_t kFormat = 3;
 
 // Integers are written little-endian, byte by byte, so the file does not depend on the machine.
 template <typename T>
@@ -49,6 +47,7 @@ struct Reader {
 void putTrack(Bytes& out, const sim::Track& track) {
     put(out, track.loop);
     put(out, track.pathHash);
+    put(out, track.length);
     put(out, static_cast<std::uint32_t>(track.commands.size()));
     for (const sim::Command& c : track.commands) {
         put(out, c.tick);
@@ -65,6 +64,7 @@ sim::Track getTrack(Reader& in) {
     sim::Track track;
     track.loop = in.get<std::uint32_t>();
     track.pathHash = in.get<std::uint64_t>();
+    track.length = in.get<std::uint32_t>();
     const std::size_t commands = in.count(19);
     track.commands.resize(commands);
     for (sim::Command& c : track.commands) {
@@ -81,62 +81,6 @@ sim::Track getTrack(Reader& in) {
     return track;
 }
 
-void putPlayers(Bytes& out, const Frame& frame) {
-    put(out, static_cast<std::uint32_t>(frame.players.size()));
-    for (const sim::Vec3i& p : frame.players) {
-        put(out, p.x);
-        put(out, p.y);
-    }
-}
-
-void putFull(Bytes& out, const EntityFrame& e) {
-    put(out, e.x);
-    put(out, e.y);
-    put(out, e.state);
-    put(out, e.condition);
-}
-
-std::vector<Frame> getFramesDelta(Reader& in, std::size_t entities) {
-    std::vector<Frame> frames(in.count(4));
-    for (std::size_t f = 0; f < frames.size() && !in.failed; ++f) {
-        Frame& frame = frames[f];
-        frame.players.resize(in.count(8));
-        for (sim::Vec3i& p : frame.players) {
-            p.x = in.get<std::int32_t>();
-            p.y = in.get<std::int32_t>();
-        }
-        if (f == 0) {
-            frame.entities.resize(entities);
-            for (EntityFrame& e : frame.entities) {
-                e.x = in.get<std::int32_t>();
-                e.y = in.get<std::int32_t>();
-                e.state = in.get<std::uint8_t>();
-                e.condition = in.get<std::uint8_t>();
-            }
-            continue;
-        }
-        frame.entities = frames[f - 1].entities;
-        Bytes changed((entities + 7) / 8);
-        for (std::uint8_t& bits : changed) bits = in.get<std::uint8_t>();
-        for (std::size_t i = 0; i < entities && !in.failed; ++i) {
-            if ((changed[i / 8] & (1u << (i % 8))) == 0) continue;
-            EntityFrame& e = frame.entities[i];
-            const auto dx = in.get<std::int16_t>();
-            if (dx == kWide) {
-                e.x = in.get<std::int32_t>();
-                e.y = in.get<std::int32_t>();
-            } else {
-                e.x += dx;
-                e.y += in.get<std::int16_t>();
-            }
-            const auto status = in.get<std::uint8_t>();
-            e.state = status & 0x0F;
-            e.condition = status >> 4;
-        }
-    }
-    return frames;
-}
-
 std::optional<Bytes> readFile(const std::filesystem::path& file) {
     std::ifstream stream(file, std::ios::binary | std::ios::ate);
     if (!stream) return std::nullopt;
@@ -149,28 +93,6 @@ std::optional<Bytes> readFile(const std::filesystem::path& file) {
 }
 
 }  // namespace
-
-bool StateRecorder::fits(const sim::SimConfig& config) {
-    return static_cast<std::size_t>(config.entityCount) * config.loopSeconds * sizeof(EntityFrame) <= kMaxBytes;
-}
-
-void StateRecorder::record(const sim::Simulation& sim) {
-    if (sim.tick() % sim::kTicksPerSecond != 0 || !fits(sim.config())) return;
-    const std::size_t second = sim.tick() / sim::kTicksPerSecond;
-    // A rewind or a new loop makes the later frames stale.
-    if (second < frames_.size()) frames_.resize(second);
-    if (second != frames_.size()) return;  // recording started in the middle of a loop
-
-    Frame frame;
-    frame.entities.resize(sim.entities().size());
-    for (std::size_t i = 0; i < frame.entities.size(); ++i) {
-        const sim::Entity& e = sim.entities()[i];
-        const sim::Vec3i& p = sim.positions()[i];
-        frame.entities[i] = {p.x, p.y, static_cast<std::uint8_t>(e.state), static_cast<std::uint8_t>(e.condition)};
-    }
-    for (const sim::Avatar& avatar : sim.avatars()) frame.players.push_back(avatar.position);
-    frames_.push_back(std::move(frame));
-}
 
 Bytes encodeInputs(const std::vector<sim::Track>& echoes, const sim::Track& live) {
     Bytes out;
@@ -201,56 +123,14 @@ Bytes encodeBaseline(const sim::Simulation& sim) {
     return out;
 }
 
-Bytes encodeFramesFull(const std::vector<Frame>& frames) {
+Bytes encodeSnapshots(const std::vector<std::shared_ptr<const sim::Simulation::Snapshot>>& all) {
     Bytes out;
-    put(out, static_cast<std::uint32_t>(frames.size()));
-    for (const Frame& frame : frames) {
-        putPlayers(out, frame);
-        for (const EntityFrame& e : frame.entities) putFull(out, e);
-    }
-    return out;
-}
-
-Bytes encodeFramesDelta(const std::vector<Frame>& frames) {
-    Bytes out;
-    put(out, static_cast<std::uint32_t>(frames.size()));
-    for (std::size_t f = 0; f < frames.size(); ++f) {
-        const Frame& frame = frames[f];
-        putPlayers(out, frame);
-        if (f == 0) {
-            for (const EntityFrame& e : frame.entities) putFull(out, e);
-            continue;
-        }
-        const Frame& before = frames[f - 1];
-        const std::size_t mask = out.size();
-        out.resize(mask + (frame.entities.size() + 7) / 8, 0);
-        for (std::size_t i = 0; i < frame.entities.size(); ++i) {
-            const EntityFrame& e = frame.entities[i];
-            const EntityFrame& old = before.entities[i];
-            if (e == old) continue;
-            out[mask + i / 8] |= static_cast<std::uint8_t>(1u << (i % 8));
-            const std::int64_t dx = static_cast<std::int64_t>(e.x) - old.x, dy = static_cast<std::int64_t>(e.y) - old.y;
-            if (std::abs(dx) <= 32767 && std::abs(dy) <= 32767) {
-                put(out, static_cast<std::int16_t>(dx));
-                put(out, static_cast<std::int16_t>(dy));
-            } else {
-                put(out, kWide);
-                put(out, e.x);
-                put(out, e.y);
-            }
-            put(out, static_cast<std::uint8_t>(e.state | (e.condition << 4)));
-        }
-    }
-    return out;
-}
-
-Bytes encodeSnapshots(const sim::Simulation& sim) {
-    Bytes out;
-    for (const sim::Simulation::Snapshot& snapshot : sim.snapshots()) {
-        put(out, snapshot.tick);
-        put(out, snapshot.trace);
-        put(out, static_cast<std::uint32_t>(snapshot.disturbed.size()));
-        for (const auto& d : snapshot.disturbed) {
+    put(out, static_cast<std::uint32_t>(all.size()));
+    for (const auto& snapshot : all) {
+        put(out, snapshot->tick);
+        put(out, snapshot->trace);
+        put(out, static_cast<std::uint32_t>(snapshot->disturbed.size()));
+        for (const auto& d : snapshot->disturbed) {
             put(out, d.id);
             put(out, static_cast<std::uint8_t>(d.state));
             put(out, static_cast<std::uint8_t>(d.condition));
@@ -260,7 +140,8 @@ Bytes encodeSnapshots(const sim::Simulation& sim) {
                 put(out, w->position.y);
             }
         }
-        for (const sim::Avatar& avatar : snapshot.avatars) {
+        put(out, static_cast<std::uint32_t>(snapshot->avatars.size()));
+        for (const sim::Avatar& avatar : snapshot->avatars) {
             put(out, avatar.position.x);
             put(out, avatar.position.y);
             put(out, avatar.moveX);
@@ -272,26 +153,83 @@ Bytes encodeSnapshots(const sim::Simulation& sim) {
     return out;
 }
 
-std::optional<std::size_t> saveSession(const std::filesystem::path& file, const sim::Simulation& sim,
-                                       const StateRecorder& recorder) {
+namespace {
+
+std::vector<sim::Simulation::Snapshot> getSnapshots(Reader& in) {
+    std::vector<sim::Simulation::Snapshot> all(in.count(20));
+    for (auto& snapshot : all) {
+        snapshot.tick = in.get<std::uint32_t>();
+        snapshot.trace = in.get<std::uint64_t>();
+        snapshot.disturbed.resize(in.count(30));
+        for (auto& d : snapshot.disturbed) {
+            d.id = in.get<std::uint32_t>();
+            const auto state = in.get<std::uint8_t>();
+            const auto condition = in.get<std::uint8_t>();
+            if (state > static_cast<std::uint8_t>(sim::EntityState::GoingHome) ||
+                condition > static_cast<std::uint8_t>(sim::Condition::Dead)) {
+                in.failed = true;
+            }
+            d.state = static_cast<sim::EntityState>(state);
+            d.condition = static_cast<sim::Condition>(condition);
+            for (sim::Waypoint* w : {&d.motion.from, &d.motion.to}) {
+                w->tick = in.get<std::uint32_t>();
+                w->position.x = in.get<std::int32_t>();
+                w->position.y = in.get<std::int32_t>();
+            }
+        }
+        snapshot.avatars.resize(in.count(20));
+        for (sim::Avatar& avatar : snapshot.avatars) {
+            avatar.position.x = in.get<std::int32_t>();
+            avatar.position.y = in.get<std::int32_t>();
+            avatar.moveX = in.get<std::int8_t>();
+            avatar.moveY = in.get<std::int8_t>();
+            avatar.speed = in.get<std::uint16_t>();
+            avatar.pathHash = in.get<std::uint64_t>();
+        }
+        if (in.failed) break;
+    }
+    return all;
+}
+
+}  // namespace
+
+SaveData capture(const sim::Simulation& sim, const std::vector<std::uint32_t>& affected) {
+    const auto echoes = sim.echoTracks();
+    const auto snapshots = sim.snapshots();
+    return {sim.config(),
+            sim.loopsCompleted(),
+            sim.tick(),
+            {echoes.begin(), echoes.end()},
+            sim.liveTrack(),
+            {snapshots.begin(), snapshots.end()},
+            affected,
+            sim.stateChecksum()};
+}
+
+std::optional<std::size_t> writeSession(const std::filesystem::path& file, const SaveData& data) {
     Bytes out;
     put(out, kMagic);
     put(out, kFormat);
-    const sim::SimConfig& config = sim.config();
-    put(out, config.entityCount);
-    put(out, config.loopSeconds);
-    put(out, config.seed);
-    put(out, config.mapSizeMetres);
-    put(out, sim.loopsCompleted());
-    put(out, sim.tick());
-    const std::vector<sim::Track> echoes(sim.echoTracks().begin(), sim.echoTracks().end());
-    const Bytes inputs = encodeInputs(echoes, sim.liveTrack());
-    const Bytes baseline = encodeBaseline(sim);
-    const Bytes frames = encodeFramesDelta(recorder.frames());
+    put(out, sim::kRulesVersion);
+    const std::string_view version = CHRONO_VERSION;
+    put(out, static_cast<std::uint32_t>(version.size()));
+    out.insert(out.end(), version.begin(), version.end());
+    put(out, data.config.entityCount);
+    put(out, data.config.loopSeconds);
+    put(out, data.config.seed);
+    put(out, data.config.mapSizeMetres);
+    put(out, data.loopsCompleted);
+    put(out, data.tick);
+    const Bytes inputs = encodeInputs(data.echoes, data.live);
+    const Bytes baseline = encodeBaseline(sim::Simulation(data.config));
     out.insert(out.end(), inputs.begin(), inputs.end());
     put(out, static_cast<std::uint32_t>(baseline.size()));
     out.insert(out.end(), baseline.begin(), baseline.end());
-    out.insert(out.end(), frames.begin(), frames.end());
+    const Bytes snapshots = encodeSnapshots(data.snapshots);
+    out.insert(out.end(), snapshots.begin(), snapshots.end());
+    put(out, static_cast<std::uint32_t>(data.affected.size()));
+    for (const std::uint32_t tick : data.affected) put(out, tick);
+    put(out, data.checksum);
 
     // Write beside the target, then swap in, so a crash cannot leave half a file.
     std::filesystem::path temporary = file;
@@ -321,7 +259,14 @@ std::optional<Session> loadSession(const std::filesystem::path& file, std::strin
         error = "not a session file of this format";
         return std::nullopt;
     }
+    const auto rules = in.get<std::uint32_t>();
     Session session;
+    const std::size_t length = in.count(1);
+    for (std::size_t i = 0; i < length; ++i) session.version.push_back(static_cast<char>(in.get<std::uint8_t>()));
+    if (rules != sim::kRulesVersion) {
+        error = "saved by " + session.version + ", which has different simulation rules";
+        return std::nullopt;
+    }
     session.config.entityCount = in.get<std::uint32_t>();
     session.config.loopSeconds = in.get<std::uint32_t>();
     session.config.seed = in.get<std::uint64_t>();
@@ -344,7 +289,10 @@ std::optional<Session> loadSession(const std::filesystem::path& file, std::strin
         error = "saved by a version that generates a different world";
         return std::nullopt;
     }
-    session.frames = getFramesDelta(in, session.config.entityCount);
+    session.snapshots = getSnapshots(in);
+    session.affected.resize(in.count(4));
+    for (std::uint32_t& tick : session.affected) tick = in.get<std::uint32_t>();
+    session.checksum = in.get<std::uint64_t>();
     if (in.failed) {
         error = "the file is damaged";
         return std::nullopt;

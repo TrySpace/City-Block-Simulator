@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <future>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
@@ -34,6 +35,7 @@
 #include <imgui_impl_sdlrenderer3.h>
 
 #include "pick.h"
+#include "reshape.h"
 #include "scenarios.h"
 #include "session.h"
 #include "settings.h"
@@ -46,7 +48,7 @@ namespace {
 
 constexpr float kListWidth = 340.0f;
 constexpr float kPanelWidth = 340.0f;
-constexpr float kTimeBarHeight = 96.0f;
+constexpr float kTimeBarHeight = 108.0f;
 constexpr int kMaxTicksPerFrame = 5;  // beyond this the sim slows down instead of freezing
 
 struct Options {
@@ -266,6 +268,42 @@ void drawPath(SDL_Renderer* renderer, const MapView& view, const sim::Simulation
     lines.draw(renderer);
 }
 
+// Every blast of the current loop so far, whoever caused it: a bright flash that settles
+// into a faint circle. Read from the input logs, so it is right after any seek.
+void drawBlasts(SDL_Renderer* renderer, const MapView& view, const sim::Simulation& sim) {
+    constexpr std::uint32_t kFlashTicks = sim::kTicksPerSecond;
+    constexpr int kSides = 64;
+    const auto draw = [&](const sim::Track& track) {
+        for (const sim::Command& command : track.commands) {
+            if (command.type != sim::CommandType::Explode || command.tick > sim.tick()) continue;
+            const std::uint32_t age = std::min(sim.tick() - command.tick, kFlashTicks);
+            const float fresh = 1.0f - static_cast<float>(age) / kFlashTicks;  // 1 at the blast, 0 once faded
+            const SDL_FPoint c = view.toScreen({command.a, command.b, 0});
+            const float radius = static_cast<float>(command.c) * view.pixelsPerMillimetre;
+            const SDL_FColor fill{1.0f, 0.35f, 0.25f, 0.10f + 0.50f * fresh};
+            SDL_Vertex vertices[kSides + 1];
+            SDL_FPoint rim[kSides + 1];
+            int indices[3 * kSides];
+            vertices[kSides] = {c, fill, {}};
+            for (int i = 0; i < kSides; ++i) {
+                const float angle = 6.2831853f * static_cast<float>(i) / kSides;
+                rim[i] = {c.x + radius * SDL_cosf(angle), c.y + radius * SDL_sinf(angle)};
+                vertices[i] = {rim[i], fill, {}};
+                indices[3 * i] = kSides;
+                indices[3 * i + 1] = i;
+                indices[3 * i + 2] = (i + 1) % kSides;
+            }
+            rim[kSides] = rim[0];
+            SDL_RenderGeometry(renderer, nullptr, vertices, kSides + 1, indices, 3 * kSides);
+            SDL_SetRenderDrawColor(renderer, 255, 90, 70, static_cast<Uint8>(90 + 165 * fresh));
+            SDL_RenderLines(renderer, rim, kSides + 1);
+        }
+    };
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    for (const sim::Track& track : sim.echoTracks()) draw(track);
+    draw(sim.liveTrack());
+}
+
 using Path = std::vector<sim::Vec3i>;
 
 // Which extra paths the map shows.
@@ -297,7 +335,11 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
         SDL_SetTextureAlphaMod(disc, colour.a);
         SDL_RenderTexture(renderer, disc, nullptr, &target);
     };
-    const auto faded = [&](std::size_t i) { return paths.affected && (*paths.affected)[i] == 0; };
+    drawBlasts(renderer, view, sim);
+    // Noted ticks later than now (after a seek back) do not count yet.
+    const auto faded = [&](std::size_t i) {
+        return paths.affected && ((*paths.affected)[i] == 0 || (*paths.affected)[i] > sim.tick());
+    };
     // Paths lie under everything else.
     static ThickLines lines;
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
@@ -626,7 +668,6 @@ struct Timings {
 struct PanelResult {
     bool apply = false;  // settings in `draft` should be used
     bool reset = false;  // go back to defaults
-    bool restart = false;
     std::optional<int> scenario;
     int blasts = 0;           // random explosions asked for
     bool largeBlasts = false;
@@ -635,23 +676,12 @@ struct PanelResult {
 };
 
 PanelResult sidePanel(const sim::Simulation& sim, viewer::Settings& draft, const viewer::Settings& active,
-                      bool& paused, const std::optional<std::size_t>& selected, const Timings& timings,
+                      const std::optional<std::size_t>& selected, const Timings& timings,
                       bool recovered, float zoom, const std::string& sessionNote, float x, float height) {
     PanelResult result;
     beginPanel("Debug", x, kPanelWidth, height);
     ImGui::TextColored({0.4f, 1, 0.5f, 1}, "Version %s  -  %s build", CHRONO_VERSION, CHRONO_BUILD);
     if (recovered) ImGui::TextColored({1, 0.6f, 0.3f, 1}, "Last run ended unexpectedly: defaults loaded.");
-
-    if (ImGui::Button(paused ? "Continue (space)" : "Pause (space)")) paused = !paused;
-    ImGui::SameLine();
-    result.restart = ImGui::Button("Restart");
-    ImGui::PushItemWidth(150);
-    ImGui::SliderInt("Speed", &draft.speed, 1, 32, "%dx", ImGuiSliderFlags_Logarithmic);
-    float playerSpeed = static_cast<float>(draft.playerSpeed) / 10;
-    if (ImGui::SliderFloat("Player m/s", &playerSpeed, 1, 15, "%.1f")) {
-        draft.playerSpeed = static_cast<int>(playerSpeed * 10 + 0.5f);
-    }
-    ImGui::PopItemWidth();
 
     ImGui::Text("Time  %5.1f / %u s", static_cast<double>(sim.tick()) / sim::kTicksPerSecond, sim.config().loopSeconds);
     ImGui::Text("Tick  %u / %u", sim.tick(), sim.loopTicks());
@@ -672,14 +702,47 @@ PanelResult sidePanel(const sim::Simulation& sim, viewer::Settings& draft, const
     ImGui::TextDisabled("Hold right button: explosion.");
     ImGui::TextDisabled("Wheel: zoom (%.1fx). Middle drag: move.", zoom);
 
-    ImGui::SeparatorText("Show");
+    ImGui::SeparatorText("View (applies at once)");
+    ImGui::PushItemWidth(150);
+    float playerSpeed = static_cast<float>(draft.playerSpeed) / 10;
+    if (ImGui::SliderFloat("Player m/s", &playerSpeed, 1, 15, "%.1f")) {
+        draft.playerSpeed = static_cast<int>(playerSpeed * 10 + 0.5f);
+    }
+    ImGui::SliderInt("Dot size", &draft.dotRadiusPixels, 1, 12);
+    ImGui::SliderInt("Path width", &draft.pathWidth, 1, 8);
+    ImGui::PopItemWidth();
     ImGui::Checkbox("Echo paths", &draft.echoPaths);
     ImGui::SameLine();
     ImGui::Checkbox("All NPC paths", &draft.allPaths);
     ImGui::Checkbox("Highlight affected (fade others)", &draft.fadeOthers);
-    ImGui::SetNextItemWidth(150);
-    ImGui::SliderInt("Path width", &draft.pathWidth, 1, 8);
+    ImGui::Checkbox("VSync", &draft.vsync);
     if (draft.echoPaths && sim.echoTracks().empty()) ImGui::TextDisabled("No Echoes yet: finish a loop.");
+
+    ImGui::SeparatorText("World (Apply or Enter)");
+    // Enter in a field does the same as the Apply button.
+    bool entered = false;
+    const auto noteEnter = [&] {
+        entered |= ImGui::IsItemDeactivated() && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
+                                                  ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false));
+    };
+    ImGui::PushItemWidth(150);
+    ImGui::TextDisabled("Keeps running:");
+    ImGui::InputScalar("Entities", ImGuiDataType_U32, &draft.sim.entityCount);
+    noteEnter();
+    ImGui::InputScalar("Loop (s)", ImGuiDataType_U32, &draft.sim.loopSeconds);
+    noteEnter();
+    ImGui::TextDisabled("Restarts the world:");
+    ImGui::InputScalar("Seed", ImGuiDataType_U64, &draft.sim.seed);
+    noteEnter();
+    ImGui::InputScalar("Map (m)", ImGuiDataType_S32, &draft.sim.mapSizeMetres);
+    noteEnter();
+    ImGui::PopItemWidth();
+    ImGui::BeginDisabled(draft.sim == active.sim);
+    result.apply = ImGui::Button("Apply");
+    ImGui::EndDisabled();
+    result.apply |= entered && !(draft.sim == active.sim);
+    ImGui::SameLine();
+    result.reset = ImGui::Button("Reset to defaults");
 
     ImGui::SeparatorText("Test scenarios (restart the world)");
     for (int i = 0; i < viewer::kScenarioCount; ++i) {
@@ -699,36 +762,7 @@ PanelResult sidePanel(const sim::Simulation& sim, viewer::Settings& draft, const
     result.save = ImGui::Button("Save session");
     ImGui::SameLine();
     result.load = ImGui::Button("Load session");
-    if (!viewer::StateRecorder::fits(sim.config())) ImGui::TextDisabled("Too large for per-second states.");
     if (!sessionNote.empty()) ImGui::TextWrapped("%s", sessionNote.c_str());
-
-    ImGui::SeparatorText("Settings");
-    ImGui::PushItemWidth(150);
-    // Enter in a field does the same as the Apply button.
-    bool entered = false;
-    const auto noteEnter = [&] {
-        entered |= ImGui::IsItemDeactivated() && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
-                                                  ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false));
-    };
-    ImGui::InputScalar("Entities", ImGuiDataType_U32, &draft.sim.entityCount);
-    noteEnter();
-    ImGui::InputScalar("Loop (s)", ImGuiDataType_U32, &draft.sim.loopSeconds);
-    noteEnter();
-    ImGui::InputScalar("Seed", ImGuiDataType_U64, &draft.sim.seed);
-    noteEnter();
-    ImGui::InputScalar("Map (m)", ImGuiDataType_S32, &draft.sim.mapSizeMetres);
-    noteEnter();
-    ImGui::SliderInt("Dot size", &draft.dotRadiusPixels, 1, 12);
-    noteEnter();
-    ImGui::Checkbox("VSync", &draft.vsync);
-    ImGui::PopItemWidth();
-    ImGui::BeginDisabled(draft == active);
-    result.apply = ImGui::Button("Apply");
-    ImGui::EndDisabled();
-    result.apply |= entered && !(draft == active);
-    ImGui::SameLine();
-    result.reset = ImGui::Button("Reset to defaults");
-    ImGui::TextDisabled("Changing entities, loop, seed or map restarts.");
 
     ImGui::SeparatorText("Selected");
     if (!selected) {
@@ -761,20 +795,69 @@ PanelResult sidePanel(const sim::Simulation& sim, viewer::Settings& draft, const
     return result;
 }
 
-// The loop as a bar under the map: seconds above, ticks below, red marks where a player
-// changed the world. Returns the tick to go to when the bar is dragged or a button used.
-std::optional<std::uint32_t> timeBar(const sim::Simulation& sim, bool& paused, float x, float width, float top) {
-    std::optional<std::uint32_t> target;
+// The transport buttons are drawn, so that they do not depend on the font having symbols.
+enum class Icon { Start, Back, Play, Pause, Forward, Restart };
+
+bool iconButton(const char* id, Icon icon, const char* tooltip, float width = 34) {
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    const ImVec2 size{width, 28};
+    const bool clicked = ImGui::Button(id, size);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tooltip);
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    const ImU32 ink = IM_COL32(235, 240, 250, 255);
+    const ImVec2 c{at.x + size.x / 2, at.y + size.y / 2};
+    // A triangle pointing right (+1) or left (-1), its middle at x.
+    const auto arrow = [&](float x, float towards) {
+        draw->AddTriangleFilled({x - 4 * towards, c.y - 7}, {x + 5 * towards, c.y}, {x - 4 * towards, c.y + 7}, ink);
+    };
+    const auto bar = [&](float x) { draw->AddRectFilled({x - 2, c.y - 7}, {x + 2, c.y + 7}, ink); };
+    switch (icon) {
+        case Icon::Start: bar(c.x - 6); arrow(c.x + 3, -1); break;
+        case Icon::Back: arrow(c.x - 5, -1); arrow(c.x + 5, -1); break;
+        case Icon::Play: arrow(c.x, 1); break;
+        case Icon::Pause: bar(c.x - 4); bar(c.x + 4); break;
+        case Icon::Forward: arrow(c.x - 5, 1); arrow(c.x + 5, 1); break;
+        case Icon::Restart:  // a circle with an arrow head
+            draw->PathArcTo(c, 7, -0.6f, 4.3f, 20);
+            draw->PathStroke(ink, 0, 2.0f);
+            draw->AddTriangleFilled({c.x + 2, c.y - 10}, {c.x + 9, c.y - 5}, {c.x + 2, c.y - 1}, ink);
+            break;
+    }
+    return clicked;
+}
+
+// What the time bar asks the main loop to do.
+struct Transport {
+    std::optional<std::uint32_t> seek;
+    bool restart = false;
+};
+
+// The player under the map: transport buttons and playback speed, then the loop as a bar
+// with seconds above, ticks below and red marks where a player changed the world.
+Transport timeBar(const sim::Simulation& sim, bool& paused, int& speed, float x, float width, float top) {
+    Transport result;
+    std::optional<std::uint32_t>& target = result.seek;
     ImGui::SetNextWindowPos({x, top});
     ImGui::SetNextWindowSize({width, kTimeBarHeight});
     ImGui::Begin("Time", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove |
                                       ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollbar);
     const std::uint32_t total = sim.loopTicks(), now = sim.tick(), last = total - 1;
     constexpr std::uint32_t kSecond = sim::kTicksPerSecond;
-    if (ImGui::Button("-1 s")) target = now > kSecond ? now - kSecond : 0;
+    if (iconButton("##restart", Icon::Restart, "Restart the world (clears Echoes)")) result.restart = true;
+    ImGui::SameLine(0, 16);
+    if (iconButton("##start", Icon::Start, "Back to the start of the loop")) target = 0;
     ImGui::SameLine();
-    if (ImGui::Button("+1 s")) target = std::min(now + kSecond, last);
+    if (iconButton("##back", Icon::Back, "Back 1 s")) target = now > kSecond ? now - kSecond : 0;
     ImGui::SameLine();
+    if (iconButton("##play", paused ? Icon::Play : Icon::Pause, paused ? "Play (space)" : "Pause (space)", 48)) {
+        paused = !paused;
+    }
+    ImGui::SameLine();
+    if (iconButton("##forward", Icon::Forward, "Forward 1 s")) target = std::min(now + kSecond, last);
+    ImGui::SameLine(0, 16);
+    ImGui::SetNextItemWidth(90);
+    ImGui::SliderInt("##speed", &speed, 1, 32, "speed %dx", ImGuiSliderFlags_Logarithmic);
+    ImGui::SameLine(0, 16);
     ImGui::Text("%.2f / %u s    tick %u / %u    loop %u", static_cast<double>(now) / kSecond,
                 sim.config().loopSeconds, now, total, sim.loopsCompleted() + 1);
 
@@ -834,7 +917,7 @@ std::optional<std::uint32_t> timeBar(const sim::Simulation& sim, bool& paused, f
 
     draw->AddLine({xAt(now), barTop - 2}, {xAt(now), barBottom + 2}, IM_COL32(255, 255, 255, 255), 2);
     ImGui::End();
-    return target;
+    return result;
 }
 
 int run(const Options& options) {
@@ -881,7 +964,6 @@ int run(const Options& options) {
     ListView list;
     viewer::ScenarioRunner scenario;
     std::vector<Path> echoPaths;  // one per Echo, made when first needed
-    viewer::StateRecorder recorder;
     std::vector<std::uint32_t> affected;  // per entity, the tick a player first affected it
     std::string sessionNote;
     const fs::path sessionFile = options.settingsDir / "session.chrono";
@@ -894,10 +976,7 @@ int run(const Options& options) {
     // Forgets everything collected about the world so far.
     const auto forget = [&] {
         affected.assign(simulation->entities().size(), 0);
-        recorder.clear();
-        recorder.record(*simulation);
         echoPaths.clear();
-        scenario.stop();
     };
     forget();
     const auto rebuild = [&](const sim::SimConfig& config) {
@@ -908,8 +987,21 @@ int run(const Options& options) {
         list.stale = true;
         forget();
     };
+    // A restart: nothing scripted carries over.
+    const auto restart = [&](const sim::SimConfig& config) {
+        scenario.stop();
+        rebuild(config);
+    };
+    // A save runs on its own thread, so that a large one does not stall the picture.
+    std::future<std::optional<std::size_t>> saving;
     const auto advance = [&] {
         scenario.beforeStep(*simulation);
+        // New input changes the future, so what was noted about later ticks goes.
+        if (simulation->hasQueuedCommands()) {
+            for (std::uint32_t& since : affected) {
+                if (since > simulation->tick()) since = 0;
+            }
+        }
         simulation->step();
         if (simulation->tick() == 0) std::fill(affected.begin(), affected.end(), 0);
         for (std::size_t i = 0; i < affected.size(); ++i) {
@@ -918,7 +1010,6 @@ int run(const Options& options) {
                 affected[i] = simulation->tick();
             }
         }
-        recorder.record(*simulation);
     };
 
     constexpr Uint64 kTickNs = SDL_NS_PER_SECOND / sim::kTicksPerSecond;
@@ -1057,13 +1148,13 @@ int run(const Options& options) {
                 simulation->queue(held ? sim::Command::release(id) : sim::Command::hold(id));
             }
         }
-        // Explosion: the radius grows 10 m per second of holding, from 2 m.
+        // Explosion: the radius grows 30 m per second of holding, from 2 m.
         if (rightDown && onMap) {
             chargeStart = now;
             chargeAt = view.toMap(clickX, clickY);
         }
         const std::int32_t charge = static_cast<std::int32_t>(std::min<Uint64>(
-            2000 + (now - chargeStart) / 100'000, static_cast<Uint64>(simulation->config().mapSizeMetres) * 1500));
+            2000 + (now - chargeStart) / 33'333, static_cast<Uint64>(simulation->config().mapSizeMetres) * 1500));
         if (rightUp && chargeStart != 0) {
             simulation->queue(sim::Command::explode(chargeAt.x, chargeAt.y, charge));
             chargeStart = 0;
@@ -1082,12 +1173,12 @@ int run(const Options& options) {
                                              toMm(static_cast<float>(active.dotRadiusPixels) + 5));
             }
         }
-        const std::optional<std::uint32_t> seek = timeBar(
-            *simulation, paused, kListWidth, static_cast<float>(width) - kListWidth - kPanelWidth,
+        const auto [seek, restartClicked] = timeBar(
+            *simulation, paused, draft.speed, kListWidth, static_cast<float>(width) - kListWidth - kPanelWidth,
             static_cast<float>(height) - kTimeBarHeight);
         entityList(*simulation, list, selected, hovered, static_cast<float>(height));
         legend(static_cast<float>(height) - kLegendHeight, kLegendHeight);
-        const PanelResult panel = sidePanel(*simulation, draft, active, paused, selected, timings, recovered,
+        const PanelResult panel = sidePanel(*simulation, draft, active, selected, timings, recovered,
                                             camera.zoom, sessionNote, static_cast<float>(width) - kPanelWidth, static_cast<float>(height));
         ImGui::Render();
 
@@ -1100,7 +1191,7 @@ int run(const Options& options) {
                                                    simulation->loopTicks(), 5));
             }
         }
-        const bool anyAffected = std::any_of(affected.begin(), affected.end(), [](std::uint32_t t) { return t != 0; });
+        const bool anyAffected = std::any_of(affected.begin(), affected.end(), [&](std::uint32_t t) { return t != 0 && t <= simulation->tick(); });
         drawMap(renderer, disc, view, *simulation, active.dotRadiusPixels, selected, hovered,
                 {active.allPaths, active.echoPaths ? &echoPaths : nullptr, static_cast<float>(active.pathWidth),
                  active.fadeOthers && anyAffected ? &affected : nullptr});
@@ -1131,15 +1222,15 @@ int run(const Options& options) {
         active.allPaths = draft.allPaths;
         active.fadeOthers = draft.fadeOthers;
         active.pathWidth = draft.pathWidth;
+        active.dotRadiusPixels = draft.dotRadiusPixels;
+        if (active.vsync != draft.vsync) {
+            active.vsync = draft.vsync;
+            SDL_SetRenderVSync(renderer, active.vsync ? 1 : 0);
+        }
         if (panel.command) simulation->queue(*panel.command);
         if (seek && *seek != simulation->tick()) {
-            if (*seek < simulation->tick()) {
-                simulation->rewindTo(*seek);
-                for (std::uint32_t& since : affected) {
-                    if (since > *seek) since = 0;
-                }
-                recorder.trim(*seek);
-            }
+            // Not past a blast that is still waiting its turn.
+            simulation->jumpTowards(std::min(*seek, scenario.nextTick(*simulation) - 1));
             while (simulation->tick() < *seek) advance();
             owed = 0;
             previous = SDL_GetTicksNS();  // seeking takes time that is not to be caught up
@@ -1150,20 +1241,44 @@ int run(const Options& options) {
 
         // Settings changes are applied between frames, and saved before they are used,
         // so that a crash caused by them is followed by a reset to defaults.
+        // Entity count and loop length change under a running world; seed and map restart it.
+        bool restarted = false;
         if (panel.apply || panel.reset) {
             viewer::Settings next = panel.reset ? defaults : draft;
             next.sim = sim::clamped(next.sim);
-            const bool simChanged = !(next.sim == active.sim);
+            const viewer::Settings old = active;
             active = draft = next;
             viewer::saveSettings(saved, active);
             SDL_SetRenderVSync(renderer, active.vsync ? 1 : 0);
-            if (simChanged) rebuild(active.sim);
-        } else if (panel.restart) {
-            rebuild(active.sim);
+            if (panel.reset || next.sim.seed != old.sim.seed || next.sim.mapSizeMetres != old.sim.mapSizeMetres) {
+                if (!(next.sim == old.sim)) {
+                    restart(active.sim);
+                    restarted = true;
+                }
+            } else if (!(next.sim == old.sim)) {
+                // Only what was edited changes (a scenario keeps its own loop length otherwise).
+                sim::SimConfig config = simulation->config();
+                if (next.sim.entityCount != old.sim.entityCount) config.entityCount = next.sim.entityCount;
+                if (next.sim.loopSeconds != old.sim.loopSeconds) config.loopSeconds = next.sim.loopSeconds;
+                auto changed = std::make_unique<sim::Simulation>(config);
+                const std::uint32_t target = viewer::moveRecords(*simulation, *changed);
+                simulation = std::move(changed);
+                if (selected && *selected >= simulation->entities().size()) selected.reset();
+                list.rows.clear();
+                list.stale = true;
+                forget();
+                while (simulation->tick() < target) advance();
+                timings.worstMs = 0;
+                owed = 0;
+                previous = SDL_GetTicksNS();
+            }
+        } else if (restartClicked) {
+            restart(active.sim);
+            restarted = true;
         } else if (panel.scenario) {
             sim::SimConfig config = active.sim;
             config.loopSeconds = viewer::kScenarioSeconds;
-            rebuild(config);
+            restart(config);
         }
         if (panel.blasts > 0) {
             // Random places and moments are fine here: they reach the world as recorded commands.
@@ -1177,23 +1292,32 @@ int run(const Options& options) {
                                                                : viewer::smallBlast(simulation->config()))});
             }
         }
-        if (panel.save) {
-            const auto size = viewer::saveSession(sessionFile, *simulation, recorder);
-            sessionNote = size ? "Saved " + std::to_string(*size / 1024) + " kB (" +
-                                     std::to_string(recorder.frames().size()) + " s of states)."
-                               : "Could not save.";
+        if (panel.save && !saving.valid()) {
+            saving = std::async(std::launch::async,
+                                [file = sessionFile, data = viewer::capture(*simulation, affected)] {
+                                    return viewer::writeSession(file, data);
+                                });
+            sessionNote = "Saving...";
+        }
+        if (saving.valid() && (panel.load || saving.wait_for(std::chrono::seconds(0)) == std::future_status::ready)) {
+            const auto size = saving.get();
+            sessionNote = size ? "Saved " + std::to_string(*size / 1024) + " kB." : "Could not save.";
         }
         if (panel.load) {
             std::string error;
             if (auto session = viewer::loadSession(sessionFile, error)) {
                 active.sim = draft.sim = session->config;
-                rebuild(active.sim);
+                restart(active.sim);
                 simulation->load(std::move(session->echoes), std::move(session->live), session->loopsCompleted);
                 forget();
+                if (simulation->adoptSnapshots(std::move(session->snapshots))) {
+                    simulation->jumpTowards(session->tick);
+                }
                 while (simulation->tick() < session->tick) advance();
-                sessionNote = recorder.frames() == session->frames
-                                  ? "Loaded. The replay matches the saved states."
-                                  : "Loaded, but the replay differs from the saved states.";
+                if (session->affected.size() == affected.size()) affected = std::move(session->affected);
+                sessionNote = simulation->stateChecksum() == session->checksum
+                                  ? "Loaded. The replay matches the save."
+                                  : "Loaded, but the replay differs from the save.";
                 seenLoop = session->loopsCompleted;
                 sentMove = std::pair{0, 0};
                 paused = true;
@@ -1203,7 +1327,7 @@ int run(const Options& options) {
                 sessionNote = "Could not load: " + error + ".";
             }
         }
-        if (panel.apply || panel.reset || panel.restart || panel.scenario) {
+        if (restarted || panel.scenario) {
             sessionNote.clear();
             sentMove = std::pair{0, 0};
             seenLoop = 0;

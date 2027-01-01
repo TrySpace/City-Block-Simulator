@@ -36,7 +36,7 @@ NPC properties (relationships, home, work, safe spaces and more) will grow into 
 ## Time
 - Loop length: 60 s by default, 1 to 3600 s. 30 ticks per second (1800 ticks).
 - The loop restarts automatically. Closing it early comes later.
-- The viewer can pause, restart, rewind 5 s and run at 1x to 32x. An overloaded run slows down instead of freezing.
+- The viewer can pause, restart, seek and run at 1x to 32x. An overloaded run slows down instead of freezing.
 
 ## Data
 | Type | Fields | Bytes |
@@ -62,13 +62,13 @@ NPC properties (relationships, home, work, safe spaces and more) will grow into 
 
 ## Entities
 - Seeded SplitMix64, one stream per entity, so changing the entity count keeps existing routes.
-- 60% NPCs. Eight in ten travel: 1.2 to 2.4 m/s between places anywhere on the map, pause up to 2 s, home by the end of the loop. One in ten potters near home (0.8 to 2.0 m/s, steps up to 25 m, pause up to 5 s), one in ten stays put.
+- 60% NPCs. Eight in ten travel: 1.2 to 2.4 m/s between places anywhere on the map, pause up to 2 s, home by the end of each 60 s chapter. One in ten potters near home (0.8 to 2.0 m/s, steps up to 25 m, pause up to 5 s), one in ten stays put.
 - 20% creatures: 0.5 to 3.0 m/s in hops up to 10 m, pause up to 2 s.
 - 15% static objects; 5% rolling tubes that roll 3 to 12 m back and forth at 1 to 3 m/s.
 
 ## Interference
 - Hold stops an entity. Release sends it in a straight line to the earliest point where it can meet its plan (running 3 m/s, creatures 4 m/s). If it cannot get home in time it stays `Returning` until the loop restarts.
-- Explosion: everything in the radius is thrown up to 5 m outwards (0.5 s). NPCs and creatures lie stunned for 2 s and then return; objects stay (`Displaced`). Radius: 2 m plus 10 m per second of holding.
+- Explosion: everything in the radius is thrown up to 5 m outwards (0.5 s). NPCs and creatures lie stunned for 2 s and then return; objects stay (`Displaced`). Radius: 2 m plus 30 m per second of holding.
 - The last interaction wins: commands on one tick apply oldest version first.
 
 ## Injury and death (first, simple example)
@@ -103,36 +103,49 @@ Objects are only thrown and end up `Displaced`.
 ## Saved sessions
 `viewer/session.{h,cpp}` (the core has no file access). One file, `session.chrono`, beside the settings; Save and Load are in the Debug panel.
 
-| Part | Content | Needed to load |
+| Part | Content | Use |
 |---|---|---|
-| Header | config, loops completed, tick | yes |
-| Inputs | every Echo's and the live player's commands (19 bytes each) | yes |
+| Header | format, rules version, app version, config, loops completed, tick | needed to load |
+| Inputs | every Echo's and the live player's commands, each on its exact tick (19 bytes each) | needed to load |
 | Baseline | the planned world: routes, friends, places | checked: a build that generates a different world refuses the file |
-| States | the current loop once a second; the first in full, then only what changed | checked: the replay is compared with them |
+| Snapshots | the current loop's, every 5 s | to skip to any point at once |
+| Affected | per entity, when a player first affected it | for the highlight |
+| Check value | checksum of the state at the saved tick | checked: the replay must give the same |
 
-Loading rebuilds the world from the config and replays the inputs up to the saved tick. Snapshots are not saved; replay rebuilds them. States are recorded only if the loop's would stay under 256 MB.
+- There is no regular rhythm of inputs. One is stored when it changes, on its tick; holding a key or standing still adds nothing. Any moment follows from the baseline and the inputs.
+- Snapshots are a shortcut, not the truth. They stay after seeking back, and are dropped from the point where new input changes the future. A new loop with a new Echo starts without any.
+- A save replays the same only under the same rules, so it carries `sim::kRulesVersion` and is refused under another. Raise it whenever the same inputs can give a different result (the reference checksum shows when). Old saves are not converted.
+- Saving runs on its own thread. The main thread only copies the inputs and shares the snapshots (under 0.1 ms).
 
 Measured for one 30-minute loop (a move command every 2 s, one blast a minute; `sim_bench --disk <folder>`), in bytes, with zipped size in brackets:
 
 | | 40 entities, 100 m | 50, 50 m | 1,000, 200 m | 10,000, 200 m |
 |---|---|---|---|---|
 | Inputs | 18 kB (4) | 18 kB (4) | 18 kB (4) | 18 kB (4) |
-| 5 s snapshots | 116 kB (12) | 157 kB (13) | 3.1 MB (0.07) | 29 MB (16) |
-| Baseline | 120 kB (58) | 185 kB (89) | 2.2 MB (1.1) | 21 MB (10) |
-| States, every second in full | 742 kB (301) | 922 kB (342) | 18 MB (7.6) | 180 MB (112) |
-| States, changes only | 262 kB (102) | 307 kB (140) | 5.4 MB (2.2) | 55 MB (37) |
-| Session file as saved | 400 kB (165) | 509 kB (233) | 7.7 MB (3.3) | 76 MB (48) |
-| Load and replay | 0.04 s | 0.05 s | 1.0 s | 13 s |
+| Baseline | 133 kB (62) | 197 kB (91) | 3.0 MB (1.4) | 28 MB (13) |
+| Snapshots | 151 kB (12) | 172 kB (13) | 2.6 MB (0.07) | 28 MB (15) |
+| Session file as saved | 302 kB (79) | 387 kB (109) | 5.6 MB (1.5) | 57 MB (29) |
+| Saving, main thread | 0.02 ms | 0.02 ms | 0.02 ms | 0.07 ms |
+| Saving, other thread | 5 ms | 7 ms | 0.1 s | 1.0 s |
+| Loading | 0.01 s | 0.01 s | 0.16 s | 1.6 s |
+| Skipping within the loop, worst | 0.1 ms | 0.2 ms | 6 ms | 43 ms |
 
 - The 40-entity case stands in for the cabin (3 NPCs, 20 animals, objects) using the usual mix of kinds.
-- The file keeps the states of the current loop only. Each further loop adds only its inputs.
-- Inputs alone are enough to reproduce everything; the states cost most of the space and are for checking and looking back.
+- Taking a snapshot costs under 1 ms even with 10,000 entities all disturbed (worst tick with one 0.7 ms; other ticks reach 2 ms).
+- Each further loop adds only its inputs. The baseline could be left out of saves once it ships with the game.
+
+## Changing the world while it runs
+- Entity count and loop length change without a restart (`viewer/reshape.h`): a new world is built, the Echoes and this loop's inputs are replayed into it up to the same tick. Seed and map size restart.
+- The result is what would have happened in that world all along. So it is deterministic and rewind works, but the present can change: a longer blast list of hurt people with more entities, fewer friends to call with fewer, and so on.
+- More entities leave existing routes and friend circles (three consecutive NPC ids) as they are. A longer loop adds 60 s chapters of walking and leaves the earlier ones; each chapter ends at home. A shorter loop regenerates the last chapter, and drops inputs after its end from the coming Echoes.
+- An Echo recorded in a shorter loop stands still once its recording ends. Rolling tubes move differently in a loop of another length.
+- The loop checksum starts over after a change. With very large worlds late in a long loop the replay takes seconds.
 
 ## Players and recording
 - The player moves at 4 m/s by default (slider, 1 to 15 m/s; Shift doubles it), WASD from the middle of the map, and is not affected by anything. The speed is part of each `Move` command, so Echoes keep theirs.
 - Everything a player does is a `Command` with its tick. Each loop with input becomes a `Track`, replayed as an Echo in all later loops. Finished tracks are never edited.
-- Snapshots every 5 s hold the disturbed entities and the avatars; undisturbed entities follow from their route and the tick, so the full world state is restored from little data.
-- Rewind restores the nearest snapshot and replays. The live log is kept, and plays out again, until you give new input; that drops the live commands from that tick on.
+- Snapshots every 5 s (kept until new input changes what follows them) hold the disturbed entities and the avatars; undisturbed entities follow from their route and the tick, so the full world state is restored from little data.
+- Seeking restores the nearest snapshot and replays. The live log is kept, and plays out again, until you give new input; that drops the live commands from that tick on.
 
 ## Time rifts (not built)
 What the design in `../MECHANICS.md` needs, and what is there:
@@ -149,25 +162,26 @@ What the design in `../MECHANICS.md` needs, and what is there:
 ## Versions
 - One 0.x per build handed over, for the viewer; 0.x.y for a fix to that build. The number is `VERSION` in `sim/CMakeLists.txt` and shows in the window title. The `Version` line in the plan files is the plan's own.
 - A Release build writes `builds/v<version>/sim_viewer_v<version>.exe`, so earlier versions stay runnable. `builds/` is local and not in git.
-- 0.1 stage 1; 0.2 first stage 2 (title still says stage 1); 0.3 injury, status patterns, legend; 0.4 hover paths, Shift speed, sortable list and tabs; 0.5 Enter applies, zoom; 0.6 time bar, scenarios, path toggles, travelling NPCs; 0.7 sessions on disk, path width, highlight, random blasts.
+- 0.1 stage 1; 0.2 first stage 2 (title still says stage 1); 0.3 injury, status patterns, legend; 0.4 hover paths, Shift speed, sortable list and tabs; 0.5 Enter applies, zoom; 0.6 time bar, scenarios, path toggles, travelling NPCs; 0.7 sessions on disk, path width, highlight, random blasts; 0.8 player controls on the time bar, live entity count and loop length, blast circles, smaller saves; 0.8.1 snapshots kept and saved, saving in the background.
 - The crash marker is per version from 0.7. Running two viewers of the same version at once (or two before 0.7) makes the second think the first crashed: it loads the defaults and overwrites the saved settings.
 
 ## Viewer
 - Mouse wheel zooms around the pointer (1x to 40x); dragging with the middle button moves the map.
-- Enter in a Settings field applies, like the Apply button.
-- Time bar under the map: drag to any tick of the current loop, -1 s and +1 s buttons, red marks where a player changed the world. Going back restores a snapshot and replays; going forward simulates up to there. Earlier loops cannot be scrubbed.
+- "View" settings (speed of the player, dot size, path width, paths, highlight, VSync) apply at once. "World" settings need Apply or Enter.
+- Player controls under the map: restart the world, back to the start of the loop, -1 s, play or pause, +1 s, playback speed. Below them the time bar: drag to any tick of the current loop, red marks where a player changed the world. A jump restores the nearest snapshot and replays at most 5 s; past what has been played, it simulates. Earlier loops cannot be scrubbed.
 - "Echo paths" draws where each Echo walks; "All NPC paths" draws every NPC's planned route (7.4 ms a frame at 10,000 entities against 3.9 ms without; 1.0 ms at 1,000). "Path width" sets their thickness (1 to 8 pixels).
 - "Highlight affected" (on by default): once a player has affected anything, everything not affected this loop is faded.
 - Stepping or dragging through time pauses.
 - "Release build" or "Debug build" and the version show in the window title and at the top of the Debug panel.
 - Test scenarios (`viewer/scenarios.h`) restart the world with a loop of 60 s and two ready-made Echoes, then give a fixed list of commands: a blast in the middle, seeking care, a friend's bad news, an Echo's blast, and a chain of seven blasts. Restart returns to your settings. `sim_tests` runs each one.
+- Blasts of the current loop are drawn as filled circles that flash and then stay faint until the loop ends.
 - Random blasts: one small, one large, or eight half a second apart, at random places. They are recorded as ordinary commands.
 - Dot colour says what something is (NPC blue, creature green, object grey, tube brown). Status is a line pattern around it (`symbols.h`); injured has a red plus, dead a red cross. The legend under the entity list shows all of them. Live player a pink diamond, Echoes purple.
 - Left click selects and holds or releases; hold the right button for an explosion; list rows only select. Space pauses.
 - Hovering an entity, on the map or in the list, shows its planned route and where it is heading. The selected entity keeps showing its own.
 - Entity list: sortable by name, X, Y or status (reordered four times a second). Tabs show the NPCs with one status (neutral, returning, injured, dead and so on); a tab only exists while some NPC has that status.
 - "Returning" is drawn as a circle with an arrow head.
-- Debug panel: pause, restart (clears Echoes), rewind, speed, statistics, settings. "Apply" restarts if entities, loop, seed or map changed.
+- Debug panel: statistics, view and world settings, scenarios, random blasts, sessions, the selected entity.
 - Limits: 1 to 200,000 entities, map 10 to 10,000 m.
 - Command line: `--settings-dir <dir>`, `--frames <n>`, `--screenshot <file.bmp>`, `--select <index>`, `--demo 1`, `--hover <index>`, `--zoom <factor>`.
 

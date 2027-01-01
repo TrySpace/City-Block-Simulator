@@ -37,6 +37,7 @@ Priority now: a playable tutorial section.
 
 ## Working rules
 - Before handing over a new viewer build, raise `VERSION` in `sim/CMakeLists.txt` (scheme in `IMPLEMENTATION.md`), so the previous build is kept.
+- When the same inputs can give a different result than before, raise `kRulesVersion` in `sim/core/include/sim/simulation.h`, so old saves are refused and not replayed wrongly.
 - The user makes the high-level decisions. Ask, with a recommendation.
 - Change `PLAN 0.md` only when a stage's details change; don't add sections to it. Implementation details go in `IMPLEMENTATION.md`, questions in `QUESTIONS.md`.
 - When a question in `QUESTIONS.md` is answered, move it out and record the answer in the document it belongs to.

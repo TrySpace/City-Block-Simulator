@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -13,6 +14,10 @@
 #include "sim/types.h"
 
 namespace sim {
+
+// The version of the rules. A saved session replays its inputs, so raise this whenever the
+// same inputs can give a different result (the reference checksum test shows when).
+inline constexpr std::uint32_t kRulesVersion = 2;
 
 inline constexpr std::uint32_t kSnapshotInterval = 5 * kTicksPerSecond;
 inline constexpr std::uint32_t kKnockTicks = kTicksPerSecond / 2;  // flight after an explosion
@@ -57,9 +62,17 @@ public:
         std::vector<Avatar> avatars;
     };
 
-    // Goes back to an earlier tick of the current loop, from the nearest snapshot, by
-    // replaying the input log. Later ticks are ignored. Queued commands are discarded.
-    void rewindTo(std::uint32_t tick);
+    // Goes to another tick of the current loop: from the nearest snapshot, then by replaying
+    // the input log. Queued commands are discarded. Ticks at or past the loop end are ignored.
+    void seekTo(std::uint32_t tick);
+    // The first half of seekTo, for a caller that steps the rest itself: lands at or before
+    // `tick`, jumping forward or back over snapshots. Afterwards tick() <= `tick`.
+    void jumpTowards(std::uint32_t tick);
+    // Snapshots read from a saved session, made by the same inputs as are loaded now. Call
+    // after load(). Returns false, keeping none, if they do not fit this world.
+    bool adoptSnapshots(std::vector<Snapshot> snapshots);
+    // Commands are queued that the next step will record, changing what comes after.
+    bool hasQueuedCommands() const { return !pending_.empty(); }
 
     const SimConfig& config() const { return config_; }
     std::uint32_t tick() const { return tick_; }
@@ -90,8 +103,10 @@ public:
     // Echoes that left their recorded path. Anything above 0 is a bug.
     std::uint32_t mismatches() const { return mismatches_; }
 
-    // Of the current loop, in tick order.
-    std::span<const Snapshot> snapshots() const { return snapshots_; }
+    // Of the current loop, in tick order: every 5 s that has been played, also past the
+    // current tick after a seek back, until new input changes that future. A snapshot is
+    // never changed once made, so another thread may keep reading one.
+    std::span<const std::shared_ptr<const Snapshot>> snapshots() const { return snapshots_; }
     std::size_t snapshotCount() const { return snapshots_.size(); }
     std::size_t snapshotBytes() const;
 
@@ -132,7 +147,7 @@ private:
     std::vector<Avatar> avatars_;         // echoes_.size() + 1
     std::vector<std::size_t> next_;       // per track, the next command to replay
     std::vector<Command> pending_;        // queued live commands
-    std::vector<Snapshot> snapshots_;     // of the current loop, in tick order
+    std::vector<std::shared_ptr<const Snapshot>> snapshots_;  // of the current loop, in tick order
 
     std::uint64_t trace_ = 0;             // running hash of the loop in progress
     std::optional<std::uint64_t> lastLoop_;

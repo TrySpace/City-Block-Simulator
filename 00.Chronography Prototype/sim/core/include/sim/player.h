@@ -18,6 +18,7 @@ struct Track {
     std::uint32_t loop = 0;          // loop number it was recorded in
     std::vector<Command> commands;   // in tick order
     std::uint64_t pathHash = 0;      // hash of the positions walked, to verify each replay
+    std::uint32_t length = 0;        // ticks recorded; 0 while still being recorded
 };
 
 // The body of one version of the player while a loop runs.

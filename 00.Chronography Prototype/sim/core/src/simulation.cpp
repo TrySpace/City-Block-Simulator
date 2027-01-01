@@ -88,11 +88,8 @@ void Simulation::makeFriends() {
     for (const Entity& e : entities_) {
         if (e.kind == EntityKind::Npc) npcs.push_back(e.id);
     }
-    // Shuffle, then every three in a row are each other's friends.
-    Random random(config_.seed ^ 0xF121E9D5ULL);
-    for (std::size_t i = npcs.size(); i > 1; --i) {
-        std::swap(npcs[i - 1], npcs[static_cast<std::size_t>(random.between(0, static_cast<std::int32_t>(i - 1)))]);
-    }
+    // Every three NPCs in id order are each other's friends (their homes are random, so the
+    // friends live all over the map). Adding entities leaves existing circles as they are.
     for (std::size_t first = 0; first + 1 < npcs.size(); first += 3) {
         const std::size_t size = std::min<std::size_t>(3, npcs.size() - first);
         for (std::size_t a = 0; a < size; ++a) {
@@ -322,6 +319,8 @@ void Simulation::step() {
         auto& log = live_.commands;
         while (!log.empty() && log.back().tick >= tick_) log.pop_back();
         next_.back() = std::min(next_.back(), log.size());
+        // What was snapshotted from here on belongs to a future that no longer happens.
+        while (!snapshots_.empty() && snapshots_.back()->tick >= tick_) snapshots_.pop_back();
         for (Command command : pending_) {
             command.tick = tick_;
             log.push_back(command);
@@ -335,6 +334,11 @@ void Simulation::step() {
         while (next_[t] < track.commands.size() && track.commands[next_[t]].tick == tick_) {
             apply(track.commands[next_[t]++], t);
         }
+    }
+
+    // An Echo recorded in a shorter loop stands still once its recording is over.
+    for (std::size_t t = 0; t < echoes_.size(); ++t) {
+        if (echoes_[t].length != 0 && tick_ > echoes_[t].length) avatars_[t].moveX = avatars_[t].moveY = 0;
     }
 
     // 3. The world and the players move.
@@ -365,6 +369,7 @@ void Simulation::finishLoop() {
 
     if (!live_.commands.empty()) {
         live_.loop = loopsCompleted_;
+        live_.length = loopTicks_;
         live_.pathHash = avatars_.back().pathHash;
         echoes_.push_back(std::move(live_));
         live_ = {};
@@ -374,15 +379,44 @@ void Simulation::finishLoop() {
     resetToStart();
 }
 
+namespace {
+
+// Where a snapshot of `tick` is, or belongs.
+auto snapshotAt(const std::vector<std::shared_ptr<const Simulation::Snapshot>>& all, std::uint32_t tick) {
+    return std::lower_bound(all.begin(), all.end(), tick,
+                            [](const auto& s, std::uint32_t t) { return s->tick < t; });
+}
+
+}  // namespace
+
 void Simulation::takeSnapshot() {
-    Snapshot snapshot{tick_, trace_, {}, avatars_};
+    const auto at = snapshotAt(snapshots_, tick_);
+    if (at != snapshots_.end() && (*at)->tick == tick_) return;  // played before, and unchanged
+    auto snapshot = std::make_shared<Snapshot>(Snapshot{tick_, trace_, {}, avatars_});
     for (std::size_t i = 0; i < entities_.size(); ++i) {
         if (entities_[i].state != EntityState::Neutral || entities_[i].condition != Condition::Healthy) {
-            snapshot.disturbed.push_back(
+            snapshot->disturbed.push_back(
                 {static_cast<std::uint32_t>(i), entities_[i].state, entities_[i].condition, motions_[i]});
         }
     }
-    snapshots_.push_back(std::move(snapshot));
+    snapshots_.insert(at, std::move(snapshot));
+}
+
+bool Simulation::adoptSnapshots(std::vector<Snapshot> snapshots) {
+    std::uint32_t previous = 0;
+    for (const Snapshot& s : snapshots) {
+        if (s.tick <= previous || s.tick >= loopTicks_ || s.tick % kSnapshotInterval != 0 ||
+            s.avatars.size() != avatars_.size()) {
+            return false;
+        }
+        for (const Disturbed& d : s.disturbed) {
+            if (d.id >= entities_.size()) return false;
+        }
+        previous = s.tick;
+    }
+    snapshots_.clear();
+    for (Snapshot& s : snapshots) snapshots_.push_back(std::make_shared<const Snapshot>(std::move(s)));
+    return true;
 }
 
 void Simulation::restore(const Snapshot& snapshot) {
@@ -413,19 +447,30 @@ void Simulation::restore(const Snapshot& snapshot) {
     }
 }
 
-void Simulation::rewindTo(std::uint32_t target) {
-    if (target >= tick_) return;
+void Simulation::jumpTowards(std::uint32_t target) {
+    if (target >= loopTicks_ || target == tick_) return;
     pending_.clear();
-    while (!snapshots_.empty() && snapshots_.back().tick > target) snapshots_.pop_back();
-    if (snapshots_.empty()) resetToStart();
-    else restore(snapshots_.back());
+    const auto after = std::upper_bound(snapshots_.begin(), snapshots_.end(), target,
+                                        [](std::uint32_t t, const auto& s) { return t < s->tick; });
+    const Snapshot* nearest = after == snapshots_.begin() ? nullptr : std::prev(after)->get();
+    if (target < tick_) {
+        if (nearest) restore(*nearest);
+        else resetToStart();
+    } else if (nearest && nearest->tick > tick_) {
+        restore(*nearest);
+    }
+}
+
+void Simulation::seekTo(std::uint32_t target) {
+    if (target >= loopTicks_) return;
+    jumpTowards(target);
     while (tick_ < target) step();
 }
 
 std::size_t Simulation::snapshotBytes() const {
     std::size_t bytes = 0;
-    for (const Snapshot& s : snapshots_) {
-        bytes += sizeof(Snapshot) + s.disturbed.size() * sizeof(Disturbed) + s.avatars.size() * sizeof(Avatar);
+    for (const auto& s : snapshots_) {
+        bytes += sizeof(Snapshot) + s->disturbed.size() * sizeof(Disturbed) + s->avatars.size() * sizeof(Avatar);
     }
     return bytes;
 }

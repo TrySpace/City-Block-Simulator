@@ -36,6 +36,7 @@ Vec3i replay(const SimConfig& config, const Track& track, std::uint32_t lastTick
             const Command& command = track.commands[next];
             if (command.type == CommandType::Move) steer(avatar, command);
         }
+        if (track.length != 0 && t > track.length) avatar.moveX = avatar.moveY = 0;
         walk(config, avatar);
         visit(t, avatar.position);
     }

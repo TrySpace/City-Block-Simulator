@@ -27,6 +27,10 @@ constexpr Gait kNpcGait{27, 66, 25'000, 5 * kTicksPerSecond};
 constexpr Gait kTravellerGait{40, 80, 0, 2 * kTicksPerSecond};
 constexpr Gait kCreatureGait{17, 100, 10'000, 2 * kTicksPerSecond};
 
+// Walkers live their loop in chapters of this length, each starting and ending at home. A
+// longer loop adds chapters and leaves the earlier ones as they were.
+constexpr std::uint32_t kChapterTicks = 60 * kTicksPerSecond;
+
 // Wander from point to point while there is still time to walk back home afterwards.
 void wander(Random& random, const Gait& gait, std::int32_t mapSize, std::uint32_t loopTicks,
             const Vec3i& home, std::vector<Waypoint>& out) {
@@ -100,6 +104,21 @@ void roll(Random& random, std::int32_t mapSize, std::uint32_t loopTicks, const V
     }
 }
 
+// Fills the loop with chapters of walking.
+template <typename Walk>
+void chapters(Walk walk, Random& random, const Gait& gait, std::int32_t mapSize, std::uint32_t loopTicks,
+              const Vec3i& home, std::vector<Waypoint>& out) {
+    std::vector<Waypoint> part;
+    for (std::uint32_t start = 0; start < loopTicks; start += kChapterTicks) {
+        const std::uint32_t length = std::min(kChapterTicks, loopTicks - start);
+        part.clear();
+        walk(random, gait, mapSize, length, home, part);
+        for (const Waypoint& w : part) out.push_back({start + w.tick, w.position});
+        // Wait at home for the next chapter to begin.
+        if (start + length < loopTicks && out.back().tick < start + length) out.push_back({start + length, home});
+    }
+}
+
 }  // namespace
 
 std::uint64_t isqrt(std::uint64_t value) {
@@ -143,11 +162,11 @@ EntityKind appendRoute(const SimConfig& config, std::uint32_t id, std::vector<Wa
         case EntityKind::Npc: {
             // One in ten stays in one place all loop, one in ten potters about near home.
             const std::int32_t habit = random.between(0, 99);
-            if (habit >= 20) travel(random, kTravellerGait, mapSize, loopTicks, home, out);
-            else if (habit >= 10) wander(random, kNpcGait, mapSize, loopTicks, home, out);
+            if (habit >= 20) chapters(travel, random, kTravellerGait, mapSize, loopTicks, home, out);
+            else if (habit >= 10) chapters(wander, random, kNpcGait, mapSize, loopTicks, home, out);
             break;
         }
-        case EntityKind::Creature: wander(random, kCreatureGait, mapSize, loopTicks, home, out); break;
+        case EntityKind::Creature: chapters(wander, random, kCreatureGait, mapSize, loopTicks, home, out); break;
         case EntityKind::RollingObject: roll(random, mapSize, loopTicks, home, out); break;
         case EntityKind::StaticObject: break;
     }
