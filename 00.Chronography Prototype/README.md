@@ -15,9 +15,9 @@ Scientists have created test environments inside isolated dimensions. Now they o
 - Remove the origin of an unwanted anomaly.
 - A certain event has a disproportionate ripple effect on space-time.
 - Discover certain hidden information in a space that is shielded inside a time anomaly that you can normally not escape from because of its paradoxical nature.
-- A mysterious and consequential explosion happens and you are there to find out how it occured and how to stop it.
+- A mysterious and consequential explosion happens and you are there to find out how it occurred and how to stop it.
 
-# Core Gamepplay
+# Core Gameplay
 For basics, see ../MECHANICS.md
 Levels will be very clear puzzles to be solved with the mechanics available. Increasingly complex.
 The first few levels are purely to comprehend the basic timeloop mechanics and chronography.

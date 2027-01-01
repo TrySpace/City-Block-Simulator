@@ -7,7 +7,7 @@ It costs more energy to control smaller things.
 Inside a certain time period, (e.g. a day, 3 days or a week), you will loop around to the start once you reach the end. You will then be able to addend your previous gameplay. This way you can plan ahead, or do things that you could not have done on your owwn.s
 
 ## Time Bubbles
-When encountering past versions of yourself a protective time-bubble will appear around them to protect you against time-paradoxes. These bubbles can only be breached under certain conditions; when th  e outcome is the same, or when an interference is resolved.
+When encountering past versions of yourself a protective time-bubble will appear around them to protect you against time-paradoxes. These bubbles can only be breached under certain conditions; when the outcome is the same, or when an interference is resolved.
 
 # Chronography
 Chronography is the act of modifying the predetermined chronology/timeline. This includes newly added version of your past self.
