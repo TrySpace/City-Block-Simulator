@@ -25,7 +25,8 @@ Inside an Echo's bubble you drop a big rock in front of that Echo, so it can't m
 - Anything that changes someone's determined outcome counts, however far from a bubble it is done. The bubble is a visual aid: the closer you are, the likelier you change something.
 - It is a rift when an Echo can no longer do what it did, when what it did no longer has the same result, or when something it relied on without touching it has changed.
 - An Echo's action merely losing its purpose is no rift. A warning for that, if it is cheap to detect, possibly only at some difficulty settings.
-- Interference that has not reached the Echo yet gets a warning of its own kind: you can still undo it in time, from inside the bubble. The rift opens when it takes effect.
+- Interference that has not reached the Echo yet gets a warning of its own kind: you can still undo it in time, from inside the bubble. The rift opens when it takes effect. Only for changes you can still reverse, such as a dropped barrier.
+- An interference that cannot be undone opens the rift at once: scare off a raven an Echo needed, and since it cannot be made to come back there is nothing to wait for.
 - Rifts that cause further rifts are resolved one by one, the earliest first. If that cannot be done (things are too far apart, for example), the resolution fails and you are rewound.
 - While you resolve a rift, your future self is shown frozen where it dropped the obstacle, in a bubble of its own.
 - Declining to resolve rewinds you to before you interfered, so an accidental interference can be undone. Rewinding may later be a skill that is not always there.
