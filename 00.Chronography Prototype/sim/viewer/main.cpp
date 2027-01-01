@@ -1,11 +1,16 @@
 // Debug viewer: a top-down map of the simulation with an entity list, details of the
-// selected entity and a settings panel. It only reads the simulation and tells it to step.
+// selected entity and a settings panel. It reads the simulation, tells it to step or
+// rewind, and passes the user's actions to it as commands.
+//
+// WASD moves the player. Left click holds or releases an entity. Hold the right button
+// for an explosion: the longer, the larger. Space pauses.
 //
 // Command line (all optional, used for checking without clicking):
 //   --settings-dir <dir>   keep settings and crash marker there instead of the user folder
 //   --frames <n>           quit after n frames and print frame timings
 //   --screenshot <file>    with --frames: save the last frame as a BMP
 //   --select <index>       start with this entity selected
+//   --demo 1               feed a fixed script of player commands
 
 #include <algorithm>
 #include <cstdio>
@@ -16,6 +21,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -40,6 +46,7 @@ struct Options {
     fs::path screenshot;
     long frames = 0;
     std::optional<std::size_t> select;
+    bool demo = false;
 };
 
 // SDL hands out UTF-8 paths; std::filesystem needs to be told so.
@@ -53,6 +60,7 @@ Options parseOptions(int argc, char** argv) {
         else if (key == "--screenshot") options.screenshot = fromUtf8(argv[i + 1]);
         else if (key == "--frames") options.frames = std::strtol(argv[i + 1], nullptr, 10);
         else if (key == "--select") options.select = std::strtoull(argv[i + 1], nullptr, 10);
+        else if (key == "--demo") options.demo = std::strtol(argv[i + 1], nullptr, 10) != 0;
     }
     if (options.settingsDir.empty()) {
         char* folder = SDL_GetPrefPath("Chronography", "Prototype");
@@ -100,6 +108,42 @@ struct MapView {
     }
 };
 
+// Colour of an entity: by kind, overridden while it is being interfered with.
+SDL_Color colourOf(const sim::Entity& entity) {
+    switch (entity.state) {
+        case sim::EntityState::Held: return {255, 255, 255, 255};
+        case sim::EntityState::Knocked: return {255, 80, 80, 255};
+        case sim::EntityState::Returning: return {255, 190, 70, 255};
+        case sim::EntityState::Neutral:
+        case sim::EntityState::Displaced: break;
+    }
+    switch (entity.kind) {
+        case sim::EntityKind::Npc: return {120, 200, 255, 255};
+        case sim::EntityKind::Creature: return {110, 220, 120, 255};
+        case sim::EntityKind::StaticObject: return {150, 150, 160, 255};
+        case sim::EntityKind::RollingObject: return {200, 140, 100, 255};
+    }
+    return {255, 255, 255, 255};
+}
+
+// A filled diamond, the shape reserved for the player.
+void drawDiamond(SDL_Renderer* renderer, SDL_FPoint c, float r, SDL_FColor colour) {
+    const SDL_Vertex corners[4] = {{{c.x, c.y - r}, colour, {}}, {{c.x + r, c.y}, colour, {}},
+                                   {{c.x, c.y + r}, colour, {}}, {{c.x - r, c.y}, colour, {}}};
+    const int order[6] = {0, 1, 2, 0, 2, 3};
+    SDL_RenderGeometry(renderer, nullptr, corners, 4, order, 6);
+}
+
+void drawCircle(SDL_Renderer* renderer, SDL_FPoint c, float r) {
+    constexpr int kSides = 48;
+    SDL_FPoint points[kSides + 1];
+    for (int i = 0; i <= kSides; ++i) {
+        const float angle = 6.2831853f * static_cast<float>(i) / kSides;
+        points[i] = {c.x + r * SDL_cosf(angle), c.y + r * SDL_sinf(angle)};
+    }
+    SDL_RenderLines(renderer, points, kSides + 1);
+}
+
 void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, const sim::Simulation& sim,
              int radius, std::optional<std::size_t> selected) {
     const SDL_FRect ground{view.left, view.top, view.size, view.size};
@@ -107,24 +151,42 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
     SDL_RenderFillRect(renderer, &ground);
 
     const float r = static_cast<float>(radius);
-    const auto dot = [&](const sim::Vec3i& position, float size) {
+    const auto dot = [&](const sim::Vec3i& position, float size, SDL_Color colour) {
         const SDL_FPoint centre = view.toScreen(position);
         const SDL_FRect target{centre.x - size, centre.y - size, 2 * size, 2 * size};
+        SDL_SetTextureColorMod(disc, colour.r, colour.g, colour.b);
         SDL_RenderTexture(renderer, disc, nullptr, &target);
     };
-    SDL_SetTextureColorMod(disc, 120, 200, 255);
-    for (const sim::Vec3i& position : sim.positions()) dot(position, r);
-
-    if (!selected) return;
-    // The selected entity: its planned route as a line, then a larger dot on top.
-    const auto route = sim.routeOf(*selected);
-    SDL_SetRenderDrawColor(renderer, 255, 190, 70, 255);
-    for (std::size_t i = 1; i < route.size(); ++i) {
-        const SDL_FPoint a = view.toScreen(route[i - 1].position), b = view.toScreen(route[i].position);
-        SDL_RenderLine(renderer, a.x, a.y, b.x, b.y);
+    for (std::size_t i = 0; i < sim.entities().size(); ++i) {
+        dot(sim.positions()[i], r, colourOf(sim.entities()[i]));
     }
-    SDL_SetTextureColorMod(disc, 255, 190, 70);
-    dot(sim.positions()[*selected], r + 3);
+
+    if (selected) {
+        // The selected entity: planned route, the way back if it is returning, then the dot.
+        const auto route = sim.routeOf(*selected);
+        SDL_SetRenderDrawColor(renderer, 110, 110, 60, 255);
+        for (std::size_t i = 1; i < route.size(); ++i) {
+            const SDL_FPoint a = view.toScreen(route[i - 1].position), b = view.toScreen(route[i].position);
+            SDL_RenderLine(renderer, a.x, a.y, b.x, b.y);
+        }
+        if (sim.entities()[*selected].state == sim::EntityState::Returning) {
+            const SDL_FPoint a = view.toScreen(sim.positions()[*selected]),
+                             b = view.toScreen(sim.motionOf(*selected).to.position);
+            SDL_SetRenderDrawColor(renderer, 255, 190, 70, 255);
+            SDL_RenderLine(renderer, a.x, a.y, b.x, b.y);
+        }
+        SDL_SetRenderDrawColor(renderer, 255, 230, 90, 255);
+        drawCircle(renderer, view.toScreen(sim.positions()[*selected]), r + 5);
+    }
+
+    // Past selves, then the live player on top.
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    const auto avatars = sim.avatars();
+    for (std::size_t i = 0; i < avatars.size(); ++i) {
+        const bool live = i + 1 == avatars.size();
+        drawDiamond(renderer, view.toScreen(avatars[i].position), r + (live ? 6.0f : 4.0f),
+                    live ? SDL_FColor{1.0f, 0.3f, 0.9f, 1.0f} : SDL_FColor{0.75f, 0.55f, 1.0f, 0.65f});
+    }
 }
 
 // Pins an ImGui window to a fixed rectangle.
@@ -142,16 +204,23 @@ void entityList(const sim::Simulation& sim, std::optional<std::size_t>& selected
         for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
             const auto i = static_cast<std::size_t>(row);
             const sim::Vec3i p = sim.positions()[i];
+            const sim::Entity& entity = sim.entities()[i];
             char label[96];
-            std::snprintf(label, sizeof label, "%-12s %7.1f %7.1f", sim::entityName(sim.entities()[i].id).c_str(),
-                          p.x / 1000.0, p.y / 1000.0);
+            std::snprintf(label, sizeof label, "%-13s %6.1f %6.1f %s", sim::entityName(entity.id, entity.kind).c_str(),
+                          p.x / 1000.0, p.y / 1000.0, entity.state == sim::EntityState::Neutral ? "" : "*");
             if (ImGui::Selectable(label, selected == i)) selected = i;
         }
     }
     ImGui::End();
 }
 
+const char* nameOf(sim::EntityState state) {
+    static constexpr const char* kNames[] = {"neutral", "held", "knocked", "returning", "displaced"};
+    return kNames[static_cast<int>(state)];
+}
+
 struct Timings {
+    double worstMs = 0;  // slowest tick since the last restart or rewind
     double stepMs = 0;   // cost of one simulation tick, smoothed
     double frameMs = 0;  // whole frame, smoothed
     static void smooth(double& value, double sample) { value = value == 0 ? sample : value * 0.95 + sample * 0.05; }
@@ -162,6 +231,8 @@ struct PanelResult {
     bool apply = false;  // settings in `draft` should be used
     bool reset = false;  // go back to defaults
     bool restart = false;
+    std::optional<std::uint32_t> rewindTo;
+    std::optional<sim::Command> command;
 };
 
 PanelResult sidePanel(const sim::Simulation& sim, viewer::Settings& draft, const viewer::Settings& active,
@@ -174,18 +245,31 @@ PanelResult sidePanel(const sim::Simulation& sim, viewer::Settings& draft, const
     if (ImGui::Button(paused ? "Continue (space)" : "Pause (space)")) paused = !paused;
     ImGui::SameLine();
     result.restart = ImGui::Button("Restart");
+    ImGui::SameLine();
+    if (ImGui::Button("Rewind 5 s")) {
+        constexpr std::uint32_t kBack = 5 * sim::kTicksPerSecond;
+        result.rewindTo = sim.tick() > kBack ? sim.tick() - kBack : 0;
+    }
+    ImGui::PushItemWidth(150);
+    ImGui::SliderInt("Speed", &draft.speed, 1, 32, "%dx", ImGuiSliderFlags_Logarithmic);
+    ImGui::PopItemWidth();
 
     ImGui::Text("Time  %5.1f / %u s", static_cast<double>(sim.tick()) / sim::kTicksPerSecond, sim.config().loopSeconds);
     ImGui::Text("Tick  %u / %u", sim.tick(), sim.loopTicks());
     ImGui::Text("Loops completed  %u", sim.loopsCompleted());
+    ImGui::Text("Past selves %zu   Live inputs %zu", sim.pastTracks().size(), sim.liveTrack().commands.size());
+    ImGui::Text("Snapshots %zu (%.1f kB)", sim.snapshotCount(), static_cast<double>(sim.snapshotBytes()) / 1e3);
     if (const auto last = sim.lastLoopChecksum()) {
         ImGui::Text("Loop checksum  %016llx", static_cast<unsigned long long>(*last));
-        if (sim.mismatchedLoops() == 0) ImGui::TextColored({0.4f, 1, 0.5f, 1}, "All loops identical");
-        else ImGui::TextColored({1, 0.3f, 0.3f, 1}, "%u loops differed from the first", sim.mismatchedLoops());
+        if (sim.mismatches() == 0) ImGui::TextColored({0.4f, 1, 0.5f, 1}, "Replays match");
+        else ImGui::TextColored({1, 0.3f, 0.3f, 1}, "%u replay mismatches", sim.mismatches());
     } else {
         ImGui::TextDisabled("Loop checksum: after the first loop");
     }
-    ImGui::Text("Tick %.3f ms   Frame %.2f ms", timings.stepMs, timings.frameMs);
+    ImGui::Text("Tick %.3f ms (worst %.2f)", timings.stepMs, timings.worstMs);
+    ImGui::Text("Frame %.2f ms", timings.frameMs);
+    ImGui::TextDisabled("WASD move. Click: hold / release.");
+    ImGui::TextDisabled("Hold right button: explosion.");
 
     ImGui::SeparatorText("Settings");
     ImGui::PushItemWidth(150);
@@ -210,8 +294,12 @@ PanelResult sidePanel(const sim::Simulation& sim, viewer::Settings& draft, const
         const sim::Entity& entity = sim.entities()[*selected];
         const sim::Vec3i p = sim.positions()[*selected];
         const auto route = sim.routeOf(*selected);
-        ImGui::Text("%s", sim::entityName(entity.id).c_str());
-        ImGui::Text("Id %u   State neutral", entity.id);
+        ImGui::Text("%s", sim::entityName(entity.id, entity.kind).c_str());
+        ImGui::Text("Id %u   State %s", entity.id, nameOf(entity.state));
+        const bool held = entity.state == sim::EntityState::Held;
+        if (ImGui::Button(held ? "Release" : "Hold")) {
+            result.command = held ? sim::Command::release(entity.id) : sim::Command::hold(entity.id);
+        }
         ImGui::Text("Position (mm)  %d, %d, %d", p.x, p.y, p.z);
         ImGui::Text("Waypoints  %u", entity.waypointCount);
         ImGui::BeginChild("route");
@@ -260,6 +348,12 @@ int run(const Options& options) {
     std::optional<std::size_t> selected;
     if (options.select && *options.select < simulation->entities().size()) selected = options.select;
 
+    // Player input bookkeeping.
+    std::optional<std::pair<int, int>> sentMove = std::pair{0, 0};  // last direction sent
+    std::uint32_t seenLoop = 0;
+    Uint64 chargeStart = 0;  // when the right button went down on the map, 0 = not charging
+    sim::Vec3i chargeAt;
+
     const auto rebuild = [&] {
         simulation.reset();  // free the old one first, large runs need the memory
         simulation = std::make_unique<sim::Simulation>(active.sim);
@@ -276,7 +370,7 @@ int run(const Options& options) {
 
     while (running) {
         SDL_Event event;
-        bool clicked = false;
+        bool clicked = false, rightDown = false, rightUp = false;
         float clickX = 0, clickY = 0;
         while (SDL_PollEvent(&event)) {
             ImGui_ImplSDL3_ProcessEvent(&event);
@@ -285,11 +379,45 @@ int run(const Options& options) {
                 !ImGui::GetIO().WantTextInput) {
                 paused = !paused;
             }
-            if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_LEFT) {
+            if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP) {
                 SDL_ConvertEventToRenderCoordinates(renderer, &event);
-                clicked = true;
+                const bool down = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+                if (event.button.button == SDL_BUTTON_LEFT && down) clicked = true;
+                if (event.button.button == SDL_BUTTON_RIGHT) (down ? rightDown : rightUp) = true;
                 clickX = event.button.x;
                 clickY = event.button.y;
+            }
+        }
+
+        // Send the movement keys to the simulation when they change, and again after a loop
+        // restarts. Untouched keys leave a rewound recording to play itself out.
+        const bool* keys = SDL_GetKeyboardState(nullptr);
+        std::pair<int, int> move{0, 0};
+        if (!ImGui::GetIO().WantTextInput) {
+            move = {keys[SDL_SCANCODE_D] - keys[SDL_SCANCODE_A], keys[SDL_SCANCODE_S] - keys[SDL_SCANCODE_W]};
+        }
+        if (simulation->loopsCompleted() != seenLoop) {
+            seenLoop = simulation->loopsCompleted();
+            sentMove = std::pair{0, 0};
+        }
+        if (!paused && move != sentMove) {
+            simulation->queue(sim::Command::move(move.first, move.second));
+            sentMove = move;
+        }
+        if (options.demo) {
+            // A fixed script: walk right, hold an entity, explode in the middle, release.
+            const std::int32_t middle = simulation->config().mapSizeMetres * 500;
+            if (simulation->loopsCompleted() == 0) {
+                if (frame == 5) simulation->queue(sim::Command::move(1, 0));
+                if (frame == 10 && selected) {
+                    simulation->queue(sim::Command::hold(static_cast<std::uint32_t>(*selected)));
+                }
+                if (frame == 60) simulation->queue(sim::Command::move(0, 1));
+                if (frame == 100) simulation->queue(sim::Command::explode(middle, middle, middle / 3));
+                if (frame == 130 && selected) {
+                    simulation->queue(sim::Command::release(static_cast<std::uint32_t>(*selected)));
+                }
+                if (frame == 150) simulation->queue(sim::Command::move(0, 0));
             }
         }
 
@@ -300,9 +428,10 @@ int run(const Options& options) {
             Timings::smooth(timings.frameMs, frameMs);
             frameTotalMs += frameMs;
         }
-        if (!paused) owed += now - previous;
+        const auto speed = static_cast<Uint64>(active.speed);
+        if (!paused) owed += (now - previous) * speed;
         previous = now;
-        owed = std::min<Uint64>(owed, kTickNs * kMaxTicksPerFrame);
+        owed = std::min<Uint64>(owed, kTickNs * kMaxTicksPerFrame * speed);
         for (; owed >= kTickNs; owed -= kTickNs) {
             const Uint64 start = SDL_GetTicksNS();
             simulation->step();
@@ -310,6 +439,7 @@ int run(const Options& options) {
             Timings::smooth(timings.stepMs, ms);
             stepTotalMs += ms;
             stepMaxMs = std::max(stepMaxMs, ms);
+            timings.worstMs = std::max(timings.worstMs, ms);
             ++steps;
         }
 
@@ -322,10 +452,28 @@ int run(const Options& options) {
         ImGui_ImplSDL3_NewFrame();
         ImGui::NewFrame();
 
-        if (clicked && view.contains(clickX, clickY) && !ImGui::GetIO().WantCaptureMouse) {
-            const auto toMm = [&](float pixels) { return static_cast<std::int64_t>(pixels / view.pixelsPerMillimetre); };
+        const auto toMm = [&](float pixels) { return static_cast<std::int64_t>(pixels / view.pixelsPerMillimetre); };
+        const bool onMap = view.contains(clickX, clickY) && !ImGui::GetIO().WantCaptureMouse;
+        if (clicked && onMap) {
             selected = viewer::pickEntity(simulation->positions(), toMm(clickX - view.left), toMm(clickY - view.top),
                                           toMm(static_cast<float>(active.dotRadiusPixels) + 5));
+            if (selected) {
+                const auto id = static_cast<std::uint32_t>(*selected);
+                const bool held = simulation->entities()[*selected].state == sim::EntityState::Held;
+                simulation->queue(held ? sim::Command::release(id) : sim::Command::hold(id));
+            }
+        }
+        // Explosion: the radius grows 10 m per second of holding, from 2 m.
+        if (rightDown && onMap) {
+            chargeStart = now;
+            chargeAt = {static_cast<std::int32_t>(toMm(clickX - view.left)),
+                        static_cast<std::int32_t>(toMm(clickY - view.top)), 0};
+        }
+        const std::int32_t charge = static_cast<std::int32_t>(std::min<Uint64>(
+            2000 + (now - chargeStart) / 100'000, static_cast<Uint64>(simulation->config().mapSizeMetres) * 1500));
+        if (rightUp && chargeStart != 0) {
+            simulation->queue(sim::Command::explode(chargeAt.x, chargeAt.y, charge));
+            chargeStart = 0;
         }
 
         entityList(*simulation, selected, static_cast<float>(height));
@@ -336,6 +484,10 @@ int run(const Options& options) {
         SDL_SetRenderDrawColor(renderer, 18, 20, 24, 255);
         SDL_RenderClear(renderer);
         drawMap(renderer, disc, view, *simulation, active.dotRadiusPixels, selected);
+        if (chargeStart != 0) {
+            SDL_SetRenderDrawColor(renderer, 255, 90, 90, 255);
+            drawCircle(renderer, view.toScreen(chargeAt), static_cast<float>(charge) * view.pixelsPerMillimetre);
+        }
         ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), renderer);
 
         ++frame;
@@ -351,6 +503,15 @@ int run(const Options& options) {
         }
         SDL_RenderPresent(renderer);
 
+        // Speed is not part of the simulation, so it applies at once.
+        active.speed = draft.speed;
+        if (panel.command) simulation->queue(*panel.command);
+        if (panel.rewindTo) {
+            simulation->rewindTo(*panel.rewindTo);
+            sentMove = move;  // only a change of keys may overwrite the recording
+            timings.worstMs = 0;
+        }
+
         // Settings changes are applied between frames, and saved before they are used,
         // so that a crash caused by them is followed by a reset to defaults.
         if (panel.apply || panel.reset) {
@@ -365,6 +526,9 @@ int run(const Options& options) {
             rebuild();
         }
         if (panel.apply || panel.reset || panel.restart) {
+            sentMove = std::pair{0, 0};
+            seenLoop = 0;
+            timings.worstMs = 0;
             previous = SDL_GetTicksNS();  // building routes is not simulation time
             owed = 0;
         }

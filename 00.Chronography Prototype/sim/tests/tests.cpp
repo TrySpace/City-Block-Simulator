@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <vector>
 
 #include "pick.h"
@@ -27,15 +28,18 @@ void runLoop(sim::Simulation& s) {
 }
 
 // Every route starts at tick 0, ends on the last tick where it started, has increasing
-// ticks and stays on the map.
+// ticks and stays on the map. Every kind of entity occurs.
 void routesAreWellFormed() {
     for (const std::uint32_t seconds : {1u, 2u, 60u, 600u}) {
         const sim::Simulation s({500, seconds, 7, 200});
         bool ok = true;
+        int kinds[4] = {};
         for (std::size_t i = 0; i < s.entities().size(); ++i) {
             const auto route = s.routeOf(i);
+            ++kinds[static_cast<int>(s.entities()[i].kind)];
             ok = ok && route.size() >= 2 && route.front().tick == 0 && route.back().tick == s.loopTicks() &&
                  route.front().position == route.back().position;
+            ok = ok && (s.entities()[i].kind != sim::EntityKind::StaticObject || route.size() == 2);
             for (std::size_t w = 0; ok && w < route.size(); ++w) {
                 const auto& p = route[w].position;
                 ok = p.x >= 0 && p.x <= 200'000 && p.y >= 0 && p.y <= 200'000 && p.z == 0 &&
@@ -43,68 +47,226 @@ void routesAreWellFormed() {
             }
         }
         CHECK(ok);
+        CHECK(kinds[0] > 0 && kinds[1] > 0 && kinds[2] > 0 && kinds[3] > 0);
     }
 }
 
-void loopsRepeatExactly() {
+// Steps once with the given commands.
+void act(sim::Simulation& s, std::initializer_list<sim::Command> commands) {
+    for (const auto& command : commands) s.queue(command);
+    s.step();
+}
+
+void stepTo(sim::Simulation& s, std::uint32_t tick) {
+    while (s.tick() < tick) s.step();
+}
+
+// Index of the first entity of a kind that is moving at the given tick.
+std::size_t findMover(const sim::Simulation& s, sim::EntityKind kind) {
+    for (std::size_t i = 0; i < s.entities().size(); ++i) {
+        if (s.entities()[i].kind == kind && s.routeOf(i).size() > 6) return i;
+    }
+    return 0;
+}
+
+// A loop of play with movement, a hold, an explosion and a release.
+void playScript(sim::Simulation& s) {
+    const std::int32_t middle = s.config().mapSizeMetres * 500;
+    stepTo(s, 20);
+    act(s, {sim::Command::move(1, 0), sim::Command::hold(3)});
+    stepTo(s, 90);
+    act(s, {sim::Command::move(1, 1)});
+    stepTo(s, 200);
+    act(s, {sim::Command::explode(middle, middle, 40'000)});
+    stepTo(s, 400);
+    act(s, {sim::Command::release(3), sim::Command::move(0, -1)});
+    stepTo(s, 600);
+    act(s, {sim::Command::move(0, 0)});
+}
+
+void quietLoopsRepeat() {
     sim::Simulation a({1000, 60, 1, 200}), b({1000, 60, 1, 200});
     const auto start = a.stateChecksum();
     runLoop(a);
     CHECK(a.tick() == 0);
     CHECK(a.stateChecksum() == start);
+    const auto first = a.lastLoopChecksum();
     for (int i = 0; i < 4; ++i) runLoop(a);
     runLoop(b);
     CHECK(a.loopsCompleted() == 5);
-    CHECK(a.mismatchedLoops() == 0);
-    CHECK(a.firstLoopChecksum() == a.lastLoopChecksum());
-    CHECK(a.firstLoopChecksum() == b.firstLoopChecksum());
+    CHECK(a.mismatches() == 0);
+    CHECK(a.lastLoopChecksum() == first);
+    CHECK(b.lastLoopChecksum() == first);
+    CHECK(a.pastTracks().empty());
 
     sim::Simulation other({1000, 60, 2, 200});
     runLoop(other);
-    CHECK(other.firstLoopChecksum() != a.firstLoopChecksum());
+    CHECK(other.lastLoopChecksum() != first);
 }
 
 // Same numbers on every machine and build type. If this fails after an intended change
-// to routes or hashing, update the value; if nothing changed, determinism is broken.
+// to routes, rules or hashing, update the value; otherwise determinism is broken.
 void knownChecksum() {
     sim::Simulation s({100, 10, 1, 200});
-    runLoop(s);
-    const auto got = s.firstLoopChecksum().value_or(0);
+    stepTo(s, 30);
+    act(s, {sim::Command::explode(100'000, 100'000, 80'000), sim::Command::hold(1)});
+    stepTo(s, 150);
+    act(s, {sim::Command::release(1)});
+    stepTo(s, s.loopTicks() - 1);
+    s.step();
+    const auto got = s.lastLoopChecksum().value_or(0);
     std::printf("reference loop checksum %016llx\n", static_cast<unsigned long long>(got));
-    CHECK(got == 0x381a983aeb019c4aULL);
+    CHECK(got == 0x42d5de8392b54883ULL);
 }
 
-void seekingEqualsStepping() {
-    const sim::SimConfig config{1000, 20, 3, 200};
-    sim::Simulation stepped(config), sought(config);
+// What was done in one loop is done again by a past self in every later loop.
+void interferenceReplays() {
+    sim::Simulation s({1000, 30, 3, 200});
+    std::vector<std::uint64_t> recorded;
+    playScript(s);
+    runLoop(s);  // wraps: the script is now a past self
+    const auto played = s.lastLoopChecksum();
+    CHECK(s.pastTracks().size() == 1);
+
+    sim::Simulation again({1000, 30, 3, 200});
+    playScript(again);
+    while (again.loopsCompleted() == 0) again.step();
+    CHECK(again.lastLoopChecksum() == played);
+
+    // Replay loops, with no new input, reproduce the world and the past self's path.
+    for (int loop = 0; loop < 3; ++loop) {
+        while (s.loopsCompleted() < static_cast<std::uint32_t>(loop + 2)) s.step();
+    }
+    CHECK(s.mismatches() == 0);
+    CHECK(s.pastTracks().size() == 1);
+    stepTo(s, 500);
+    CHECK(s.avatars()[0].position == sim::avatarPositionAt(s.config(), s.pastTracks()[0], 500));
+
+    // A second version adds to the first; the next quiet loop repeats both.
+    act(s, {sim::Command::explode(50'000, 50'000, 30'000)});
+    const std::uint32_t loop = s.loopsCompleted();
+    while (s.loopsCompleted() < loop + 3) s.step();
+    CHECK(s.pastTracks().size() == 2);
+    CHECK(s.mismatches() == 0);
+}
+
+void holdAndReturn() {
+    sim::Simulation s({400, 60, 5, 200}), plan({400, 60, 5, 200});
+    const std::size_t i = findMover(s, sim::EntityKind::Npc);
+    const auto id = static_cast<std::uint32_t>(i);
+    stepTo(s, 100);
+    act(s, {sim::Command::hold(id)});
+    const auto where = s.positions()[i];
+    stepTo(s, 160);
+    CHECK(s.entities()[i].state == sim::EntityState::Held);
+    CHECK(s.positions()[i] == where);
+
+    act(s, {sim::Command::release(id)});
+    CHECK(s.entities()[i].state == sim::EntityState::Returning);
+    const std::uint32_t meet = s.motionOf(i).to.tick;
+    CHECK(meet > s.tick() && meet < s.loopTicks());
+    stepTo(s, meet);
+    stepTo(plan, meet);
+    CHECK(s.entities()[i].state == sim::EntityState::Neutral);
+    CHECK(s.positions()[i] == plan.positions()[i]);
+    stepTo(s, meet + 200);
+    stepTo(plan, meet + 200);
+    CHECK(s.positions()[i] == plan.positions()[i]);
+}
+
+void explosions() {
+    sim::Simulation s({2000, 60, 5, 200});
+    stepTo(s, 50);
+    const std::vector<sim::Vec3i> before(s.positions().begin(), s.positions().end());
+    const sim::Vec3i centre{100'000, 100'000, 0};
+    act(s, {sim::Command::explode(centre.x, centre.y, 30'000)});
+    bool onlyInside = true;
+    int hit = 0;
+    for (std::size_t i = 0; i < s.entities().size(); ++i) {
+        const bool inside = sim::distance(centre, before[i]) <= 30'000;
+        hit += inside;
+        onlyInside = onlyInside && (s.entities()[i].state == sim::EntityState::Knocked) == inside;
+    }
+    CHECK(onlyInside);
+    CHECK(hit > 50);
+    stepTo(s, 50 + sim::kKnockTicks + sim::kStunTicks + 2);
+    bool asExpected = true;
+    for (std::size_t i = 0; i < s.entities().size(); ++i) {
+        if (sim::distance(centre, before[i]) > 30'000) continue;
+        const auto kind = s.entities()[i].kind;
+        const bool object = kind == sim::EntityKind::StaticObject || kind == sim::EntityKind::RollingObject;
+        const auto state = s.entities()[i].state;
+        asExpected = asExpected && (object ? state == sim::EntityState::Displaced
+                                           : state == sim::EntityState::Returning ||
+                                                 state == sim::EntityState::Neutral);
+    }
+    CHECK(asExpected);
+}
+
+// Rewinding and playing on gives exactly what happened the first time.
+void rewindReplays() {
+    const sim::SimConfig config{1000, 30, 3, 200};
+    sim::Simulation s(config);
+    playScript(s);
+    runLoop(s);  // one past self exists
+    while (s.tick() != 0) s.step();
+    playScript(s);
+    std::vector<std::uint64_t> states(s.loopTicks(), 0);
+    sim::Simulation reference = s;  // carries on without ever rewinding
+    for (std::uint32_t t = reference.tick() + 1; t < reference.loopTicks(); ++t) {
+        reference.step();
+        states[t] = reference.stateChecksum();
+    }
+
     bool same = true;
-    for (std::uint32_t t = 1; t < stepped.loopTicks(); ++t) {
-        stepped.step();
-        if (t % 37 == 0 || t == stepped.loopTicks() - 1) {
-            sought.seek(t);
-            same = same && sought.stateChecksum() == stepped.stateChecksum();
-        }
+    stepTo(s, 800);
+    for (const std::uint32_t target : {799u, 700u, 450u, 201u, 150u, 149u, 21u, 1u, 0u}) {
+        s.rewindTo(target);
+        same = same && s.tick() == target;
+        stepTo(s, 800);
+        same = same && s.stateChecksum() == states[800];
     }
     CHECK(same);
+    stepTo(s, s.loopTicks() - 1);
+    CHECK(s.stateChecksum() == states[s.loopTicks() - 1]);
+    s.step();
+    reference.step();
+    CHECK(s.lastLoopChecksum() == reference.lastLoopChecksum());
+    CHECK(s.mismatches() == 0);
+}
 
-    // Stepping on after a seek, across the loop end, stays in agreement.
-    sought.seek(111);
-    stepped.seek(111);
-    for (int i = 0; i < 1000; ++i) {
-        sought.step();
-        same = same && (stepped.step(), sought.stateChecksum() == stepped.stateChecksum());
-    }
-    CHECK(same);
+// New input after a rewind rewrites the live log only; finished tracks stay as recorded,
+// so a redone stretch can be compared with the original and rejoin it.
+void redoAndSync() {
+    sim::Simulation s({50, 30, 1, 200});
+    stepTo(s, 10);
+    act(s, {sim::Command::move(1, 0)});
+    stepTo(s, 400);
+    act(s, {sim::Command::move(0, 0)});
+    stepTo(s, 500);
+    s.rewindTo(100);
+    act(s, {sim::Command::move(0, 1)});
+    CHECK(s.liveTrack().commands.size() == 2);
+    while (s.loopsCompleted() == 0) s.step();
 
-    // A loop that was jumped into gets no checksum; the next full one does.
-    sim::Simulation partial(config);
-    partial.seek(5);
-    for (std::uint32_t t = 5; t < partial.loopTicks(); ++t) partial.step();
-    CHECK(!partial.firstLoopChecksum());
-    runLoop(partial);
-    sim::Simulation full(config);
-    runLoop(full);
-    CHECK(partial.firstLoopChecksum() == full.firstLoopChecksum());
+    const sim::Track original = s.pastTracks()[0];
+    sim::Track redo = original;  // walk around an obstacle, then sprint-free detour of equal length
+    redo.commands = {original.commands[0]};
+    const auto add = [&](std::uint32_t tick, int x, int y) {
+        auto command = sim::Command::move(x, y);
+        command.tick = tick;
+        redo.commands.push_back(command);
+    };
+    add(20, 0, -1);
+    add(30, 0, 1);
+    add(40, 1, 0);
+    add(original.commands[1].tick, original.commands[1].moveX, original.commands[1].moveY);
+    const auto& config = s.config();
+    CHECK(sim::avatarPositionAt(config, redo, 35) != sim::avatarPositionAt(config, original, 35));
+    // 20 ticks were spent going up and down, so the redo trails the original by 20 ticks.
+    CHECK(sim::avatarPositionAt(config, redo, 90).y == sim::avatarPositionAt(config, original, 90).y);
+    CHECK(sim::avatarPositionAt(config, redo, 90).x ==
+          sim::avatarPositionAt(config, original, 90).x - 20 * sim::kPlayerStep);
 }
 
 void entityCountKeepsRoutes() {
@@ -130,6 +292,7 @@ void settingsAndCrashRecovery() {
     changed.sim = {12'345, 90, 42, 300};
     changed.dotRadiusPixels = 5;
     changed.vsync = false;
+    changed.speed = 8;
     CHECK(viewer::saveSettings(file, changed));
     CHECK(viewer::saveSettings(file, changed));  // overwriting an existing file works
     CHECK(viewer::loadSettings(file) == changed);
@@ -166,9 +329,13 @@ void picking() {
 
 int main() {
     routesAreWellFormed();
-    loopsRepeatExactly();
+    quietLoopsRepeat();
     knownChecksum();
-    seekingEqualsStepping();
+    interferenceReplays();
+    holdAndReturn();
+    explosions();
+    rewindReplays();
+    redoAndSync();
     entityCountKeepsRoutes();
     settingsAndCrashRecovery();
     picking();

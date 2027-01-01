@@ -36,3 +36,6 @@ Properties like:
 - Home - Coords of entry
 - Workplace - Coords of entry
 - Relationships (Lists of, Partner, Friends, Acquaintance)-IDs
+- Safe spaces - Places to fall back on after trauma (home, work, friends, safe spaces in the area), see [CONSEQUENCES.md](CONSEQUENCES.md#replanning-after-trauma)
+
+NPCs will eventually have a lot of different properties, linked to each other and to places in complex graphs.

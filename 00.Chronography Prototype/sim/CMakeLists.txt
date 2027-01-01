@@ -1,4 +1,4 @@
-# Chronography Prototype, stage 1.
+# Chronography Prototype, stage 2.
 # Targets: sim_core (library), sim_settings (JSON settings), sim_tests, sim_bench, sim_viewer.
 cmake_minimum_required(VERSION 3.28)
 project(chronography_sim LANGUAGES C CXX)
@@ -23,7 +23,7 @@ FetchContent_Declare(nlohmann_json
 FetchContent_MakeAvailable(nlohmann_json)
 
 # The simulation itself. No UI, graphics, engine or file dependencies.
-add_library(sim_core STATIC core/src/simulation.cpp core/src/routes.cpp)
+add_library(sim_core STATIC core/src/simulation.cpp core/src/routes.cpp core/src/player.cpp)
 target_include_directories(sim_core PUBLIC core/include)
 target_compile_options(sim_core PRIVATE ${SIM_WARNINGS})
 

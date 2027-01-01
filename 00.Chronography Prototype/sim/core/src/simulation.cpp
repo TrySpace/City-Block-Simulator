@@ -15,6 +15,17 @@ inline std::uint64_t mix(std::uint64_t hash, std::uint32_t value) {
     return (hash ^ value) * 0x100000001B3ULL;
 }
 
+inline std::uint64_t mix(std::uint64_t hash, const Vec3i& p) {
+    hash = mix(hash, static_cast<std::uint32_t>(p.x));
+    hash = mix(hash, static_cast<std::uint32_t>(p.y));
+    return mix(hash, static_cast<std::uint32_t>(p.z));
+}
+
+// Speed for getting back to the plan, mm per tick.
+std::int64_t returnSpeed(EntityKind kind) { return kind == EntityKind::Creature ? 133 : 100; }
+
+bool isObject(EntityKind kind) { return kind == EntityKind::StaticObject || kind == EntityKind::RollingObject; }
+
 }  // namespace
 
 SimConfig clamped(SimConfig config) {
@@ -24,11 +35,18 @@ SimConfig clamped(SimConfig config) {
     return config;
 }
 
-std::string entityName(std::uint32_t id) {
+std::string entityName(std::uint32_t id, EntityKind kind) {
     static constexpr std::array<const char*, 16> kNames = {
         "Ada", "Bram", "Cleo", "Dov", "Esme", "Finn", "Gita", "Hugo",
         "Ines", "Jonas", "Kaya", "Lior", "Mina", "Noor", "Otto", "Pia"};
-    return std::string(kNames[id % kNames.size()]) + " " + std::to_string(id);
+    const std::string number = " " + std::to_string(id);
+    switch (kind) {
+        case EntityKind::Creature: return "Creature" + number;
+        case EntityKind::StaticObject: return "Object" + number;
+        case EntityKind::RollingObject: return "Tube" + number;
+        case EntityKind::Npc: break;
+    }
+    return kNames[id % kNames.size()] + number;
 }
 
 Simulation::Simulation(const SimConfig& config)
@@ -36,13 +54,13 @@ Simulation::Simulation(const SimConfig& config)
     entities_.resize(config_.entityCount);
     cursors_.resize(config_.entityCount);
     positions_.resize(config_.entityCount);
+    motions_.resize(config_.entityCount);
     for (std::uint32_t id = 0; id < config_.entityCount; ++id) {
         const auto first = static_cast<std::uint32_t>(waypoints_.size());
-        appendRoute(config_, id, waypoints_);
-        entities_[id] = {id, first, static_cast<std::uint32_t>(waypoints_.size()) - first, EntityState::Neutral};
+        const EntityKind kind = appendRoute(config_, id, waypoints_);
+        entities_[id] = {id, first, static_cast<std::uint32_t>(waypoints_.size()) - first, EntityState::Neutral, kind};
     }
-    trace_ = kHashStart;
-    placeAll();
+    resetToStart();
 }
 
 std::span<const Waypoint> Simulation::routeOf(std::size_t index) const {
@@ -50,63 +68,243 @@ std::span<const Waypoint> Simulation::routeOf(std::size_t index) const {
     return std::span<const Waypoint>(waypoints_).subspan(entity.firstWaypoint, entity.waypointCount);
 }
 
-void Simulation::placeAll() {
+Vec3i Simulation::plannedPosition(std::size_t index, std::uint32_t tick) const {
+    const auto route = routeOf(index);
+    const std::uint32_t segment = segmentAt(route, tick);
+    return tween(route[segment], route[segment + 1], tick);
+}
+
+void Simulation::resetToStart() {
+    tick_ = 0;
+    trace_ = kHashStart;
     for (std::size_t i = 0; i < entities_.size(); ++i) {
-        const auto route = routeOf(i);
-        cursors_[i] = segmentAt(route, tick_);
-        positions_[i] = tween(route[cursors_[i]], route[cursors_[i] + 1], tick_);
+        entities_[i].state = EntityState::Neutral;
+        cursors_[i] = 0;
+        positions_[i] = waypoints_[entities_[i].firstWaypoint].position;
+    }
+    avatars_.assign(past_.size() + 1, Avatar{spawnPoint(config_), 0, 0, kHashStart});
+    next_.assign(past_.size() + 1, 0);
+}
+
+void Simulation::queue(const Command& command) { pending_.push_back(command); }
+
+void Simulation::apply(const Command& command, std::size_t track) {
+    const auto id = static_cast<std::size_t>(command.a);
+    switch (command.type) {
+        case CommandType::Move:
+            avatars_[track].moveX = command.moveX;
+            avatars_[track].moveY = command.moveY;
+            break;
+        case CommandType::Hold:
+            if (id >= entities_.size()) break;
+            entities_[id].state = EntityState::Held;
+            motions_[id] = {{tick_, positions_[id]}, {tick_, positions_[id]}};
+            break;
+        case CommandType::Release:
+            if (id < entities_.size() && entities_[id].state == EntityState::Held) startReturn(id);
+            break;
+        case CommandType::Explode: explode(command); break;
+    }
+}
+
+void Simulation::explode(const Command& command) {
+    const Vec3i centre{command.a, command.b, 0};
+    const std::int64_t radius = command.c;
+    const std::int32_t edge = config_.mapSizeMetres * 1000;
+    for (std::size_t i = 0; i < entities_.size(); ++i) {
+        const Vec3i from = positions_[i];
+        const std::int64_t away = distance(centre, from);
+        if (away > radius) continue;
+        // Thrown outwards, further the closer to the centre, at most 5 metres.
+        const std::int64_t push = std::min<std::int64_t>(radius - away, 5000);
+        const std::int64_t dx = away == 0 ? 1 : static_cast<std::int64_t>(from.x) - centre.x;
+        const std::int64_t dy = away == 0 ? 0 : static_cast<std::int64_t>(from.y) - centre.y;
+        const std::int64_t length = away == 0 ? 1 : away;
+        const Vec3i to{static_cast<std::int32_t>(std::clamp<std::int64_t>(from.x + dx * push / length, 0, edge)),
+                       static_cast<std::int32_t>(std::clamp<std::int64_t>(from.y + dy * push / length, 0, edge)),
+                       from.z};
+        entities_[i].state = EntityState::Knocked;
+        motions_[i] = {{tick_, from}, {tick_ + kKnockTicks, to}};
+    }
+}
+
+// Finds the earliest tick on which the entity can be where its plan says, running in a
+// straight line, and moves it there. If it cannot even get home before the loop ends, it
+// heads for home and stays "Returning" until the loop restarts.
+void Simulation::startReturn(std::size_t index) {
+    constexpr std::uint32_t kStride = 5;  // how finely meeting times are tried
+    const Vec3i here = positions_[index];
+    const std::int64_t speed = returnSpeed(entities_[index].kind);
+    const auto route = routeOf(index);
+    entities_[index].state = EntityState::Returning;
+
+    std::uint32_t segment = segmentAt(route, tick_);
+    for (std::uint32_t meet = tick_; meet < loopTicks_;) {
+        meet = std::min(meet + kStride, loopTicks_);
+        while (route[segment + 1].tick < meet) ++segment;
+        const Vec3i there = tween(route[segment], route[segment + 1], meet);
+        if (distance(here, there) <= speed * (meet - tick_)) {
+            motions_[index] = {{tick_, here}, {meet, there}};
+            return;
+        }
+    }
+    const Vec3i home = route.back().position;
+    const auto needed = static_cast<std::uint32_t>(distance(here, home) / speed + 1);
+    motions_[index] = {{tick_, here}, {std::max(tick_ + needed, loopTicks_ + 1), home}};
+}
+
+void Simulation::updateEntity(std::size_t i) {
+    Entity& entity = entities_[i];
+    const Motion& motion = motions_[i];
+    switch (entity.state) {
+        case EntityState::Neutral: {
+            const Waypoint* route = waypoints_.data() + entity.firstWaypoint;
+            std::uint32_t cursor = cursors_[i];
+            // Move on to the next segment once its end tick is reached (never past the last one).
+            if (tick_ >= route[cursor + 1].tick && cursor + 2 < entity.waypointCount) cursors_[i] = ++cursor;
+            positions_[i] = tween(route[cursor], route[cursor + 1], tick_);
+            break;
+        }
+        case EntityState::Returning:
+            positions_[i] = tween(motion.from, motion.to, tick_);
+            if (tick_ == motion.to.tick) {
+                entity.state = EntityState::Neutral;
+                cursors_[i] = segmentAt(routeOf(i), tick_);
+            }
+            break;
+        case EntityState::Knocked:
+            positions_[i] = tick_ < motion.to.tick ? tween(motion.from, motion.to, tick_) : motion.to.position;
+            if (isObject(entity.kind)) {
+                if (tick_ >= motion.to.tick) entity.state = EntityState::Displaced;
+            } else if (tick_ >= motion.to.tick + kStunTicks) {
+                startReturn(i);
+            }
+            break;
+        case EntityState::Held:
+        case EntityState::Displaced: break;
     }
 }
 
 void Simulation::step() {
     ++tick_;
+
+    // 1. New live input replaces whatever the live log still held from this tick on.
+    if (!pending_.empty()) {
+        auto& log = live_.commands;
+        while (!log.empty() && log.back().tick >= tick_) log.pop_back();
+        next_.back() = std::min(next_.back(), log.size());
+        for (Command command : pending_) {
+            command.tick = tick_;
+            log.push_back(command);
+        }
+        pending_.clear();
+    }
+
+    // 2. Every version of the player acts, oldest first, so the latest interaction wins.
+    for (std::size_t t = 0; t < avatars_.size(); ++t) {
+        const Track& track = t < past_.size() ? past_[t] : live_;
+        while (next_[t] < track.commands.size() && track.commands[next_[t]].tick == tick_) {
+            apply(track.commands[next_[t]++], t);
+        }
+    }
+
+    // 3. The world and the players move.
     std::uint64_t hash = mix(trace_, tick_);
     for (std::size_t i = 0; i < entities_.size(); ++i) {
-        const Waypoint* route = waypoints_.data() + entities_[i].firstWaypoint;
-        std::uint32_t cursor = cursors_[i];
-        // Move on to the next segment once its end tick is reached (never past the last one).
-        if (tick_ >= route[cursor + 1].tick && cursor + 2 < entities_[i].waypointCount) {
-            cursors_[i] = ++cursor;
-        }
-        const Vec3i position = tween(route[cursor], route[cursor + 1], tick_);
-        positions_[i] = position;
-        hash = mix(hash, static_cast<std::uint32_t>(position.x));
-        hash = mix(hash, static_cast<std::uint32_t>(position.y));
-        hash = mix(hash, static_cast<std::uint32_t>(position.z));
-        hash = mix(hash, static_cast<std::uint32_t>(entities_[i].state));
+        updateEntity(i);
+        hash = mix(mix(hash, positions_[i]), static_cast<std::uint32_t>(entities_[i].state));
     }
     trace_ = hash;
-
-    if (tick_ < loopTicks_) return;
-
-    // End of the loop: close the checksum and start over.
-    if (traceComplete_) {
-        lastLoop_ = trace_;
-        if (!firstLoop_) firstLoop_ = trace_;
-        else if (*firstLoop_ != trace_) ++mismatched_;
+    for (Avatar& avatar : avatars_) {
+        walk(config_, avatar);
+        avatar.pathHash = mix(avatar.pathHash, avatar.position);
     }
-    ++loopsCompleted_;
-    tick_ = 0;
-    trace_ = kHashStart;
-    traceComplete_ = true;
-    placeAll();
+
+    if (tick_ == loopTicks_) finishLoop();
+    else if (tick_ % kSnapshotInterval == 0) takeSnapshot();
 }
 
-void Simulation::seek(std::uint32_t tick) {
-    tick_ = tick % loopTicks_;
-    trace_ = kHashStart;
-    traceComplete_ = tick_ == 0;
-    placeAll();
+void Simulation::finishLoop() {
+    // A loop without new interference must repeat the previous loop exactly.
+    const bool interfered = std::any_of(live_.commands.begin(), live_.commands.end(),
+                                        [](const Command& c) { return c.touchesWorld(); });
+    if (!interfered && lastLoop_ && *lastLoop_ != trace_) ++mismatches_;
+    lastLoop_ = trace_;
+    for (std::size_t t = 0; t < past_.size(); ++t) {
+        if (avatars_[t].pathHash != past_[t].pathHash) ++mismatches_;
+    }
+
+    if (!live_.commands.empty()) {
+        live_.loop = loopsCompleted_;
+        live_.pathHash = avatars_.back().pathHash;
+        past_.push_back(std::move(live_));
+        live_ = {};
+    }
+    ++loopsCompleted_;
+    snapshots_.clear();
+    resetToStart();
+}
+
+void Simulation::takeSnapshot() {
+    Snapshot snapshot{tick_, trace_, {}, avatars_};
+    for (std::size_t i = 0; i < entities_.size(); ++i) {
+        if (entities_[i].state != EntityState::Neutral) {
+            snapshot.disturbed.push_back({static_cast<std::uint32_t>(i), entities_[i].state, motions_[i]});
+        }
+    }
+    snapshots_.push_back(std::move(snapshot));
+}
+
+void Simulation::restore(const Snapshot& snapshot) {
+    resetToStart();
+    tick_ = snapshot.tick;
+    trace_ = snapshot.trace;
+    avatars_ = snapshot.avatars;
+    for (std::size_t i = 0; i < entities_.size(); ++i) {
+        const auto route = routeOf(i);
+        cursors_[i] = segmentAt(route, tick_);
+        positions_[i] = tween(route[cursors_[i]], route[cursors_[i] + 1], tick_);
+    }
+    for (const Disturbed& d : snapshot.disturbed) {
+        entities_[d.id].state = d.state;
+        motions_[d.id] = d.motion;
+        const Motion& m = d.motion;
+        positions_[d.id] = d.state == EntityState::Held ? m.from.position
+                           : tick_ < m.to.tick          ? tween(m.from, m.to, tick_)
+                                                        : m.to.position;
+    }
+    for (std::size_t t = 0; t < next_.size(); ++t) {
+        const auto& log = (t < past_.size() ? past_[t] : live_).commands;
+        next_[t] = static_cast<std::size_t>(
+            std::upper_bound(log.begin(), log.end(), tick_,
+                             [](std::uint32_t tick, const Command& c) { return tick < c.tick; }) -
+            log.begin());
+    }
+}
+
+void Simulation::rewindTo(std::uint32_t target) {
+    if (target >= tick_) return;
+    pending_.clear();
+    while (!snapshots_.empty() && snapshots_.back().tick > target) snapshots_.pop_back();
+    if (snapshots_.empty()) resetToStart();
+    else restore(snapshots_.back());
+    while (tick_ < target) step();
+}
+
+std::size_t Simulation::snapshotBytes() const {
+    std::size_t bytes = 0;
+    for (const Snapshot& s : snapshots_) {
+        bytes += sizeof(Snapshot) + s.disturbed.size() * sizeof(Disturbed) + s.avatars.size() * sizeof(Avatar);
+    }
+    return bytes;
 }
 
 std::uint64_t Simulation::stateChecksum() const {
     std::uint64_t hash = mix(kHashStart, tick_);
     for (std::size_t i = 0; i < entities_.size(); ++i) {
-        hash = mix(hash, static_cast<std::uint32_t>(positions_[i].x));
-        hash = mix(hash, static_cast<std::uint32_t>(positions_[i].y));
-        hash = mix(hash, static_cast<std::uint32_t>(positions_[i].z));
-        hash = mix(hash, static_cast<std::uint32_t>(entities_[i].state));
+        hash = mix(mix(hash, positions_[i]), static_cast<std::uint32_t>(entities_[i].state));
     }
+    for (const Avatar& avatar : avatars_) hash = mix(hash, avatar.position);
     return hash;
 }
 

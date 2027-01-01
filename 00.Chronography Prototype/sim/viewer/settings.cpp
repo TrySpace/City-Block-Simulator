@@ -37,6 +37,7 @@ Settings loadSettings(const std::filesystem::path& file, const Settings& fallbac
     readNumber<std::uint64_t>(json, "seed", settings.sim.seed, 0, UINT64_MAX);
     readNumber(json, "mapSizeMetres", settings.sim.mapSizeMetres, sim::kMinMapMetres, sim::kMaxMapMetres);
     readNumber(json, "dotRadiusPixels", settings.dotRadiusPixels, 1, 12);
+    readNumber(json, "speed", settings.speed, 1, 32);
     if (const auto found = json.find("vsync"); found != json.end() && found->is_boolean()) {
         settings.vsync = found->get<bool>();
     }
@@ -47,7 +48,7 @@ bool saveSettings(const std::filesystem::path& file, const Settings& settings) {
     const nlohmann::ordered_json json = {
         {"entityCount", settings.sim.entityCount}, {"loopSeconds", settings.sim.loopSeconds},
         {"seed", settings.sim.seed},               {"mapSizeMetres", settings.sim.mapSizeMetres},
-        {"dotRadiusPixels", settings.dotRadiusPixels}, {"vsync", settings.vsync}};
+        {"dotRadiusPixels", settings.dotRadiusPixels}, {"vsync", settings.vsync}, {"speed", settings.speed}};
 
     // Write beside the target, then swap in, so a crash cannot leave half a file.
     std::filesystem::path temporary = file;

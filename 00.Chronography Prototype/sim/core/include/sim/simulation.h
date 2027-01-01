@@ -1,4 +1,5 @@
-// The looping simulation: owns all entities and advances them one fixed tick at a time.
+// The looping simulation: the planned world, the interferences, and every version of the
+// player, advanced one fixed tick at a time.
 #pragma once
 
 #include <cstdint>
@@ -7,25 +8,34 @@
 #include <string>
 #include <vector>
 
+#include "sim/player.h"
 #include "sim/types.h"
 
 namespace sim {
 
-// Display name of an entity. Derived from the id, so no name storage is needed yet.
-std::string entityName(std::uint32_t id);
+inline constexpr std::uint32_t kSnapshotInterval = 5 * kTicksPerSecond;
+inline constexpr std::uint32_t kKnockTicks = kTicksPerSecond / 2;  // flight after an explosion
+inline constexpr std::uint32_t kStunTicks = 2 * kTicksPerSecond;   // lying still after landing
+
+// Display name of an entity. Derived from the id and kind, so no name storage is needed.
+std::string entityName(std::uint32_t id, EntityKind kind);
 
 class Simulation {
 public:
     // Generates all routes and places every entity at tick 0. The config is clamped first.
     explicit Simulation(const SimConfig& config);
 
-    // Advances one tick. On reaching the end of the loop the loop checksum is closed
-    // and the simulation is back at tick 0 when this returns.
+    // Records a command of the live player. It takes effect on the next step(). If the
+    // loop was rewound, the live player's previously recorded later commands are dropped.
+    void queue(const Command& command);
+
+    // Advances one tick: commands, entities, players. On reaching the end of the loop the
+    // live input log becomes a past self and the simulation is back at tick 0.
     void step();
 
-    // Jumps directly to a tick (wrapped into the loop). The loop in progress is then
-    // incomplete and gets no checksum, unless the target is tick 0.
-    void seek(std::uint32_t tick);
+    // Goes back to an earlier tick of the current loop, from the nearest snapshot, by
+    // replaying the input log. Later ticks are ignored. Queued commands are discarded.
+    void rewindTo(std::uint32_t tick);
 
     const SimConfig& config() const { return config_; }
     std::uint32_t tick() const { return tick_; }
@@ -36,33 +46,71 @@ public:
     // Current positions, same order as entities().
     std::span<const Vec3i> positions() const { return positions_; }
     std::span<const Waypoint> routeOf(std::size_t index) const;
+    const Motion& motionOf(std::size_t index) const { return motions_[index]; }
 
-    // Hash of the state at the current tick (tick, positions, entity states).
+    // One avatar per past self (same order as pastTracks()), then the live player last.
+    std::span<const Avatar> avatars() const { return avatars_; }
+    std::span<const Track> pastTracks() const { return past_; }
+    const Track& liveTrack() const { return live_; }
+
+    // Hash of the current state (tick, entities, players).
     std::uint64_t stateChecksum() const;
-    // Hash over the state of every tick of a complete loop: first and most recent one.
-    std::optional<std::uint64_t> firstLoopChecksum() const { return firstLoop_; }
+    // Hash over the entities on every tick of the last complete loop.
     std::optional<std::uint64_t> lastLoopChecksum() const { return lastLoop_; }
-    // Complete loops whose checksum differed from the first. Anything above 0 is a bug.
-    std::uint32_t mismatchedLoops() const { return mismatched_; }
+    // Loops that should have repeated the previous one but did not, plus replayed past
+    // selves that left their recorded path. Anything above 0 is a bug.
+    std::uint32_t mismatches() const { return mismatches_; }
+
+    std::size_t snapshotCount() const { return snapshots_.size(); }
+    std::size_t snapshotBytes() const;
 
 private:
-    void placeAll();  // positions and segment cursors for tick_, by binary search
+    struct Disturbed {
+        std::uint32_t id;
+        EntityState state;
+        Motion motion;
+    };
+    // The state after a tick. Entities that follow their plan are not stored: their state
+    // follows from the route and the tick, so only disturbed entities take space.
+    struct Snapshot {
+        std::uint32_t tick;
+        std::uint64_t trace;
+        std::vector<Disturbed> disturbed;
+        std::vector<Avatar> avatars;
+    };
+
+    void resetToStart();             // tick 0, everyone on plan, players at spawn
+    void restore(const Snapshot&);
+    void takeSnapshot();
+    void finishLoop();
+    void apply(const Command&, std::size_t track);
+    void startReturn(std::size_t index);  // plan the way back from where it is now
+    void explode(const Command&);
+    void updateEntity(std::size_t index);
+    Vec3i plannedPosition(std::size_t index, std::uint32_t tick) const;
 
     SimConfig config_;
     std::uint32_t loopTicks_ = 0;
     std::uint32_t tick_ = 0;
     std::uint32_t loopsCompleted_ = 0;
-    std::uint32_t mismatched_ = 0;
+    std::uint32_t mismatches_ = 0;
 
     // All arrays are indexed by entity, except waypoints_ which is shared.
     std::vector<Entity> entities_;
     std::vector<Waypoint> waypoints_;
-    std::vector<std::uint32_t> cursors_;  // current segment, relative to the route start
+    std::vector<std::uint32_t> cursors_;  // current route segment, only used while Neutral
     std::vector<Vec3i> positions_;
+    std::vector<Motion> motions_;         // only meaningful while not Neutral
 
-    std::uint64_t trace_ = 0;  // running hash of the loop in progress
-    bool traceComplete_ = true;
-    std::optional<std::uint64_t> firstLoop_, lastLoop_;
+    std::vector<Track> past_;
+    Track live_;
+    std::vector<Avatar> avatars_;         // past_.size() + 1
+    std::vector<std::size_t> next_;       // per track, the next command to replay
+    std::vector<Command> pending_;        // queued live commands
+    std::vector<Snapshot> snapshots_;     // of the current loop, in tick order
+
+    std::uint64_t trace_ = 0;             // running hash of the loop in progress
+    std::optional<std::uint64_t> lastLoop_;
 };
 
 }  // namespace sim

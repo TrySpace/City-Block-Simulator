@@ -101,7 +101,11 @@ We can test and experiment to simulate different degrees and types of affect we 
 A freshly unsnatched NPC might panic based on the context or their personality type. This would be a second order affect that the player caused and their panic might influence other NPCs or it might affect the job they were supposed to be doing.
 For example a NPC should be watching a gate or monitor, but then either he gets snatched, or someone else gets snatched and distracts him by his panic after getting unsnatched
 
-## Stage Eight - Optimization
+## Stage Eight - Consequences & Replanning
+Once the deterministic work is in place, we test consequences: when an event is traumatic enough, like an explosion, an NPC replans their whole day. At the very least they leave the affected area, and if their home is outside it they go there. Other places to fall back on are described in `../CONSEQUENCES.md`.
+A replanned day has to stay deterministic, so that it repeats in every loop. Measure what it costs when many NPCs replan at once.
+
+## Stage Nine - Optimization
 Another optimization pass. Push the sim to its limits. Try to see if half of NPCs are panicking, what if all of them are? What if we randomly set status on all NPCs? What cascading effects will certain actions have?
 Look into coarse-grained parallelism and other strategies to utilize multi-cores without creating a debugging nightmare.
 Monitor and report.

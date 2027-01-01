@@ -26,7 +26,7 @@ What gets recorded is listed in [ARCHITECTURE.md](ARCHITECTURE.md#state-recordin
 ## Ghost Replays as Autonomous Entities
 - Each restart of the time-period instantiates a new ghost player entity that runs their respective recorded data like position and their interactions.
 - Recorded ghosts cannot be interacted with directly, and what they acted on is marked as touched.
-- Recorded ghosts leave behind a bubble-trail of where they have been, which limits the current player's scope of interference. Bubbles are impenetrable by default; see [MECHANICS.md](MECHANICS.md#time-bubbles).
+- Recorded ghosts leave behind a bubble-trail of where they have been, which limits the current player's scope of interference. You can enter a bubble's space as long as you change nothing; changing something causes a time rift, see [MECHANICS.md](MECHANICS.md#time-rifts).
 
 ## Conflicts and Reconciliation
 The idea: you can always change things, as long as the conflict can be resolved.

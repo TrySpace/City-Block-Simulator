@@ -6,6 +6,12 @@ Generally most light interference results in a delay in their normal schedule, w
 - Detour
 - Cancel
 
+## Replanning after trauma
+When the trauma is great enough, for example being caught in an explosion, an NPC replans their whole day.
+- At the very least they get out of the affected area.
+- If their home is outside that area, they go there.
+- NPCs will eventually have many different things to fall back on: safe spaces in the area, a personal safe space like home or work, friends, and so on.
+
 ## Examples
 - Startled or distracted
   - The schedule is slightly delayed, with minimal impact on further actions

@@ -4,5 +4,6 @@
   "seed": 1,
   "mapSizeMetres": 200,
   "dotRadiusPixels": 3,
-  "vsync": true
+  "vsync": true,
+  "speed": 1
 }

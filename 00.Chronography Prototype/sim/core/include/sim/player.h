@@ -1,0 +1,40 @@
+// The player and the record of what each version of the player did.
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+#include "sim/types.h"
+
+namespace sim {
+
+inline constexpr std::int32_t kPlayerStep = 83;          // mm per tick along one axis (2.5 m/s)
+inline constexpr std::int32_t kPlayerDiagonalStep = 59;  // mm per tick per axis when moving diagonally
+
+// The input log of one loop of play: the source of truth for one version of the player.
+// A finished track is never edited, so that a later redo of part of it can always be
+// compared with, and rejoin, the original.
+struct Track {
+    std::uint32_t loop = 0;          // loop number it was recorded in
+    std::vector<Command> commands;   // in tick order
+    std::uint64_t pathHash = 0;      // hash of the positions walked, to verify each replay
+};
+
+// The body of one version of the player while a loop runs.
+struct Avatar {
+    Vec3i position;
+    std::int8_t moveX = 0, moveY = 0;
+    std::uint64_t pathHash = 0;
+};
+
+// Where every version of the player starts: the middle of the map.
+Vec3i spawnPoint(const SimConfig& config);
+
+// Moves an avatar one tick in its current direction, staying on the map.
+void walk(const SimConfig& config, Avatar& avatar);
+
+// Where the player of a track is at the end of `tick`, computed from the inputs alone.
+// Used to check whether a redone track is back in sync with its original.
+Vec3i avatarPositionAt(const SimConfig& config, const Track& track, std::uint32_t tick);
+
+}  // namespace sim
