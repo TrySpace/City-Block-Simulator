@@ -91,6 +91,15 @@ struct Motion {
 };
 static_assert(sizeof(Motion) == 32);
 
+// What someone is where they work, and what that pays.
+enum class Position : std::uint8_t { Ceo = 0, Manager = 1, Specialist = 2, Staff = 3, Assistant = 4 };
+enum class PayLevel : std::uint8_t { Low = 0, Middle = 1, High = 2 };
+struct Job {
+    Position position = Position::Staff;
+    int company = -1;  // the workplace: a thing of the map, or a place on open ground; -1: their own
+};
+PayLevel payOf(Position);
+
 // Something a version of the player did. Commands are the only outside influence on the
 // world, so the config plus all commands reproduce every tick exactly.
 enum class CommandType : std::uint8_t { Move = 0, Hold = 1, Release = 2, Explode = 3 };

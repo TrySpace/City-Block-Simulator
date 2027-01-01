@@ -272,6 +272,10 @@ std::span<const std::uint32_t> incidentPeople(const sim::Simulation& sim, std::s
     return incident.involved;
 }
 
+constexpr const char* kPositionNames[] = {"CEO", "Manager", "Specialist", "Staff", "Assistant"};
+constexpr const char* kPayNames[] = {"low", "middle", "high"};
+const char* nameOf(sim::Position position) { return kPositionNames[static_cast<int>(position)]; }
+
 // The symbol of a building, by what it is for.
 const viewer::Pattern& placeMark(sim::Role role) {
     static const viewer::Pattern marks[sim::kRoleCount] = {
@@ -1544,6 +1548,11 @@ void entityProfile(const sim::Simulation& sim, const Inspect& look, std::size_t 
         if (work >= 0) siteLink(sim, look, work, "Works at: ");
         else if (type.atHome) ImGui::TextUnformatted("Works from home");
         else ImGui::TextDisabled("No workplace");
+        if (const sim::Job* job = sim.jobOf(i)) {
+            const std::string company = job->company < 0 ? "their own" : sim.companyName(job->company);
+            ImGui::Text("Job: %s (%s)", nameOf(job->position), company.c_str());
+            ImGui::Text("Pay: %s", kPayNames[static_cast<int>(sim::payOf(job->position))]);
+        }
         if (school >= 0) siteLink(sim, look, school, "Studies at: ");
 
         std::vector<std::size_t> friends;
@@ -1627,6 +1636,7 @@ void siteProfile(const sim::Simulation& sim, const Inspect& look, SiteRegulars& 
     const sim::TypeInfo& type = sim.types()[number];
     ImGui::SeparatorText(viewer::siteName(sim, site).c_str());
     typeButtons(sim, look, number);
+    if (type.role == sim::Role::Work) ImGui::Text("Company: %s", sim.companyName(site).c_str());
     const sim::MapThing* thing = sim.map() ? &sim.map()->things[static_cast<std::size_t>(site)] : nullptr;
     if (thing && thing->floors) ImGui::Text("Floors: %d", thing->floors);
     if (type.solid) ImGui::TextUnformatted("Cannot be walked through.");
@@ -1676,7 +1686,27 @@ void siteProfile(const sim::Simulation& sim, const Inspect& look, SiteRegulars& 
         coming("Coming later this loop", look.comers.later, look.view.comingLater, kLaterColour);
     }
     list("Lives here", regulars.residents);
-    list("Works here", regulars.workers);
+    if (!regulars.workers.empty()) {
+        // By position, the head of the company first.
+        std::vector<std::size_t> workers = regulars.workers;
+        std::stable_sort(workers.begin(), workers.end(), [&](std::size_t a, std::size_t b) {
+            const sim::Job *x = sim.jobOf(a), *y = sim.jobOf(b);
+            return x && y && x->position < y->position;
+        });
+        const bool open = ImGui::TreeNodeEx("Works here", workers.size() <= 12 ? ImGuiTreeNodeFlags_DefaultOpen : 0,
+                                            "Works here (%zu)", workers.size());
+        if (ImGui::IsItemHovered()) look.crowd = workers;
+        if (open) {
+            const bool boxed = beginList("##workers", workers.size());
+            for (const std::size_t i : workers) {
+                const sim::Job* job = sim.jobOf(i);
+                const std::string before = job ? std::string(nameOf(job->position)) + "  " : std::string();
+                entityLink(sim, look, i, before.c_str());
+            }
+            if (boxed) ImGui::EndChild();
+            ImGui::TreePop();
+        }
+    }
     list("Studies here", regulars.students);
     if (type.role != sim::Role::None) {
         std::vector<std::size_t> here;

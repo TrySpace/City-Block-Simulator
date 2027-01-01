@@ -23,6 +23,7 @@ struct MapThing {
     std::uint32_t residents = 0;  // homes: how many people live here, relative to other homes
     std::uint8_t floors = 0;  // a building that can be entered, with this many floors
     std::uint8_t level = 0;   // stairs and lifts: the floor the first point is on
+    std::string name;         // a given name (of a company); made up if empty
 };
 
 inline constexpr std::int32_t kFloorHeight = 3'000;  // mm

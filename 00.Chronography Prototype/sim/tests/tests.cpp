@@ -1,6 +1,9 @@
 // Determinism and behaviour tests. Runs without a window; exit code 0 means all passed.
 
 #include <cstdio>
+#include <string>
+#include <set>
+#include <map>
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
@@ -378,6 +381,36 @@ void comersWork() {
     for (int site = 0; site < viewer::siteCount(s); ++site) {
         CHECK(viewer::comersTo(s, plans, site).next.size() == nextAt[static_cast<std::size_t>(site)]);
     }
+}
+
+// Everyone whose occupation works has a job, each company has one head, and the same world
+// gives the same jobs and names.
+void jobsWork() {
+    const sim::SimConfig config{1000, 60, 1, 120, 1};
+    sim::Simulation s(config), again(config);
+    std::map<int, int> heads, people;
+    int jobs = 0;
+    for (std::size_t i = 0; i < s.entities().size(); ++i) {
+        const sim::Job* job = s.jobOf(i);
+        CHECK((job != nullptr) == (again.jobOf(i) != nullptr));
+        if (!job) continue;
+        ++jobs;
+        CHECK(s.entities()[i].kind == sim::EntityKind::Npc);
+        CHECK(job->position == again.jobOf(i)->position && job->company == again.jobOf(i)->company);
+        if (job->company < 0) continue;
+        ++people[job->company];
+        heads[job->company] += job->position == sim::Position::Ceo;
+    }
+    std::printf("jobs: %d in %zu companies, e.g. %s\n", jobs, people.size(),
+                people.empty() ? "" : s.companyName(people.begin()->first).c_str());
+    CHECK(jobs > 0 && !people.empty());
+    std::set<std::string> names;
+    for (const auto& [company, count] : people) {
+        CHECK(heads[company] == 1);
+        names.insert(s.companyName(company));
+        CHECK(!s.companyName(company).empty() && s.companyName(company) == again.companyName(company));
+    }
+    CHECK(names.size() == people.size());
 }
 
 void mapsWork() {
@@ -1041,6 +1074,7 @@ int main() {
     mapsWork();
     incidentsWork();
     comersWork();
+    jobsWork();
     floorsWork();
     inspectionWorks();
     interferenceReplays();

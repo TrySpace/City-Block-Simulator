@@ -68,6 +68,7 @@ Simulation::Simulation(const SimConfig& config, std::shared_ptr<const Taxonomy> 
                          (*types_)[type].kind, Condition::Healthy, type};
     }
     makeFriends();
+    makeJobs();
     resetToStart();
     makeIncidents();
 }
@@ -83,6 +84,7 @@ void Simulation::layOut() {
         if (type.role == Role::None) continue;
         const auto addPlace = [&](const Vec3i& at, std::uint32_t residents) {
             places_.push_back({thing.type, at});
+            placeThing_.push_back(static_cast<int>(&thing - data.things.data()));
             anchors_.push_back(nav_->addAnchor(at));
             if (type.role == Role::Home) {
                 homes_.push_back(anchors_.back());

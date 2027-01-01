@@ -131,6 +131,9 @@ public:
     const std::shared_ptr<const Taxonomy>& sharedTypes() const { return types_; }
     // Display name, derived from the type and id, so no name storage is needed.
     std::string nameOf(std::size_t index) const;
+    // The job of an NPC whose occupation works; null for everyone else.
+    const Job* jobOf(std::size_t index) const { return jobs_[index] ? &*jobs_[index] : nullptr; }
+    std::string companyName(int company) const;
     // How the entity feels: Mood bits.
     std::uint8_t moodOf(std::size_t index) const { return moods_[index]; }
     // What its plan has it about right now, whether or not it is following the plan.
@@ -172,6 +175,7 @@ private:
     void happen(const Incident&);
     bool living(std::size_t index) const { return (*types_)[entities_[index].type].living; }
     void makeFriends();              // friend circles of three NPCs, from the seed
+    void makeJobs();                 // positions and pay, from the seed (jobs.cpp)
     void seekCare(std::size_t index);
     // Walks to a target, round whatever is in the way; on arrival the entity rests.
     void walkTo(std::size_t index, const Vec3i& target, std::int64_t speed, EntityState state);
@@ -204,6 +208,8 @@ private:
     std::vector<Motion> motions_;         // only meaningful while not Neutral
     std::vector<std::array<std::uint32_t, 2>> friends_;
     std::vector<Place> places_;
+    std::vector<int> placeThing_;  // on a map: the thing each place belongs to
+    std::vector<std::optional<Job>> jobs_;
     std::shared_ptr<const MapData> generated_;  // of a random map
     std::shared_ptr<Nav> nav_;       // only on a map; a copy of the world shares it
     std::vector<int> anchors_, homes_, sights_;

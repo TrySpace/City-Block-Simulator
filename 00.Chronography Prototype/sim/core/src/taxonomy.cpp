@@ -54,6 +54,7 @@ bool Taxonomy::addMap(std::string_view text, std::string& error) {
                 return false;
             }
             thing.residents = std::min(entry.value("residents", 0u), 100'000u);
+            thing.name = entry.value("name", std::string());
             thing.floors = static_cast<std::uint8_t>(std::min(entry.value("floors", 0u), std::uint32_t{kMaxFloors}));
             thing.level = static_cast<std::uint8_t>(std::min(entry.value("level", 0u), std::uint32_t{kMaxFloors - 2}));
             if (entry.contains("line")) {
