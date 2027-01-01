@@ -24,6 +24,7 @@ The words used in this project. Add a term here when it becomes established.
 - **Site:** a building or piece of terrain that can be selected.
 - **Itinerary:** an entity's day as the destinations it goes between, without the corners on the way.
 - **Daily routine / stress routine:** one scaled day per loop, or off and back every minute to load the simulation.
+- **Event of the day:** something that happens in a loop without the player (a crash, an explosion, someone falling ill), the same every loop unless prevented.
 - **Anchor:** a destination many walk to (a door, a park), for which the way is worked out once (a flow field).
 - **NPC:** a humanoid that follows a schedule.
 - **Schedule / route:** what an entity is predetermined to do during a loop.

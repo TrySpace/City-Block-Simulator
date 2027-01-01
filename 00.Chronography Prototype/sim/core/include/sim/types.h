@@ -44,7 +44,8 @@ inline constexpr int kActivityCount = 5;
 enum Mood : std::uint8_t {
     kShaken = 1,      // caught in a blast and survived
     kDistressed = 2,  // saw a death
-    kGrieving = 4,    // a friend died
+    kGrieving = 4,    // a friend died, or some other bad news
+    kSick = 8,        // something they ate, or they collapsed
 };
 
 // What an entity is doing right now.
@@ -130,6 +131,7 @@ struct SimConfig {
     std::int32_t mapSizeMetres = 200;  // a predefined map brings its own
     std::uint32_t map = 0;             // 0: open ground with random places, else Taxonomy::maps()[map - 1]
     std::uint32_t routine = kDailyRoutine;
+    std::uint32_t events = 0;          // 1: things happen during a daily routine (incidents.cpp)
     friend bool operator==(const SimConfig&, const SimConfig&) = default;
 };
 

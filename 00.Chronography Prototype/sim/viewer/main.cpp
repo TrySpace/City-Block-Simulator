@@ -213,7 +213,9 @@ struct MoodStyle {
 };
 constexpr MoodStyle kMoodStyles[] = {{sim::kShaken, "shaken", {255, 225, 90, 255}},
                                      {sim::kDistressed, "distressed", {255, 140, 40, 255}},
-                                     {sim::kGrieving, "grieving", {190, 110, 255, 255}}};
+                                     {sim::kGrieving, "grieving", {190, 110, 255, 255}},
+                                     {sim::kSick, "sick", {140, 220, 60, 255}}};
+constexpr int kMoodCount = 4;
 
 constexpr const char* kActivityNames[sim::kActivityCount] = {"at home", "working", "studying", "shopping",
                                                              "free time"};
@@ -221,6 +223,22 @@ constexpr const char* kActivityNames[sim::kActivityCount] = {"at home", "working
 const char* nameOf(sim::Condition condition) {
     static constexpr const char* kNames[] = {"healthy", "injured", "dead"};
     return kNames[static_cast<int>(condition)];
+}
+
+std::string incidentText(const sim::Simulation& sim, const sim::Incident& incident) {
+    const auto place = [&] {
+        const int site = incident.place < 0 ? -1 : viewer::siteOfPlace(sim, incident.place);
+        return site < 0 ? std::string() : " at " + viewer::siteName(sim, site);
+    };
+    const auto who = [&] { return sim.nameOf(incident.subject); };
+    switch (incident.kind) {
+        case sim::IncidentKind::CarCrash: return "Car crash (" + who() + ")";
+        case sim::IncidentKind::GasExplosion: return "Gas explosion" + place();
+        case sim::IncidentKind::FoodPoisoning: return "Bad lunch" + place();
+        case sim::IncidentKind::Collapse: return who() + " collapses";
+        case sim::IncidentKind::BadNews: return who() + " gets bad news";
+    }
+    return "?";
 }
 
 // The symbol of a building, by what it is for.
@@ -249,20 +267,16 @@ struct Filter {
     friend bool operator==(const Filter&, const Filter&) = default;
     bool active() const { return !picks.empty(); }
     bool has(const Pick& pick) const { return std::find(picks.begin(), picks.end(), pick) != picks.end(); }
-    // Picking again takes it off. Picks of one kind widen the selection (either), picks of
-    // different kinds narrow it (both).
+    // Picking again takes it off. Every pick has to be met, so each one narrows the selection.
     void toggle(const Pick& pick) {
         if (std::erase(picks, pick) == 0) picks.push_back(pick);
     }
-    // True if the picks speak only of types and one of them takes in this one: then the
+    // True if the picks speak only of types and every one takes in this one: then the
     // buildings and things of that type are part of the selection.
     bool covers(const sim::Taxonomy& types, std::uint8_t type) const {
-        bool any = false;
-        for (const Pick& pick : picks) {
-            if (pick.by != By::Type) return false;
-            any = any || types.isA(type, static_cast<std::uint8_t>(pick.value));
-        }
-        return any;
+        return active() && std::all_of(picks.begin(), picks.end(), [&](const Pick& pick) {
+                   return pick.by == By::Type && types.isA(type, static_cast<std::uint8_t>(pick.value));
+               });
     }
 };
 
@@ -284,12 +298,8 @@ bool matches(const sim::Simulation& sim, std::size_t i, const Pick& pick) {
     return true;
 }
 bool matches(const sim::Simulation& sim, std::size_t i, const Filter& filter) {
-    // Every kind that was picked from has to be met by one of its picks.
-    return std::all_of(filter.picks.begin(), filter.picks.end(), [&](const Pick& pick) {
-        return std::any_of(filter.picks.begin(), filter.picks.end(), [&](const Pick& other) {
-            return other.group() == pick.group() && matches(sim, i, other);
-        });
-    });
+    return std::all_of(filter.picks.begin(), filter.picks.end(),
+                       [&](const Pick& pick) { return matches(sim, i, pick); });
 }
 
 std::string pickName(const sim::Simulation& sim, const Pick& pick) {
@@ -312,8 +322,7 @@ std::string pickName(const sim::Simulation& sim, const Pick& pick) {
     return "?";
 }
 
-// What is picked, as tags that can be taken off one by one: picks of one kind are joined by
-// "or", the kinds by "and".
+// What is picked, as tags that can be taken off one by one.
 void selectionTags(const sim::Simulation& sim, Filter& filter) {
     std::vector<Pick> picks = filter.picks;
     std::stable_sort(picks.begin(), picks.end(), [](const Pick& a, const Pick& b) { return a.group() < b.group(); });
@@ -321,7 +330,7 @@ void selectionTags(const sim::Simulation& sim, Filter& filter) {
     const float gap = ImGui::GetStyle().ItemSpacing.x;
     for (std::size_t i = 0; i < picks.size(); ++i) {
         const std::string text = pickName(sim, picks[i]) + "  x";
-        const char* joint = i == 0 ? nullptr : picks[i].group() == picks[i - 1].group() ? "or" : "and";
+        const char* joint = i == 0 ? nullptr : "and";
         const float wide = ImGui::CalcTextSize(text.c_str()).x + 2 * ImGui::GetStyle().FramePadding.x +
                            (joint ? ImGui::CalcTextSize(joint).x + gap : 0);
         if (i != 0 && ImGui::GetItemRectMax().x + gap + wide < edge) ImGui::SameLine();
@@ -338,6 +347,41 @@ void selectionTags(const sim::Simulation& sim, Filter& filter) {
         if (ImGui::GetItemRectMax().x + gap + 70 < edge) ImGui::SameLine();
         if (ImGui::SmallButton("clear all")) filter = {};
     }
+}
+
+// Whether anything could ever be both. Someone has one occupation and one breed, and is in
+// one physical state, doing one thing; feelings pile up.
+bool canBeBoth(const sim::Taxonomy& types, const Pick& a, const Pick& b) {
+    if (a == b) return true;
+    if (a.by == By::Avatar || b.by == By::Avatar) return false;  // a version of you is only that
+    if (a.by > b.by) return canBeBoth(types, b, a);
+    const auto number = [](const Pick& p) { return static_cast<std::uint8_t>(p.value); };
+    const bool ofType = a.by == By::Type || a.by == By::Variant;
+    if (a.by == b.by) {
+        if (a.by == By::Type) return types.isA(number(a), number(b)) || types.isA(number(b), number(a));
+        return a.by == By::Mood;
+    }
+    if (a.by == By::Type && b.by == By::Variant) return types.isA(number(b), number(a));
+    if (!ofType) return true;
+    // Is there anything of the type that the other pick can be said of?
+    if (b.by == By::Activity) {
+        const std::uint8_t npc = types.find("npc");
+        return types.isA(number(a), npc) || types.isA(npc, number(a));
+    }
+    for (std::size_t t = 0; t < types.size(); ++t) {
+        const auto type = static_cast<std::uint8_t>(t);
+        if (types[type].simulated && types[type].living && types.isA(type, number(a))) return true;
+    }
+    return false;
+}
+
+// The pick already made that rules this one out, if any.
+const Pick* rulingOut(const sim::Taxonomy& types, const Filter& filter, const Pick& pick) {
+    if (filter.has(pick)) return nullptr;
+    for (const Pick& other : filter.picks) {
+        if (!canBeBoth(types, other, pick)) return &other;
+    }
+    return nullptr;
 }
 
 void drawPattern(SDL_Renderer* renderer, const viewer::Pattern& pattern, SDL_FPoint c, float radius, SDL_Color colour) {
@@ -447,6 +491,20 @@ void drawBlasts(SDL_Renderer* renderer, const MapView& view, const sim::Simulati
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
     for (const sim::Track& track : sim.echoTracks()) draw(track);
     draw(sim.liveTrack());
+    // And those that go off by themselves. A car that was stopped in time does not.
+    sim::Track own;
+    for (const sim::Incident& incident : sim.incidents()) {
+        if (incident.kind == sim::IncidentKind::CarCrash) {
+            if (sim.entities()[incident.subject].state == sim::EntityState::Held) continue;
+        } else if (incident.kind != sim::IncidentKind::GasExplosion) {
+            continue;
+        }
+        const sim::Vec3i where = incident.where;
+        sim::Command blast = sim::Command::explode(where.x, where.y, incident.radius, sim::floorOf(where));
+        blast.tick = incident.tick;
+        own.commands.push_back(blast);
+    }
+    draw(own);
 }
 
 using Path = std::vector<sim::Vec3i>;
@@ -787,7 +845,7 @@ struct Counts {
     std::vector<std::vector<int>> variants;  // per type
     int condition[3] = {};
     int state[10] = {};
-    int mood[3] = {};
+    int mood[4] = {};
     int activity[sim::kActivityCount] = {};
 };
 
@@ -808,7 +866,7 @@ Counts countAll(const sim::Simulation& sim) {
         }
         if (types[e.type].living) ++counts.condition[static_cast<int>(e.condition)];
         ++counts.state[static_cast<int>(e.state)];
-        for (int m = 0; m < 3; ++m) counts.mood[m] += (sim.moodOf(i) & kMoodStyles[m].mood) != 0;
+        for (int m = 0; m < kMoodCount; ++m) counts.mood[m] += (sim.moodOf(i) & kMoodStyles[m].mood) != 0;
         if (e.kind == sim::EntityKind::Npc) ++counts.activity[static_cast<int>(sim.activityOf(i))];
     }
     // A map lists everything that stands on it; open ground has only its places.
@@ -829,6 +887,7 @@ Counts countAll(const sim::Simulation& sim) {
 class Legend {
 public:
     void draw(const sim::Simulation& sim, Filter& filter, float top, float height) {
+        taxonomy_ = &sim.types();
         ImGui::SetNextWindowPos({0, top});
         ImGui::SetNextWindowSize({kListWidth, height});
         ImGui::Begin("Legend (click to highlight)", nullptr,
@@ -838,7 +897,7 @@ public:
         if (filter.active()) {
             selectionTags(sim, filter);
         } else {
-            ImGui::TextDisabled("Click rows to select; several add up.");
+            ImGui::TextDisabled("Click rows to select; all tags must match.");
         }
         ImGui::Separator();
         ImGui::BeginChild("tree");  // scrolls under the tags
@@ -863,6 +922,11 @@ public:
                     if (c == 2) lines(viewer::crossMark(), at, 6, kDeadMark);
                 });
             }
+            leaf(counted(kMoodStyles[3].name, counts.mood[3]).c_str(), filter, {By::Mood, sim::kSick},
+                 [](ImVec2 at) {
+                     ImGui::GetWindowDrawList()->AddRectFilled({at.x - 3, at.y - 3}, {at.x + 3, at.y + 3},
+                                                               colour(kMoodStyles[3].colour));
+                 });
             for (const auto state : {sim::EntityState::Held, sim::EntityState::Knocked, sim::EntityState::Displaced}) {
                 stateLeaf(counts, state, filter);
             }
@@ -915,28 +979,38 @@ private:
     };
 
     // A row that opens and closes. Clicking its text picks it, if it stands for something.
-    static bool branch(const char* id, const std::string& text, Filter& filter, const std::optional<Pick>& pick, bool open) {
+    bool branch(const char* id, const std::string& text, Filter& filter, const std::optional<Pick>& pick, bool open) {
         ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanAvailWidth;
         if (pick) flags |= ImGuiTreeNodeFlags_OpenOnArrow;
         if (pick && filter.has(*pick)) flags |= ImGuiTreeNodeFlags_Selected;
         if (open) flags |= ImGuiTreeNodeFlags_DefaultOpen;
+        // Greyed out: nothing can be this and what is picked already.
+        const bool never = pick && rulingOut(*taxonomy_, filter, *pick);
+        if (never) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
         const bool expanded = ImGui::TreeNodeEx(id, flags, "%s", text.c_str());
-        if (pick && ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) filter.toggle(*pick);
+        if (never) ImGui::PopStyleColor();
+        if (pick && ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen() && !rulingOut(*taxonomy_, filter, *pick)) {
+            filter.toggle(*pick);
+        }
         return expanded;
     }
 
     template <typename Symbol>
-    static void leaf(const char* text, Filter& filter, const Pick& pick, Symbol symbol) {
+    void leaf(const char* text, Filter& filter, const Pick& pick, Symbol symbol) {
         const float indent = ImGui::GetTreeNodeToLabelSpacing();
         const ImVec2 at = ImGui::GetCursorScreenPos();
         ImGui::PushID(static_cast<int>(pick.by) * 100000 + pick.value * 100 + pick.variant);
-        if (ImGui::Selectable("##row", filter.has(pick))) filter.toggle(pick);
+        const bool never = rulingOut(*taxonomy_, filter, pick) != nullptr;
+        if (ImGui::Selectable("##row", filter.has(pick), never ? ImGuiSelectableFlags_Disabled : 0)) {
+            filter.toggle(pick);
+        }
         ImGui::PopID();
         symbol(ImVec2{at.x + indent / 2 + 2, at.y + ImGui::GetTextLineHeight() / 2});
-        ImGui::GetWindowDrawList()->AddText({at.x + indent + 4, at.y}, ImGui::GetColorU32(ImGuiCol_Text), text);
+        ImGui::GetWindowDrawList()->AddText({at.x + indent + 4, at.y},
+                                            ImGui::GetColorU32(never ? ImGuiCol_TextDisabled : ImGuiCol_Text), text);
     }
 
-    static void stateLeaf(const Counts& counts, sim::EntityState state, Filter& filter) {
+    void stateLeaf(const Counts& counts, sim::EntityState state, Filter& filter) {
         const StatusStyle& style = styleOf(state);
         const char* name = state == sim::EntityState::Neutral     ? "following plan"
                            : state == sim::EntityState::Returning ? "returning (new route)"
@@ -946,7 +1020,7 @@ private:
              [&style](ImVec2 at) { lines(style.pattern, at, 5, style.colour); });
     }
 
-    static void typeNode(const sim::Taxonomy& types, const Counts& counts, std::uint8_t number, Filter& filter,
+    void typeNode(const sim::Taxonomy& types, const Counts& counts, std::uint8_t number, Filter& filter,
                          bool open = false) {
         const sim::TypeInfo& type = types[number];
         const Pick pick{By::Type, number};
@@ -971,6 +1045,8 @@ private:
         }
         ImGui::TreePop();
     }
+
+    const sim::Taxonomy* taxonomy_ = nullptr;  // of the world being drawn
 };
 
 enum ListColumn { kColumnName, kColumnX, kColumnY, kColumnStatus };
@@ -1150,6 +1226,7 @@ struct Inspect {
     std::optional<sim::Command>& command;
     std::vector<std::size_t>& crowd;  // filled by hovering the head of a list
     std::vector<int>& crowdSites;
+    const sim::Taxonomy& types;
     int hoverStop = -1;  // for screenshots
     bool hoverFirst = false;  // likewise: as if the first list were hovered
 
@@ -1227,8 +1304,13 @@ void pickButton(const Inspect& look, const char* text, const Pick& pick) {
         ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x) {
         ImGui::SameLine();
     }
+    const Pick* against = rulingOut(look.types, look.picked, pick);
+    ImGui::BeginDisabled(against != nullptr);
     if (ImGui::SmallButton(text)) look.picked.toggle(pick);
-    ImGui::SetItemTooltip("%s", on ? "Picked in the legend: click to drop it" : "Pick this in the legend");
+    ImGui::EndDisabled();
+    ImGui::SetItemTooltip("%s", on        ? "Picked in the legend: click to drop it"
+                                : against ? "Cannot be both this and what is picked"
+                                          : "Pick this in the legend");
     ImGui::PopID();
     if (on) ImGui::PopStyleColor();
 }
@@ -1347,6 +1429,19 @@ void entityProfile(const sim::Simulation& sim, const Inspect& look, std::size_t 
         ImGui::PopID();
     }
 
+    // What the day has in store for them, if nobody interferes.
+    for (std::size_t n = 0; n < sim.incidents().size(); ++n) {
+        const sim::Incident& incident = sim.incidents()[n];
+        if (std::find(incident.involved.begin(), incident.involved.end(), i) == incident.involved.end()) continue;
+        const std::string text = "! " + clockText(incident.tick) + "  " + incidentText(sim, incident);
+        ImGui::PushID(static_cast<int>(n));
+        ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(255, 170, 40, 255));
+        ImGui::Selectable(text.c_str());
+        ImGui::PopStyleColor();
+        if (ImGui::IsItemHovered()) look.spot = incident.where;
+        ImGui::PopID();
+    }
+
     ImGui::SeparatorText("Details");
     ImGui::Text("At %.1f, %.1f  floor %d  (id %u)", p.x / 1000.0, p.y / 1000.0, sim::floorOf(p), entity.id);
     // Every corner of the way: seldom wanted, so closed to begin with.
@@ -1452,6 +1547,7 @@ void inspectTab(const sim::Simulation& sim, const Inspect& look, SiteRegulars& r
 
 // What the side panel asks the main loop to do.
 struct PanelResult {
+    std::optional<std::uint32_t> seek;  // go to this tick
     bool apply = false;  // settings in `draft` should be used
     bool reset = false;  // go back to defaults
     std::optional<int> scenario;
@@ -1640,6 +1736,36 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
     }
 }
 
+// What is going to happen by itself. Hovering a row marks where and who; clicking it goes
+// to just before.
+void eventList(const sim::Simulation& sim, const Inspect& look, viewer::Settings& draft, PanelResult& result) {
+    if (!section("Events of the day", viewer::kEvents, draft)) return;
+    bool on = draft.sim.events != 0;
+    if (ImGui::Checkbox("Things happen (restarts the world)", &on)) {
+        draft.sim.events = on ? 1 : 0;
+        result.apply = true;
+    }
+    if (sim.incidents().empty()) {
+        ImGui::TextDisabled(draft.sim.routine == sim::kStressRoutine ? "None in a stress test." : "None.");
+    }
+    for (std::size_t n = 0; n < sim.incidents().size(); ++n) {
+        const sim::Incident& incident = sim.incidents()[n];
+        const std::string text = std::string(sim.tick() >= incident.tick ? "done " : "     ") +
+                                 clockText(incident.tick) + "  " + incidentText(sim, incident);
+        ImGui::PushID(static_cast<int>(n));
+        if (ImGui::Selectable(text.c_str())) {
+            constexpr std::uint32_t kLead = 2 * sim::kTicksPerSecond;
+            result.seek = incident.tick > kLead ? incident.tick - kLead : 0;
+        }
+        if (ImGui::IsItemHovered() || (look.hoverFirst && look.crowd.empty())) {
+            look.spot = incident.where;
+            look.crowd.assign(incident.involved.begin(), incident.involved.end());
+            if (incident.place >= 0) look.hoveredSite = viewer::siteOfPlace(sim, incident.place);
+        }
+        ImGui::PopID();
+    }
+}
+
 // The right-hand panel, one column: the debug controls, and under them what is looked into.
 // `reveal` opens the inspector and brings it into view.
 PanelResult sidePanel(const sim::Simulation& sim, viewer::Settings& draft, const viewer::Settings& active,
@@ -1650,6 +1776,7 @@ PanelResult sidePanel(const sim::Simulation& sim, viewer::Settings& draft, const
     ImGui::TextColored({0.4f, 1, 0.5f, 1}, "Version %s  -  %s build", CHRONO_VERSION, CHRONO_BUILD);
     if (recovered) ImGui::TextColored({1, 0.6f, 0.3f, 1}, "Last run ended unexpectedly: defaults loaded.");
     debugSections(sim, draft, active, timings, zoom, sessionNote, result);
+    eventList(sim, look, draft, result);
     if (reveal) draft.openSections |= 1 << viewer::kInspect;
     const float top = ImGui::GetCursorPosY();
     if (section("Inspect", viewer::kInspect, draft)) inspectTab(sim, look, regulars);
@@ -1781,6 +1908,15 @@ Transport timeBar(const sim::Simulation& sim, bool& paused, int& speed, float x,
     };
     for (const sim::Track& track : sim.echoTracks()) mark(track);
     mark(sim.liveTrack());
+    // Orange: what happens by itself, told when the mouse is on its mark.
+    for (const sim::Incident& incident : sim.incidents()) {
+        const float px = xAt(incident.tick);
+        draw->AddTriangleFilled({px - 6, barBottom}, {px + 6, barBottom}, {px, barBottom - 10},
+                                IM_COL32(255, 170, 40, 255));
+        if (ImGui::IsMouseHoveringRect({px - 6, barBottom - 10}, {px + 6, barBottom})) {
+            ImGui::SetTooltip("%s", incidentText(sim, incident).c_str());
+        }
+    }
 
     draw->AddLine({xAt(now), barTop - 2}, {xAt(now), barBottom + 2}, IM_COL32(255, 255, 255, 255), 2);
     ImGui::End();
@@ -2143,7 +2279,7 @@ int run(const Options& options) {
         crowdSites.clear();
         const Inspect look{selected,  selectedSite, hovered,   hoveredSite, spot,
                            litSite,   picked,       command,   crowd,       crowdSites,
-                           options.hoverStop, options.hoverList};
+                           simulation->types(), options.hoverStop, options.hoverList};
         const PanelResult panel = sidePanel(*simulation, draft, active, look, regulars, reveal, timings, recovered,
                                             camera.zoom, sessionNote, static_cast<float>(width) - kPanelWidth,
                                             static_cast<float>(height));
@@ -2159,7 +2295,17 @@ int run(const Options& options) {
                                                            simulation->loopTicks(), 5)));
             }
         }
-        const bool anyAffected = std::any_of(affected.begin(), affected.end(), [&](std::uint32_t t) { return t != 0 && t <= simulation->tick(); });
+        // Things that happen by themselves fade nothing: that starts with what a player does.
+        const auto played = [&](const sim::Track& track) {
+            return std::any_of(track.commands.begin(), track.commands.end(), [&](const sim::Command& c) {
+                return c.touchesWorld() && c.tick <= simulation->tick();
+            });
+        };
+        const bool anyAffected =
+            (played(simulation->liveTrack()) ||
+             std::any_of(simulation->echoTracks().begin(), simulation->echoTracks().end(), played)) &&
+            std::any_of(affected.begin(), affected.end(),
+                        [&](std::uint32_t t) { return t != 0 && t <= simulation->tick(); });
         drawMap(renderer, disc, view, *simulation, active.dotRadiusPixels, selected, hovered,
                 {active.allPaths, active.echoPaths ? &echoPaths : nullptr, static_cast<float>(active.pathWidth),
                  static_cast<float>(active.echoPathWidth),
@@ -2208,10 +2354,10 @@ int run(const Options& options) {
             viewer::saveSettings(saved, active);
         }
         if (command) simulation->queue(*command);
-        if (seek && *seek != simulation->tick()) {
+        if (const auto wanted = panel.seek ? panel.seek : seek; wanted && *wanted != simulation->tick()) {
             // Not past a blast that is still waiting its turn.
-            simulation->jumpTowards(std::min(*seek, scenario.nextTick(*simulation) - 1));
-            while (simulation->tick() < *seek) advance();
+            simulation->jumpTowards(std::min(*wanted, scenario.nextTick(*simulation) - 1));
+            while (simulation->tick() < *wanted) advance();
             owed = 0;
             previous = SDL_GetTicksNS();  // seeking takes time that is not to be caught up
             sentMove = move;  // only a change of keys may overwrite the recording
@@ -2231,7 +2377,8 @@ int run(const Options& options) {
             viewer::saveSettings(saved, active);
             SDL_SetRenderVSync(renderer, active.vsync ? 1 : 0);
             if (panel.reset || next.sim.seed != old.sim.seed || next.sim.mapSizeMetres != old.sim.mapSizeMetres ||
-                next.sim.map != old.sim.map || next.sim.routine != old.sim.routine) {
+                next.sim.map != old.sim.map || next.sim.routine != old.sim.routine ||
+                next.sim.events != old.sim.events) {
                 if (!(next.sim == old.sim)) {
                     restart(active.sim);
                     restarted = true;
@@ -2259,6 +2406,7 @@ int run(const Options& options) {
         } else if (panel.scenario) {
             sim::SimConfig config = active.sim;
             config.loopSeconds = viewer::kScenarioSeconds;
+            config.events = 0;  // a scenario shows its own events only
             restart(config);
         }
         if (panel.blasts > 0) {

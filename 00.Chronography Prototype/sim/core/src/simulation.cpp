@@ -36,6 +36,7 @@ SimConfig clamped(SimConfig config) {
     config.entityCount = std::clamp(config.entityCount, kMinEntities, kMaxEntities);
     config.loopSeconds = std::clamp(config.loopSeconds, kMinLoopSeconds, kMaxLoopSeconds);
     config.routine = std::min(config.routine, kStressRoutine);
+    config.events = std::min(config.events, 1u);
     config.mapSizeMetres = std::clamp(config.mapSizeMetres, kMinMapMetres, kMaxMapMetres);
     return config;
 }
@@ -67,6 +68,7 @@ Simulation::Simulation(const SimConfig& config, std::shared_ptr<const Taxonomy> 
     }
     makeFriends();
     resetToStart();
+    makeIncidents();
 }
 
 // A map's buildings and parks are places. Each gets a door: outside the side that is nearest
@@ -523,6 +525,11 @@ void Simulation::step() {
             log.push_back(command);
         }
         pending_.clear();
+    }
+
+    // What happens by itself comes first, so that a player's doing of the same tick wins.
+    for (const Incident& incident : incidents_) {
+        if (incident.tick == tick_) happen(incident);
     }
 
     // 2. Every version of the player acts, oldest first, so the latest interaction wins.

@@ -7,11 +7,11 @@
 
 namespace viewer {
 
-enum Section { kPerformance, kVisuals, kWorld, kTemplates, kSession, kControls, kInspect };
-inline constexpr int kDefaultSections = 1 << kPerformance | 1 << kWorld | 1 << kTemplates | 1 << kInspect;
+enum Section { kPerformance, kVisuals, kWorld, kTemplates, kSession, kControls, kInspect, kEvents };
+inline constexpr int kDefaultSections = 1 << kPerformance | 1 << kWorld | 1 << kTemplates | 1 << kInspect | 1 << kEvents;
 
 struct Settings {
-    sim::SimConfig sim;
+    sim::SimConfig sim{.events = 1};  // in the game things happen; tests ask for it
     int dotRadiusPixels = 3;  // 1..12
     bool vsync = true;
     int playerSpeed = 40;  // tenths of a metre per second, 10..150

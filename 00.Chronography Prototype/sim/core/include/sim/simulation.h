@@ -30,6 +30,19 @@ inline constexpr std::int32_t kWitnessReach = 15'000;  // how far outside a blas
 inline constexpr std::uint32_t kNoFriend = 0xFFFFFFFF;
 
 
+// Something that happens in a day without any player.
+enum class IncidentKind : std::uint8_t { CarCrash, GasExplosion, FoodPoisoning, Collapse, BadNews };
+inline constexpr std::uint32_t kNobody = 0xFFFFFFFF;
+struct Incident {
+    std::uint32_t tick;
+    IncidentKind kind;
+    Vec3i where;           // where the plan has it; a crash or a collapse follows who it is about
+    std::int32_t radius;   // of a blast, or of the room
+    int place;             // index into places(), -1 if none
+    std::uint32_t subject;  // the car, or the one it is about; kNobody if none
+    std::vector<std::uint32_t> involved;  // whom the plan has in it
+};
+
 class Simulation {
 public:
     // Generates all places and routes and puts every entity at tick 0. The config is clamped
@@ -103,6 +116,8 @@ public:
     }
     // Buildings and other fixed spots.
     std::span<const Place> places() const { return places_; }
+    // What is going to happen this loop if nobody interferes, in order of time.
+    std::span<const Incident> incidents() const { return incidents_; }
     // The inside of each place (empty with the stress routine).
     std::span<const Room> rooms() const { return rooms_; }
     const Taxonomy& types() const { return *types_; }
@@ -146,6 +161,8 @@ private:
     void explode(const Command&);
     void makePlaces();               // the buildings of a random world, from the seed
     void makeRooms();                // the inside of every place
+    void makeIncidents();            // what happens by itself, from the seed (incidents.cpp)
+    void happen(const Incident&);
     bool living(std::size_t index) const { return (*types_)[entities_[index].type].living; }
     void makeFriends();              // friend circles of three NPCs, from the seed
     void seekCare(std::size_t index);
@@ -185,6 +202,7 @@ private:
     std::vector<int> anchors_, homes_, sights_;
     std::vector<std::uint32_t> residents_;
     std::vector<Room> rooms_;            // per place; empty with the stress routine
+    std::vector<Incident> incidents_;
     Ground ground() const;
     std::vector<std::shared_ptr<const std::vector<Waypoint>>> ways_;  // null for a straight motion
 

@@ -289,6 +289,50 @@ void inspectionWorks() {
     CHECK(!viewer::nextPick({}, pile[0], true));
 }
 
+// Things that happen by themselves: the same every loop and after any seek, and a player
+// who gets there first can prevent them.
+void incidentsWork() {
+    sim::SimConfig config{300, 120, 1, 120, 1};  // the town square
+    config.events = 1;
+    sim::Simulation s(config);
+    CHECK(s.incidents().size() >= 4);
+    bool ordered = true;
+    for (std::size_t n = 0; n < s.incidents().size(); ++n) {
+        const sim::Incident& incident = s.incidents()[n];
+        ordered = ordered && incident.tick > 0 && incident.tick < s.loopTicks() &&
+                  (n == 0 || s.incidents()[n - 1].tick <= incident.tick);
+    }
+    CHECK(ordered);
+    const auto harmed = [](const sim::Simulation& world) {
+        int count = 0;
+        for (std::size_t i = 0; i < world.entities().size(); ++i) {
+            count += world.entities()[i].condition != sim::Condition::Healthy || world.moodOf(i) != 0;
+        }
+        return count;
+    };
+    stepTo(s, s.loopTicks() - 1);
+    std::printf("incidents: %zu, %d hurt or shaken by the end of the day\n", s.incidents().size(), harmed(s));
+    CHECK(harmed(s) > 0);
+    const auto end = s.stateChecksum();
+    s.seekTo(40);
+    stepTo(s, s.loopTicks() - 1);
+    CHECK(s.stateChecksum() == end);
+    while (s.loopsCompleted() < 3) s.step();
+    CHECK(s.mismatches() == 0);
+
+    // Holding the one who was to get bad news keeps it from them.
+    for (const sim::Incident& incident : s.incidents()) {
+        if (incident.kind != sim::IncidentKind::BadNews) continue;
+        sim::Simulation other(config);
+        act(other, {sim::Command::hold(incident.subject)});
+        stepTo(other, incident.tick + 1);
+        CHECK((other.moodOf(incident.subject) & sim::kGrieving) == 0);
+        sim::Simulation left(config);
+        stepTo(left, incident.tick + 1);
+        CHECK((left.moodOf(incident.subject) & sim::kGrieving) != 0);
+    }
+}
+
 void mapsWork() {
     const auto types = sim::Taxonomy::builtin();
     CHECK(types->maps().size() >= 3);
@@ -948,6 +992,7 @@ int main() {
     activitiesAndMoods();
     pathsGoRound();
     mapsWork();
+    incidentsWork();
     floorsWork();
     inspectionWorks();
     interferenceReplays();
