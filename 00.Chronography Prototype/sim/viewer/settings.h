@@ -25,6 +25,8 @@ struct Settings {
     int echoPathWidth = 3;   // of Echo paths, pixels, 1..8
     int focusDotSize = 6;    // radius of the focused entity's dot, pixels, 1..16
     int focusPathWidth = 5;  // of its path, pixels, 1..12
+    bool comingNext = true;    // of a selected place: paint who gets there next
+    bool comingLater = false;  // and who gets there after somewhere else
     // Which sections of the right panel are open: a bit each, in the order of Section.
     int openSections = kDefaultSections;
     friend bool operator==(const Settings&, const Settings&) = default;

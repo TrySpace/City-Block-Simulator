@@ -101,6 +101,8 @@ public:
     std::span<const Vec3i> positions() const { return positions_; }
     std::span<const Waypoint> routeOf(std::size_t index) const;
     const Motion& motionOf(std::size_t index) const { return motions_[index]; }
+    // For one that is off its plan and walking: the points still ahead of it, the goal last.
+    std::vector<Vec3i> wayAhead(std::size_t index) const;
     // What the plan is about from each waypoint of routeOf() to the next.
     std::span<const Activity> planOf(std::size_t index) const {
         return std::span<const Activity>(activities_).subspan(entities_[index].firstWaypoint,

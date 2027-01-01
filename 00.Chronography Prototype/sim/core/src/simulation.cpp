@@ -677,6 +677,17 @@ void Simulation::seekTo(std::uint32_t target) {
     while (tick_ < target) step();
 }
 
+std::vector<Vec3i> Simulation::wayAhead(std::size_t index) const {
+    std::vector<Vec3i> ahead;
+    if (ways_[index]) {
+        for (const Waypoint& w : *ways_[index]) {
+            if (w.tick > tick_) ahead.push_back(w.position);
+        }
+    }
+    if (ahead.empty()) ahead.push_back(motions_[index].to.position);
+    return ahead;
+}
+
 std::size_t Simulation::snapshotBytes() const {
     std::size_t bytes = 0;
     for (const auto& s : snapshots_) {

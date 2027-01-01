@@ -139,6 +139,7 @@ struct Stop {
     int site = -1;  // the building or park meant, if it is one
     bool home = false;
     bool reached = true;  // false: too far for the time, so they turn back
+    std::uint32_t arrive = 0;  // the tick they are there
 };
 
 inline std::vector<Stop> itinerary(const sim::Simulation& sim, std::size_t index) {
@@ -161,11 +162,13 @@ inline std::vector<Stop> itinerary(const sim::Simulation& sim, std::size_t index
         }
         unsaid.reset();
         stop.activity = plan[i];
+        stop.arrive = stop.to;
         // It leads to where the most time is spent standing: at a place, or at home.
         struct Spot {
             int place;  // -1 for home
             std::uint32_t ticks;
             sim::Vec3i where;
+            std::uint32_t since;
         };
         std::vector<Spot> spots;
         sim::Vec3i farthest = route[i].position;
@@ -180,7 +183,7 @@ inline std::vector<Stop> itinerary(const sim::Simulation& sim, std::size_t index
             if (!atHome && place < 0) continue;
             const auto found = std::find_if(spots.begin(), spots.end(), [&](const Spot& s) { return s.place == place; });
             const std::uint32_t ticks = route[w + 1].tick - route[w].tick;
-            if (found == spots.end()) spots.push_back({place, ticks, atHome ? house : p});
+            if (found == spots.end()) spots.push_back({place, ticks, atHome ? house : p, route[w].tick});
             else found->ticks += ticks;
         }
         const auto longest = std::max_element(spots.begin(), spots.end(),
@@ -188,6 +191,7 @@ inline std::vector<Stop> itinerary(const sim::Simulation& sim, std::size_t index
         if (longest != spots.end()) {
             stop.home = longest->place < 0;
             stop.where = longest->where;
+            stop.arrive = longest->since;
             stop.site = stop.home ? houseSite : siteOfPlace(sim, longest->place);
         } else if (stop.activity == sim::Activity::AtHome) {
             stop.home = true;
@@ -213,6 +217,75 @@ inline std::vector<Stop> itinerary(const sim::Simulation& sim, std::size_t index
         i = end;
     }
     return stops;
+}
+
+// When an NPC's plan has it at a building or park, and when it sets off there.
+struct Visit {
+    std::uint32_t leave = 0, arrive = 0;
+    int site = -1;
+};
+
+// Every NPC's visits, in order; empty for everything else. Made once for a world, as it
+// takes a moment with many people.
+inline std::vector<std::vector<Visit>> planVisits(const sim::Simulation& sim) {
+    std::vector<std::vector<Visit>> all(sim.entities().size());
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        if (sim.entities()[i].kind != sim::EntityKind::Npc) continue;
+        for (const Stop& stop : itinerary(sim, i)) {
+            if (stop.site >= 0 && stop.reached) all[i].push_back({stop.from, stop.arrive, stop.site});
+        }
+    }
+    return all;
+}
+
+// Someone on the way to a site, or going to be.
+struct Comer {
+    std::uint32_t entity = 0;
+    std::uint32_t leave = 0, arrive = 0;  // ticks of the leg that takes them there
+    bool offPlan = false;  // heading there because of something that happened
+};
+struct Comers {
+    std::vector<Comer> next;   // it is the next place they get to
+    std::vector<Comer> later;  // they get to it this loop, after somewhere else
+};
+
+inline Comers comersTo(const sim::Simulation& sim, const std::vector<std::vector<Visit>>& plans, int site) {
+    Comers comers;
+    const std::uint32_t now = sim.tick();
+    for (std::size_t i = 0; i < plans.size() && i < sim.entities().size(); ++i) {
+        const sim::Entity& e = sim.entities()[i];
+        if (e.kind != sim::EntityKind::Npc || e.condition == sim::Condition::Dead) continue;
+        const auto id = static_cast<std::uint32_t>(i);
+        switch (e.state) {
+            case sim::EntityState::SeekingCare:
+            case sim::EntityState::GoingHome: {
+                // Off their plan: what counts is where they are walking to.
+                const sim::Vec3i goal = sim.wayAhead(i).back();
+                const int around = placeAround(sim, goal);
+                const int to = siteOfPlace(sim, around >= 0 ? around : placeNear(sim, goal, kAtPlace));
+                if (to == site) comers.next.push_back({id, now, sim.motionOf(i).to.tick, true});
+                continue;
+            }
+            case sim::EntityState::Held:
+            case sim::EntityState::Knocked:
+            case sim::EntityState::Displaced:
+            case sim::EntityState::Resting: continue;  // going nowhere
+            default: break;
+        }
+        bool first = true;
+        for (const Visit& visit : plans[i]) {
+            if (visit.arrive <= now) continue;
+            if (visit.site == site) {
+                (first ? comers.next : comers.later).push_back({id, visit.leave, visit.arrive, false});
+                break;
+            }
+            first = false;
+        }
+    }
+    const auto sooner = [](const Comer& a, const Comer& b) { return a.arrive < b.arrive; };
+    std::stable_sort(comers.next.begin(), comers.next.end(), sooner);
+    std::stable_sort(comers.later.begin(), comers.later.end(), sooner);
+    return comers;
 }
 
 // Something that can be clicked on the map.

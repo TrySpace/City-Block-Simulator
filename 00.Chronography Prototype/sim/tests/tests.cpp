@@ -333,6 +333,35 @@ void incidentsWork() {
     }
 }
 
+// Who is on the way to a building: next, or after somewhere else; never both, and the same
+// again after going back in time.
+void comersWork() {
+    sim::SimConfig config{300, 120, 1, 120, 1};
+    sim::Simulation s(config);
+    const auto plans = viewer::planVisits(s);
+    stepTo(s, 200);
+    int next = 0, later = 0;
+    bool sound = true;
+    std::vector<std::size_t> nextAt(static_cast<std::size_t>(viewer::siteCount(s)));
+    for (int site = 0; site < viewer::siteCount(s); ++site) {
+        const viewer::Comers comers = viewer::comersTo(s, plans, site);
+        nextAt[static_cast<std::size_t>(site)] = comers.next.size();
+        next += static_cast<int>(comers.next.size());
+        later += static_cast<int>(comers.later.size());
+        for (const viewer::Comer& comer : comers.next) sound = sound && comer.arrive > s.tick();
+        for (const viewer::Comer& comer : comers.later) sound = sound && comer.arrive > s.tick();
+    }
+    std::printf("on the way at tick %u: %d next, %d later\n", s.tick(), next, later);
+    CHECK(sound);
+    CHECK(next > 0 && later > 0);
+    CHECK(next <= 300);  // one next place each
+    stepTo(s, 900);
+    s.seekTo(200);
+    for (int site = 0; site < viewer::siteCount(s); ++site) {
+        CHECK(viewer::comersTo(s, plans, site).next.size() == nextAt[static_cast<std::size_t>(site)]);
+    }
+}
+
 void mapsWork() {
     const auto types = sim::Taxonomy::builtin();
     CHECK(types->maps().size() >= 3);
@@ -993,6 +1022,7 @@ int main() {
     pathsGoRound();
     mapsWork();
     incidentsWork();
+    comersWork();
     floorsWork();
     inspectionWorks();
     interferenceReplays();

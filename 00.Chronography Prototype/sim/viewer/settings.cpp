@@ -58,6 +58,8 @@ Settings loadSettings(const std::filesystem::path& file, const Settings& fallbac
     readNumber(json, "echoPathWidth", settings.echoPathWidth, 1, 8);
     readNumber(json, "focusDotSize", settings.focusDotSize, 1, 16);
     readNumber(json, "focusPathWidth", settings.focusPathWidth, 1, 12);
+    readFlag("comingNext", settings.comingNext);
+    readFlag("comingLater", settings.comingLater);
     return settings;
 }
 
@@ -72,7 +74,8 @@ bool saveSettings(const std::filesystem::path& file, const Settings& settings) {
         {"creaturePaths", settings.creaturePaths},  {"movingPaths", settings.movingPaths},
         {"fadeOthers", settings.fadeOthers},        {"pathWidth", settings.pathWidth},
         {"echoPathWidth", settings.echoPathWidth},
-        {"focusDotSize", settings.focusDotSize}, {"focusPathWidth", settings.focusPathWidth}};
+        {"focusDotSize", settings.focusDotSize}, {"focusPathWidth", settings.focusPathWidth},
+        {"comingNext", settings.comingNext},           {"comingLater", settings.comingLater}};
 
     // Write beside the target, then swap in, so a crash cannot leave half a file.
     std::filesystem::path temporary = file;
