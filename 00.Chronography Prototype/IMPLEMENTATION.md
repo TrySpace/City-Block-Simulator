@@ -1,5 +1,5 @@
 # Implementation: stages 1 to 4
-Status: stages 1 to 3 built and tested on 2027-01-01, stage 4 built (0.10: types and statuses; 0.11: maps and path finding; 0.12: random maps and floors; 0.13: inspection), not yet all tried by hand. Build commands are in `stack/LIBRARIES.md`.
+Status: stages 1 to 3 built and tested on 2027-01-01, stage 4 built (0.10: types and statuses; 0.11: maps and path finding; 0.12: random maps and floors; 0.13: inspection; 0.14: daily schedule), not yet all tried by hand. Build commands are in `stack/LIBRARIES.md`.
 
 ## Decisions
 - C++ simulation library, separate from a small SDL + Dear ImGui viewer. Language rules in `stack/CPP.md`.
@@ -75,7 +75,7 @@ Everything in the world has a type, in a tree in `sim/data/types.json`: Entity, 
 ## Entities
 - Seeded SplitMix64, one stream per entity, so changing the entity count keeps existing routes.
 - The type is drawn by `weight` down the tree: 60% NPCs, 20% creatures, 20% objects (static props, items, and moving objects).
-- NPCs live their loop in 60 s chapters, each from home and back, with one activity per chapter drawn from their occupation's day: at home (half of the time pottering about), working or studying (always the same building), shopping (any shop), free time (a park or cafe, or roaming). A place too far to reach and return from in a chapter is only headed towards.
+- In the stress routine NPCs live their loop in 60 s chapters, each from home and back, with one activity per chapter drawn from their occupation's day: at home (half of the time pottering about), working or studying (always the same building), shopping (any shop), free time (a park or cafe, or roaming). A place too far to reach and return from in a chapter is only headed towards. The daily schedule (see the viewer section) is the normal one.
 - Creatures hop up to 10 m with pauses. Moving objects: a rolling tube goes 3 to 12 m to and fro in any direction, a car drives a rectangle of 10 to 40 m sides, an elevator goes up 2 to 6 floors of 3 m and back.
 - Open ground has no homes as buildings: an entity's home is where its route starts.
 
@@ -163,7 +163,7 @@ Measured for one 30-minute loop (a move command every 2 s, one blast a minute; `
 ## Changing the world while it runs
 - Entity count and loop length change without a restart (`viewer/reshape.h`): a new world is built, the Echoes and this loop's inputs are replayed into it up to the same tick. Seed and map size restart.
 - The result is what would have happened in that world all along. So it is deterministic and rewind works, but the present can change: a longer blast list of hurt people with more entities, fewer friends to call with fewer, and so on.
-- More entities leave existing routes and friend circles (three consecutive NPC ids) as they are. A longer loop adds 60 s chapters of walking and leaves the earlier ones; each chapter ends at home. A shorter loop regenerates the last chapter, and drops inputs after its end from the coming Echoes.
+- More entities leave existing routes and friend circles (three consecutive NPC ids) as they are. In the stress routine a longer loop adds 60 s chapters and leaves the earlier ones, and a shorter loop regenerates the last chapter; in the daily routine another loop length rescales every day. Inputs after the end of a shorter loop are dropped from the coming Echoes.
 - An Echo recorded in a shorter loop stands still once its recording ends. Rolling tubes move differently in a loop of another length.
 - The loop checksum starts over after a change. With very large worlds late in a long loop the replay takes seconds.
 
@@ -188,12 +188,15 @@ What the design in `../MECHANICS.md` needs, and what is there:
 ## Versions
 - One 0.x per build handed over, for the viewer; 0.x.y for a fix to that build. The number is `VERSION` in `sim/CMakeLists.txt` and shows in the window title. The `Version` line in the plan files is the plan's own.
 - A Release build writes `builds/v<version>/sim_viewer_v<version>.exe`, so earlier versions stay runnable. `builds/` is local and not in git.
-- 0.1 stage 1; 0.2 first stage 2 (title still says stage 1); 0.3 injury, status patterns, legend; 0.4 hover paths, Shift speed, sortable list and tabs; 0.5 Enter applies, zoom; 0.6 time bar, scenarios, path toggles, travelling NPCs; 0.7 sessions on disk, path width, highlight, random blasts; 0.8 player controls on the time bar, live entity count and loop length, blast circles, smaller saves; 0.8.1 snapshots kept and saved, saving in the background; 0.9 stage three: stress benchmark, faster path drawing, separate Echo path width; 0.10 stage four, first part: types in a file, statuses in groups, activities, legend filter; 0.11 predefined maps, path finding, smoother routes; 0.12 random layout, floors with stairs, fixed objects; 0.13 inspection (select anything, profiles, days), regrouped panel, path toggles, ready values.
+- 0.1 stage 1; 0.2 first stage 2 (title still says stage 1); 0.3 injury, status patterns, legend; 0.4 hover paths, Shift speed, sortable list and tabs; 0.5 Enter applies, zoom; 0.6 time bar, scenarios, path toggles, travelling NPCs; 0.7 sessions on disk, path width, highlight, random blasts; 0.8 player controls on the time bar, live entity count and loop length, blast circles, smaller saves; 0.8.1 snapshots kept and saved, saving in the background; 0.9 stage three: stress benchmark, faster path drawing, separate Echo path width; 0.10 stage four, first part: types in a file, statuses in groups, activities, legend filter; 0.11 predefined maps, path finding, smoother routes; 0.12 random layout, floors with stairs, fixed objects; 0.13 inspection (select anything, profiles, days), regrouped panel, path toggles, ready values; 0.14 daily schedule, indoors, one-column panel.
 - The crash marker is per version from 0.7. Running two viewers of the same version at once (or two before 0.7) makes the second think the first crashed: it loads the defaults and overwrites the saved settings.
 
 ## Viewer
 - Mouse wheel zooms around the pointer (1x to 40x); dragging with the middle button moves the map.
-- The right panel has two tabs. "Inspect" shows what is selected; "Debug" has "Visuals" (apply at once), "World and map" (map, seed, and entity count, loop length and size with ready values), "Interaction templates" (player speed, scenarios, random blasts), and closed to begin with: "Session", "Controls", "Performance and determinism".
+- The right panel is one column of sections: "Performance and determinism", "Visuals" (apply at once), "World and map" (map, seed, people: daily schedule or stress test, and entity count, loop length and size with ready values), "Interaction templates" (player speed, scenarios, random blasts), "Session", "Controls", and under them "Inspect". Which are open is saved in the settings. Looking at something new opens Inspect and scrolls to it.
+- Daily schedule (`core/src/routes.cpp`, `Day`): one day per loop, every time a share of it. Home until 6-16% of the loop; work or school until 56-65%, for half of them with a break at a cafe; perhaps an errand or outing; home. Those without work or school go out up to twice. Walking is hurried when the loop is too short to stroll (at most 18 m/s). People go into buildings by the door and move about inside. The stress routine is the earlier one: a chapter a minute, off and back again; the stress benchmark uses it.
+- A longer loop no longer extends a shorter one in the daily routine (everything is scaled); people keep their homes.
+- Hovering the head of a list (lives, works or studies here, here now, friends, a group) marks everyone in it.
 - Player controls under the map: restart the world, back to the start of the loop, -1 s, play or pause, +1 s, playback speed. Below them the time bar: drag to any tick of the current loop, red marks where a player changed the world. A jump restores the nearest snapshot and replays at most 5 s; past what has been played, it simulates. Earlier loops cannot be scrubbed.
 - Planned paths can be drawn for NPCs, creatures and moving objects (the minute being played), each in its colour, and for Echoes. "Path width" and "Echo path width" set their thickness (1 to 8 pixels).
 - "Fade what you have not affected" (on by default): once a player has affected anything, everything else is faded.
@@ -206,7 +209,7 @@ What the design in `../MECHANICS.md` needs, and what is there:
 - The legend under the entity list is a tree: You (with each Echo, numbered), the types from `types.json` with their counts, then physical status, emotional status, current behaviour and activity. Clicking a row fades everything that does not match and leaves only matches in the list. One pick per group; picks from different groups combine. Its top branches start open. Clicking a row also lists the whole group in the Inspect tab. Clicking again, or "Show everything", undoes it. Buildings are highlighted only when a building type is the one pick.
 - Left click selects an entity, building or piece of terrain; clicking the same spot again selects what lies under it. Holding is a button in the profile. Hold the right button for an explosion. Space pauses.
 - Profile (`viewer/inspect.h`): the groups it belongs to and its statuses, both buttons that pick them in the legend; where it lives, works and studies; friends; and its day as a list of destinations with times. Hovering a row marks the target on the map, clicking selects it. Waypoints and ticks are folded away. A building lists who lives, works or studies there and who is there now.
-- A workplace or school too far to walk to and back within a 60 s chapter is only headed towards; the day says "turns back". On the town square most work trips are like that.
+- A workplace or school too far to reach and get back from within the loop is only headed towards; the day says "turns back". With the daily routine this is rare and only in short loops.
 - Hovering an entity, on the map or in the list, shows its planned route and where it is heading. The selected entity keeps showing its own.
 - Entity list: sortable by name, X, Y or status (reordered four times a second). Tabs show the NPCs with one status (neutral, returning, injured, dead and so on); a tab only exists while some NPC has that status.
 - "Returning" is drawn as a circle with an arrow head.

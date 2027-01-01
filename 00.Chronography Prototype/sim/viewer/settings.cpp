@@ -39,6 +39,8 @@ Settings loadSettings(const std::filesystem::path& file, const Settings& fallbac
     readNumber<std::uint64_t>(json, "seed", settings.sim.seed, 0, UINT64_MAX);
     readNumber(json, "mapSizeMetres", settings.sim.mapSizeMetres, sim::kMinMapMetres, sim::kMaxMapMetres);
     readNumber<std::uint32_t>(json, "map", settings.sim.map, 0, sim::kRandomMap);
+    readNumber<std::uint32_t>(json, "routine", settings.sim.routine, 0, sim::kStressRoutine);
+    readNumber(json, "openSections", settings.openSections, 0, 0xFFFF);
     readNumber(json, "dotRadiusPixels", settings.dotRadiusPixels, 1, 12);
     readNumber(json, "speed", settings.speed, 1, 32);
     readNumber(json, "playerSpeed", settings.playerSpeed, 10, 150);
@@ -60,7 +62,8 @@ bool saveSettings(const std::filesystem::path& file, const Settings& settings) {
     const nlohmann::ordered_json json = {
         {"entityCount", settings.sim.entityCount}, {"loopSeconds", settings.sim.loopSeconds},
         {"seed", settings.sim.seed},               {"mapSizeMetres", settings.sim.mapSizeMetres},
-        {"map", settings.sim.map},
+        {"map", settings.sim.map},               {"routine", settings.sim.routine},
+        {"openSections", settings.openSections},
         {"dotRadiusPixels", settings.dotRadiusPixels}, {"vsync", settings.vsync}, {"speed", settings.speed}, {"playerSpeed", settings.playerSpeed},
         {"echoPaths", settings.echoPaths},          {"allPaths", settings.allPaths},
         {"creaturePaths", settings.creaturePaths},  {"movingPaths", settings.movingPaths},

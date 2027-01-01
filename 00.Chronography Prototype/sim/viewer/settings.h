@@ -7,6 +7,9 @@
 
 namespace viewer {
 
+enum Section { kPerformance, kVisuals, kWorld, kTemplates, kSession, kControls, kInspect };
+inline constexpr int kDefaultSections = 1 << kPerformance | 1 << kWorld | 1 << kTemplates | 1 << kInspect;
+
 struct Settings {
     sim::SimConfig sim;
     int dotRadiusPixels = 3;  // 1..12
@@ -20,6 +23,8 @@ struct Settings {
     bool fadeOthers = true;  // fade what no player has affected, once something is
     int pathWidth = 3;       // of planned routes, pixels, 1..8
     int echoPathWidth = 3;   // of Echo paths, pixels, 1..8
+    // Which sections of the right panel are open: a bit each, in the order of Section.
+    int openSections = kDefaultSections;
     friend bool operator==(const Settings&, const Settings&) = default;
 };
 

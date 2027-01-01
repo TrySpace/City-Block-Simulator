@@ -1,6 +1,7 @@
 # The stress benchmark: builds the Release version, runs the hardest cases and adds the result
 # to ../BENCHMARKS.md under the version. Run it once for every build that is handed over.
 #   powershell -File sim\stress.ps1
+# People move by the stress routine (back and forth all the time), not a daily schedule.
 # The viewer cases open a window for a few seconds each; leave it alone while they run.
 # "Buckles" means: a simulation tick over 33 ms (it can no longer keep 30 a second), an average
 # frame over 16.7 ms (under 60 a second), or more than 1 frame in 100 over 33 ms.
@@ -33,7 +34,7 @@ foreach ($case in $cases) {
     $size, $map = $case
     $where = if ($map -eq 2) { 'obstacle course' } elseif ($map) { 'random layout' } else { 'open ground' }
     # Every path drawn, a 30-minute loop, an explosion and a player walking.
-    "{`"entityCount`":$size,`"mapSizeMetres`":200,`"map`":$map,`"loopSeconds`":1800,`"vsync`":false,`"allPaths`":true,`"echoPaths`":true}" |
+    "{`"entityCount`":$size,`"mapSizeMetres`":200,`"map`":$map,`"loopSeconds`":1800,`"vsync`":false,`"allPaths`":true,`"echoPaths`":true,`"routine`":1}" |
         Set-Content "$settings\settings.json" -Encoding ascii
     Remove-Item "$settings\running*.marker" -ErrorAction SilentlyContinue
     $out = & $viewer --settings-dir $settings --frames 600 --fixed-step 1 --demo 1 | Out-String

@@ -12,6 +12,7 @@
 
 #include "sim/nav.h"
 #include "sim/player.h"
+#include "sim/routes.h"
 #include "sim/taxonomy.h"
 #include "sim/types.h"
 
@@ -19,7 +20,7 @@ namespace sim {
 
 // The version of the rules. A saved session replays its inputs, so raise this whenever the
 // same inputs can give a different result (the reference checksum test shows when).
-inline constexpr std::uint32_t kRulesVersion = 5;
+inline constexpr std::uint32_t kRulesVersion = 6;
 
 inline constexpr std::uint32_t kSnapshotInterval = 5 * kTicksPerSecond;
 inline constexpr std::uint32_t kKnockTicks = kTicksPerSecond / 2;  // flight after an explosion
@@ -102,6 +103,8 @@ public:
     }
     // Buildings and other fixed spots.
     std::span<const Place> places() const { return places_; }
+    // The inside of each place (empty with the stress routine).
+    std::span<const Room> rooms() const { return rooms_; }
     const Taxonomy& types() const { return *types_; }
     const std::shared_ptr<const Taxonomy>& sharedTypes() const { return types_; }
     // Display name, derived from the type and id, so no name storage is needed.
@@ -142,6 +145,7 @@ private:
     void startReturn(std::size_t index);  // plan the way back from where it is now
     void explode(const Command&);
     void makePlaces();               // the buildings of a random world, from the seed
+    void makeRooms();                // the inside of every place
     bool living(std::size_t index) const { return (*types_)[entities_[index].type].living; }
     void makeFriends();              // friend circles of three NPCs, from the seed
     void seekCare(std::size_t index);
@@ -180,6 +184,8 @@ private:
     std::shared_ptr<Nav> nav_;       // only on a map; a copy of the world shares it
     std::vector<int> anchors_, homes_, sights_;
     std::vector<std::uint32_t> residents_;
+    std::vector<Room> rooms_;            // per place; empty with the stress routine
+    Ground ground() const;
     std::vector<std::shared_ptr<const std::vector<Waypoint>>> ways_;  // null for a straight motion
 
     std::vector<Track> echoes_;

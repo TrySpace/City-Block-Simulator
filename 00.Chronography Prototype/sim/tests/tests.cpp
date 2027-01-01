@@ -313,7 +313,13 @@ void mapsWork() {
                 ordered = ordered && p.x >= 0 && p.y >= 0 && p.x <= edge && p.y <= edge &&
                           (w == 0 || route[w].tick > route[w - 1].tick);
                 ++points;
-                inside += nav.blocked(p);
+                // Indoors is solid ground to the path finder, and where people belong.
+                bool indoors = false;
+                for (const sim::Room& room : s.rooms()) {
+                    indoors = indoors || (std::abs(p.x - room.centre.x) <= room.halfX + 2'000 &&
+                                          std::abs(p.y - room.centre.y) <= room.halfY + 2'000);
+                }
+                inside += !indoors && nav.blocked(p);
             }
         }
         CHECK(ordered);
@@ -358,7 +364,7 @@ void knownChecksum() {
     s.step();
     const auto got = s.lastLoopChecksum().value_or(0);
     std::printf("reference loop checksum %016llx\n", static_cast<unsigned long long>(got));
-    CHECK(got == 0x3867612724c2b5e6ULL);
+    CHECK(got == 0xbf175ede710eb11aULL);
 }
 
 // What was done in one loop is done again by an Echo in every later loop.
@@ -784,9 +790,21 @@ void skippingAroundChangesNothing() {
     CHECK(straight.lastLoopChecksum() == skipping.lastLoopChecksum());
 }
 
-// More entities or a longer loop leave what was already there as it was.
+// More entities leave what was already there as it was; so does a longer loop when the world
+// is the stress routine. A daily routine is scaled to the loop, but people keep their homes.
 void worldsGrowWithoutChanging() {
-    const sim::Simulation small({100, 60, 3, 200}), crowded({200, 60, 3, 200}), longer({100, 150, 3, 200});
+    const sim::SimConfig base{100, 60, 3, 200, 0, sim::kStressRoutine};
+    sim::SimConfig more = base, slower = base;
+    more.entityCount = 200;
+    slower.loopSeconds = 150;
+    const sim::Simulation small(base), crowded(more), longer(slower);
+    const sim::Simulation day({100, 60, 3, 200}), longDay({100, 600, 3, 200});
+    bool sameHomes = true;
+    for (std::size_t i = 0; i < 100; ++i) {
+        if (day.entities()[i].kind != sim::EntityKind::Npc) continue;
+        sameHomes = sameHomes && day.routeOf(i).front().position == longDay.routeOf(i).front().position;
+    }
+    CHECK(sameHomes);
     bool samePeople = true, sameStart = true;
     for (std::size_t i = 0; i < 100; ++i) {
         const auto a = small.routeOf(i), b = crowded.routeOf(i), c = longer.routeOf(i);

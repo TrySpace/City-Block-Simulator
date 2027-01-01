@@ -35,6 +35,7 @@ bool isObject(EntityKind kind) { return kind == EntityKind::StaticObject || kind
 SimConfig clamped(SimConfig config) {
     config.entityCount = std::clamp(config.entityCount, kMinEntities, kMaxEntities);
     config.loopSeconds = std::clamp(config.loopSeconds, kMinLoopSeconds, kMaxLoopSeconds);
+    config.routine = std::min(config.routine, kStressRoutine);
     config.mapSizeMetres = std::clamp(config.mapSizeMetres, kMinMapMetres, kMaxMapMetres);
     return config;
 }
@@ -56,7 +57,8 @@ Simulation::Simulation(const SimConfig& config, std::shared_ptr<const Taxonomy> 
     habits_.resize(config_.entityCount);
     if (map()) layOut();
     else makePlaces();
-    const Ground ground{places_, nav_.get(), anchors_, homes_, residents_, sights_};
+    if (config_.routine == kDailyRoutine) makeRooms();
+    const Ground ground = this->ground();
     for (std::uint32_t id = 0; id < config_.entityCount; ++id) {
         const auto first = static_cast<std::uint32_t>(waypoints_.size());
         const std::uint8_t type = appendRoute(config_, *types_, ground, id, waypoints_, activities_, &habits_[id]);
@@ -132,6 +134,45 @@ void Simulation::layOut() {
     }
 }
 
+Ground Simulation::ground() const {
+    return {places_, nav_.get(), anchors_, homes_, residents_, sights_, rooms_};
+}
+
+// Where visitors of each place stay: inside the building, by the shape of it on the map.
+void Simulation::makeRooms() {
+    const MapData* data = map();
+    rooms_.reserve(places_.size());
+    std::size_t next = 0;
+    if (data) {
+        for (const MapThing& thing : data->things) {
+            const TypeInfo& type = (*types_)[thing.type];
+            if (type.role == Role::None) continue;
+            // A building with floors has a place on each, and is walked into like any ground.
+            for (int floor = 0; floor < std::max<int>(1, thing.floors); ++floor, ++next) {
+                const Vec3i door = places_[next].position;
+                Room room{door, door, 1'500, 1'500, false};
+                if (thing.floors == 0) {
+                    const bool box = thing.shape == Shape::Box;
+                    const std::int32_t rx = box ? thing.half.x : thing.radius * 7 / 10;
+                    const std::int32_t ry = box ? thing.half.y : thing.radius * 7 / 10;
+                    room = {door, thing.at, std::max(0, rx - 700), std::max(0, ry - 700), type.solid};
+                }
+                rooms_.push_back(room);
+            }
+        }
+    }
+    for (std::size_t p = rooms_.size(); p < places_.size(); ++p) {
+        const Vec3i at = places_[p].position;
+        rooms_.push_back({at, at, 2'000, 2'000, false});
+    }
+    // No room reaches past the edge of the map.
+    const std::int32_t edge = config_.mapSizeMetres * 1000;
+    for (Room& room : rooms_) {
+        room.halfX = std::max(0, std::min({room.halfX, room.centre.x, edge - room.centre.x}));
+        room.halfY = std::max(0, std::min({room.halfY, room.centre.y, edge - room.centre.y}));
+    }
+}
+
 void Simulation::makePlaces() {
     Random random(config_.seed ^ 0x9A1CE5ULL);
     const std::int32_t edge = config_.mapSizeMetres * 1000;
@@ -146,14 +187,7 @@ void Simulation::makePlaces() {
 
 std::vector<Vec3i> Simulation::wayBetween(const Vec3i& from, const Vec3i& to) const {
     if (!nav_) return {to};
-    std::vector<Vec3i> way;
-    if (const int anchor = nav_->anchorNear(to, 3'000); anchor >= 0) {
-        way = nav_->pathToAnchor(from, anchor);
-        if (way.back() != to) way.push_back(to);
-    } else {
-        way = nav_->path(from, to);
-    }
-    return smoothed(from, std::move(way), nav_.get());
+    return wayOnGround(ground(), from, to, nav_->anchorNear(to, 3'000));
 }
 
 void Simulation::send(std::size_t index, std::vector<Vec3i> way, std::int64_t speed, std::uint32_t arrive) {
@@ -381,7 +415,9 @@ void Simulation::seekCare(std::size_t index) {
             const std::int64_t away = distance(positions_[index], place.position);
             if ((*types_)[place.type].role == wanted && (best < 0 || away < best)) {
                 best = away;
-                target = place.position;
+                // Inside, if the building can be gone into.
+                const auto p = static_cast<std::size_t>(&place - places_.data());
+                target = rooms_.empty() ? place.position : rooms_[p].centre;
             }
         }
     }

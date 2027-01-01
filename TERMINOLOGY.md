@@ -23,6 +23,7 @@ The words used in this project. Add a term here when it becomes established.
 - **Random layout:** a map thrown together from the seed, for testing.
 - **Site:** a building or piece of terrain that can be selected.
 - **Itinerary:** an entity's day as the destinations it goes between, without the corners on the way.
+- **Daily routine / stress routine:** one scaled day per loop, or off and back every minute to load the simulation.
 - **Anchor:** a destination many walk to (a door, a park), for which the way is worked out once (a flow field).
 - **NPC:** a humanoid that follows a schedule.
 - **Schedule / route:** what an entity is predetermined to do during a loop.

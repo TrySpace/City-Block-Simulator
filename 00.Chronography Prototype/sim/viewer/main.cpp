@@ -67,7 +67,8 @@ struct Options {
     int floor = 0;  // the floor looked at, for screenshots
     std::optional<int> site;   // a building to select, for screenshots
     std::string group;         // a type to pick in the legend
-    bool debugTab = false;     // show the Debug tab whatever is selected
+    bool debugTab = false;     // keep the panel at the top whatever is selected
+    bool hoverList = false;    // as if the first list of entities were hovered
     int hoverStop = -1;        // an itinerary row to hover
 };
 
@@ -89,6 +90,7 @@ Options parseOptions(int argc, char** argv) {
         else if (key == "--floor") options.floor = static_cast<int>(std::strtol(argv[i + 1], nullptr, 10));
         else if (key == "--site") options.site = static_cast<int>(std::strtol(argv[i + 1], nullptr, 10));
         else if (key == "--group") options.group = argv[i + 1];
+        else if (key == "--hover-list") options.hoverList = std::strtol(argv[i + 1], nullptr, 10) != 0;
         else if (key == "--debug-tab") options.debugTab = std::strtol(argv[i + 1], nullptr, 10) != 0;
         else if (key == "--hover-stop") options.hoverStop = static_cast<int>(std::strtol(argv[i + 1], nullptr, 10));
     }
@@ -423,6 +425,8 @@ struct Paths {
     bool creatures = false, moving = false;  // their planned routes too
     int selectedSite = -1, hoveredSite = -1;
     std::optional<sim::Vec3i> spot;  // a point looked at in the inspector
+    const std::vector<std::size_t>* crowd = nullptr;  // everyone a hovered list stands for
+    const std::vector<int>* crowdSites = nullptr;
 };
 
 // The ground of a predefined map: parks, roads and water first, then what stands on them.
@@ -653,6 +657,15 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
             }
         }
     };
+    if (paths.crowdSites) {
+        for (const int site : *paths.crowdSites) outline(site, {255, 255, 255, 255});
+    }
+    if (paths.crowd) {
+        SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+        for (const std::size_t i : *paths.crowd) {
+            if (i < sim.entities().size()) drawCircle(renderer, view.toScreen(sim.positions()[i]), r + 4);
+        }
+    }
     if (paths.hoveredSite != paths.selectedSite) outline(paths.hoveredSite, {255, 255, 255, 255});
     outline(paths.selectedSite, {255, 230, 90, 255});
     if (paths.spot) {
@@ -1087,7 +1100,10 @@ struct Inspect {
     int lit = -1;  // the site hovered last frame, to mark the rows that mean it
     Filter& picked;
     std::optional<sim::Command>& command;
+    std::vector<std::size_t>& crowd;  // filled by hovering the head of a list
+    std::vector<int>& crowdSites;
     int hoverStop = -1;  // for screenshots
+    bool hoverFirst = false;  // likewise: as if the first list were hovered
 
     void choose(std::size_t entity) const { selected = entity, site = -1; }
     void chooseSite(int chosen) const { site = chosen, selected.reset(); }
@@ -1231,14 +1247,17 @@ void entityProfile(const sim::Simulation& sim, const Inspect& look, std::size_t 
         else ImGui::TextDisabled("No workplace");
         if (school >= 0) siteLink(sim, look, school, "Studies at: ");
 
-        ImGui::SeparatorText("Friends");
-        bool any = false;
+        std::vector<std::size_t> friends;
         for (const std::uint32_t other : sim.friendsOf(i)) {
-            if (other == sim::kNoFriend) continue;
-            entityLink(sim, look, other);
-            any = true;
+            if (other != sim::kNoFriend) friends.push_back(other);
         }
-        if (!any) ImGui::TextDisabled("None.");
+        const bool open = ImGui::TreeNodeEx("Friends", ImGuiTreeNodeFlags_DefaultOpen, "Friends (%zu)", friends.size());
+        if (ImGui::IsItemHovered() || look.hoverFirst) look.crowd = friends;
+        if (open) {
+            entityLinks(sim, look, friends);
+            if (friends.empty()) ImGui::TextDisabled("None.");
+            ImGui::TreePop();
+        }
     }
 
     ImGui::SeparatorText("Their day (the plan)");
@@ -1256,7 +1275,7 @@ void entityProfile(const sim::Simulation& sim, const Inspect& look, std::size_t 
     for (std::size_t s = 0; s < stops.size(); ++s) {
         const viewer::Stop& stop = stops[s];
         const bool now = sim.tick() >= stop.from && sim.tick() < stop.to;
-        // A place too far to get to and back from within the minute is only headed towards.
+        // A place too far to get to and back from in the time there is is only headed towards.
         const bool errand = stop.activity == sim::Activity::Working || stop.activity == sim::Activity::Studying ||
                             stop.activity == sim::Activity::Shopping;
         std::string where = stop.home       ? "home"
@@ -1305,8 +1324,11 @@ void siteProfile(const sim::Simulation& sim, const Inspect& look, SiteRegulars& 
     regulars.find(sim, site);
     const auto list = [&](const char* name, const std::vector<std::size_t>& which) {
         if (which.empty()) return;
-        if (ImGui::TreeNodeEx(name, which.size() <= 12 ? ImGuiTreeNodeFlags_DefaultOpen : 0, "%s (%zu)", name,
-                              which.size())) {
+        const bool open = ImGui::TreeNodeEx(name, which.size() <= 12 ? ImGuiTreeNodeFlags_DefaultOpen : 0,
+                                            "%s (%zu)", name, which.size());
+        // Hovering the head of a list marks everyone in it.
+        if (ImGui::IsItemHovered() || (look.hoverFirst && look.crowd.empty())) look.crowd = which;
+        if (open) {
             entityLinks(sim, look, which);
             ImGui::TreePop();
         }
@@ -1372,7 +1394,8 @@ void groupList(const sim::Simulation& sim, const Inspect& look) {
         if (matches(sim, i, look.picked)) members.push_back(i);
     }
     ImGui::Text("%zu in this group. Click one to look into it.", sites.size() + members.size());
-    ImGui::BeginChild("group");
+    ImGui::Selectable("Hover here to mark them all");
+    if (ImGui::IsItemHovered() || look.hoverFirst) look.crowd = members, look.crowdSites = sites;
     ImGuiListClipper clipper;
     clipper.Begin(static_cast<int>(sites.size()));
     while (clipper.Step()) {
@@ -1384,7 +1407,6 @@ void groupList(const sim::Simulation& sim, const Inspect& look) {
         }
     }
     entityLinks(sim, look, members);
-    ImGui::EndChild();
 }
 
 void inspectTab(const sim::Simulation& sim, const Inspect& look, SiteRegulars& regulars) {
@@ -1437,13 +1459,35 @@ bool presets(const char* id, const std::pair<const char*, T> (&values)[N], T& va
     return clicked;
 }
 
-void debugTab(const sim::Simulation& sim, viewer::Settings& draft, const viewer::Settings& active,
-              const Timings& timings, float zoom, const std::string& sessionNote, PanelResult& result) {
-    constexpr auto kOpen = ImGuiTreeNodeFlags_DefaultOpen;
-    ImGui::Text("Time %s / %s   loop %u   Echoes %zu", clockText(sim.tick()).c_str(),
-                clockText(sim.loopTicks()).c_str(), sim.loopsCompleted() + 1, sim.echoTracks().size());
+// A section of the panel that stays as it was left, also over restarts of the viewer.
+bool section(const char* name, viewer::Section which, viewer::Settings& draft) {
+    ImGui::SetNextItemOpen((draft.openSections >> which & 1) != 0, ImGuiCond_Always);
+    const bool open = ImGui::CollapsingHeader(name);
+    draft.openSections = (draft.openSections & ~(1 << which)) | (open ? 1 << which : 0);
+    return open;
+}
 
-    if (ImGui::CollapsingHeader("Visuals", kOpen)) {
+// The sections above the inspector.
+void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const viewer::Settings& active,
+                   const Timings& timings, float zoom, const std::string& sessionNote, PanelResult& result) {
+    if (section("Performance and determinism", viewer::kPerformance, draft)) {
+        ImGui::Text("Time %s / %s   loop %u   Echoes %zu", clockText(sim.tick()).c_str(),
+                    clockText(sim.loopTicks()).c_str(), sim.loopsCompleted() + 1, sim.echoTracks().size());
+        ImGui::Text("Tick  %u / %u", sim.tick(), sim.loopTicks());
+        ImGui::Text("Tick %.3f ms (worst %.2f)", timings.stepMs, timings.worstMs);
+        ImGui::Text("Frame %.2f ms", timings.frameMs);
+        ImGui::Text("Live inputs %zu", sim.liveTrack().commands.size());
+        ImGui::Text("Snapshots %zu (%.1f kB)", sim.snapshotCount(), static_cast<double>(sim.snapshotBytes()) / 1e3);
+        if (const auto last = sim.lastLoopChecksum()) {
+            ImGui::Text("Loop checksum  %016llx", static_cast<unsigned long long>(*last));
+        } else {
+            ImGui::TextDisabled("Loop checksum: after the first loop");
+        }
+    }
+    // A replay that went wrong is always shown.
+    if (sim.mismatches() != 0) ImGui::TextColored({1, 0.3f, 0.3f, 1}, "%u replay mismatches", sim.mismatches());
+
+    if (section("Visuals", viewer::kVisuals, draft)) {
         ImGui::PushItemWidth(170);
         ImGui::SliderInt("Dot size", &draft.dotRadiusPixels, 1, 12);
         ImGui::SliderInt("Path width", &draft.pathWidth, 1, 8);
@@ -1468,7 +1512,7 @@ void debugTab(const sim::Simulation& sim, viewer::Settings& draft, const viewer:
         entered |= ImGui::IsItemDeactivated() && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
                                                   ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false));
     };
-    if (ImGui::CollapsingHeader("World and map", kOpen)) {
+    if (section("World and map", viewer::kWorld, draft)) {
         ImGui::PushItemWidth(210);
         const auto& maps = sim.types().maps();
         const char* current = draft.sim.map == sim::kRandomMap                    ? "Random layout (from the seed)"
@@ -1496,6 +1540,19 @@ void debugTab(const sim::Simulation& sim, viewer::Settings& draft, const viewer:
         }
         ImGui::InputScalar("Seed", ImGuiDataType_U64, &draft.sim.seed);
         noteEnter();
+
+        ImGui::TextDisabled("People (restarts the world):");
+        if (ImGui::RadioButton("Daily schedule", draft.sim.routine == sim::kDailyRoutine) &&
+            draft.sim.routine != sim::kDailyRoutine) {
+            draft.sim.routine = sim::kDailyRoutine;
+            entered = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::RadioButton("Stress test (back and forth)", draft.sim.routine == sim::kStressRoutine) &&
+            draft.sim.routine != sim::kStressRoutine) {
+            draft.sim.routine = sim::kStressRoutine;
+            entered = true;
+        }
 
         ImGui::InputScalar("Entities", ImGuiDataType_U32, &draft.sim.entityCount);
         noteEnter();
@@ -1526,7 +1583,7 @@ void debugTab(const sim::Simulation& sim, viewer::Settings& draft, const viewer:
     }
     result.apply |= entered && !(draft.sim == active.sim);
 
-    if (ImGui::CollapsingHeader("Interaction templates", kOpen)) {
+    if (section("Interaction templates", viewer::kTemplates, draft)) {
         ImGui::PushItemWidth(170);
         float playerSpeed = static_cast<float>(draft.playerSpeed) / 10;
         if (ImGui::SliderFloat("Player m/s", &playerSpeed, 1, 15, "%.1f")) {
@@ -1547,58 +1604,38 @@ void debugTab(const sim::Simulation& sim, viewer::Settings& draft, const viewer:
         if (ImGui::Button("Eight in a row")) result.blasts = 8;
     }
 
-    if (ImGui::CollapsingHeader("Session")) {
+    if (section("Session", viewer::kSession, draft)) {
         result.save = ImGui::Button("Save session");
         ImGui::SameLine();
         result.load = ImGui::Button("Load session");
     }
     if (!sessionNote.empty()) ImGui::TextWrapped("%s", sessionNote.c_str());
 
-    if (ImGui::CollapsingHeader("Controls")) {
+    if (section("Controls", viewer::kControls, draft)) {
         ImGui::TextUnformatted("WASD move, Shift: double speed.\nClick: select; again for what is under it.\n"
                                "Hold right button: explosion.\nSpace: pause. Page Up / Down: floor.");
         ImGui::Text("Wheel: zoom (%.1fx). Middle drag: move.", zoom);
     }
-    if (ImGui::CollapsingHeader("Performance and determinism")) {
-        ImGui::Text("Tick  %u / %u", sim.tick(), sim.loopTicks());
-        ImGui::Text("Tick %.3f ms (worst %.2f)", timings.stepMs, timings.worstMs);
-        ImGui::Text("Frame %.2f ms", timings.frameMs);
-        ImGui::Text("Live inputs %zu", sim.liveTrack().commands.size());
-        ImGui::Text("Snapshots %zu (%.1f kB)", sim.snapshotCount(), static_cast<double>(sim.snapshotBytes()) / 1e3);
-        if (const auto last = sim.lastLoopChecksum()) {
-            ImGui::Text("Loop checksum  %016llx", static_cast<unsigned long long>(*last));
-        } else {
-            ImGui::TextDisabled("Loop checksum: after the first loop");
-        }
-    }
-    // A replay that went wrong is always shown.
-    if (sim.mismatches() != 0) ImGui::TextColored({1, 0.3f, 0.3f, 1}, "%u replay mismatches", sim.mismatches());
 }
 
-// The right-hand panel: what is looked into, and the debug controls.
+// The right-hand panel, one column: the debug controls, and under them what is looked into.
+// `reveal` opens the inspector and brings it into view.
 PanelResult sidePanel(const sim::Simulation& sim, viewer::Settings& draft, const viewer::Settings& active,
                       const Inspect& look, SiteRegulars& regulars, bool reveal, const Timings& timings,
-                      bool recovered, float zoom, const std::string& sessionNote, float x, float height,
-                      bool showDebug) {
+                      bool recovered, float zoom, const std::string& sessionNote, float x, float height) {
     PanelResult result;
     beginPanel("Panel", x, kPanelWidth, height);
     ImGui::TextColored({0.4f, 1, 0.5f, 1}, "Version %s  -  %s build", CHRONO_VERSION, CHRONO_BUILD);
     if (recovered) ImGui::TextColored({1, 0.6f, 0.3f, 1}, "Last run ended unexpectedly: defaults loaded.");
-    if (ImGui::BeginTabBar("panel")) {
-        if (ImGui::BeginTabItem("Inspect", nullptr, reveal ? ImGuiTabItemFlags_SetSelected : 0)) {
-            ImGui::BeginChild("inspect");
-            inspectTab(sim, look, regulars);
-            ImGui::EndChild();
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("Debug", nullptr, showDebug ? ImGuiTabItemFlags_SetSelected : 0)) {
-            ImGui::BeginChild("debug");
-            debugTab(sim, draft, active, timings, zoom, sessionNote, result);
-            ImGui::EndChild();
-            ImGui::EndTabItem();
-        }
-        ImGui::EndTabBar();
+    debugSections(sim, draft, active, timings, zoom, sessionNote, result);
+    if (reveal) draft.openSections |= 1 << viewer::kInspect;
+    const float top = ImGui::GetCursorPosY();
+    if (section("Inspect", viewer::kInspect, draft)) inspectTab(sim, look, regulars);
+    if (reveal) {
+        // Room below, so that the head of the inspector can always be scrolled to the top.
+        ImGui::SetScrollY(top - ImGui::GetFrameHeightWithSpacing());
     }
+    ImGui::Dummy({0, height * 0.5f});
     ImGui::End();
     return result;
 }
@@ -1787,6 +1824,9 @@ int run(const Options& options) {
     float lastClickX = -100, lastClickY = -100;
     sim::SimConfig siteWorld = simulation->config();
     SiteRegulars regulars;
+    int revealFrames = 0;
+    std::vector<std::size_t> crowd;
+    std::vector<int> crowdSites;
     if (selectedSite >= viewer::siteCount(*simulation)) selectedSite = -1;
     std::uint32_t seenLoop = 0;
     std::int32_t sentStep = 0;  // speed of the last movement sent, mm per tick
@@ -2062,16 +2102,24 @@ int run(const Options& options) {
             selected.reset();
             selectedSite = -1;
         }
-        const bool reveal = !options.debugTab && (regrouped || (selected && selected != shown) ||
-                                                  (selectedSite >= 0 && selectedSite != shownSite));
+        // The panel scrolls to the inspector when something new is looked at, and once more
+        // when its height is known.
+        if (regrouped || (selected && selected != shown) || (selectedSite >= 0 && selectedSite != shownSite)) {
+            revealFrames = 3;
+        }
+        const bool reveal = !options.debugTab && revealFrames > 0;
+        if (revealFrames > 0) --revealFrames;
         shown = selected;
         shownSite = selectedSite;
         std::optional<sim::Command> command;
-        const Inspect look{selected, selectedSite, hovered, hoveredSite, spot, litSite, picked, command,
-                           options.hoverStop};
+        crowd.clear();
+        crowdSites.clear();
+        const Inspect look{selected,  selectedSite, hovered,   hoveredSite, spot,
+                           litSite,   picked,       command,   crowd,       crowdSites,
+                           options.hoverStop, options.hoverList};
         const PanelResult panel = sidePanel(*simulation, draft, active, look, regulars, reveal, timings, recovered,
                                             camera.zoom, sessionNote, static_cast<float>(width) - kPanelWidth,
-                                            static_cast<float>(height), options.debugTab);
+                                            static_cast<float>(height));
         litSite = hoveredSite;
         ImGui::Render();
 
@@ -2089,7 +2137,7 @@ int run(const Options& options) {
                 {active.allPaths, active.echoPaths ? &echoPaths : nullptr, static_cast<float>(active.pathWidth),
                  static_cast<float>(active.echoPathWidth),
                  active.fadeOthers && anyAffected ? &affected : nullptr, picked, active.creaturePaths,
-                 active.movingPaths, selectedSite, hoveredSite, spot});
+                 active.movingPaths, selectedSite, hoveredSite, spot, &crowd, &crowdSites});
         if (chargeStart != 0) {
             SDL_SetRenderDrawColor(renderer, 255, 90, 90, 255);
             drawCircle(renderer, view.toScreen(chargeAt), static_cast<float>(charge) * view.pixelsPerMillimetre);
@@ -2125,6 +2173,10 @@ int run(const Options& options) {
             active.vsync = draft.vsync;
             SDL_SetRenderVSync(renderer, active.vsync ? 1 : 0);
         }
+        if (active.openSections != draft.openSections) {
+            active.openSections = draft.openSections;
+            viewer::saveSettings(saved, active);
+        }
         if (command) simulation->queue(*command);
         if (seek && *seek != simulation->tick()) {
             // Not past a blast that is still waiting its turn.
@@ -2149,7 +2201,7 @@ int run(const Options& options) {
             viewer::saveSettings(saved, active);
             SDL_SetRenderVSync(renderer, active.vsync ? 1 : 0);
             if (panel.reset || next.sim.seed != old.sim.seed || next.sim.mapSizeMetres != old.sim.mapSizeMetres ||
-                next.sim.map != old.sim.map) {
+                next.sim.map != old.sim.map || next.sim.routine != old.sim.routine) {
                 if (!(next.sim == old.sim)) {
                     restart(active.sim);
                     restarted = true;

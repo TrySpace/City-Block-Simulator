@@ -79,6 +79,20 @@ inline int siteOfPlace(const sim::Simulation& sim, int place) {
     return best;
 }
 
+// The place whose building or park a point is inside, on its floor; -1 if none.
+inline int placeAround(const sim::Simulation& sim, const sim::Vec3i& p, std::optional<sim::Role> role = std::nullopt) {
+    const auto rooms = sim.rooms();
+    for (std::size_t i = 0; i < rooms.size() && sim.map(); ++i) {
+        const sim::Room& room = rooms[i];
+        if (role && sim.types()[sim.places()[i].type].role != *role) continue;
+        if (sim::floorOf(room.centre) != sim::floorOf(p)) continue;
+        if (std::abs(p.x - room.centre.x) <= room.halfX && std::abs(p.y - room.centre.y) <= room.halfY) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
 // The nearest place within reach of a point on its floor; with `role`, only those of it.
 inline int placeNear(const sim::Simulation& sim, const sim::Vec3i& p, std::int64_t reach,
                      std::optional<sim::Role> role = std::nullopt) {
@@ -101,7 +115,10 @@ inline constexpr std::int64_t kAtPlace = 4'000;  // standing this near a door is
 
 // The building someone lives in; -1 for those without one (and on open ground).
 inline int homeSiteOf(const sim::Simulation& sim, std::size_t i) {
-    return siteOfPlace(sim, placeNear(sim, sim.routeOf(i).front().position, kAtPlace, sim::Role::Home));
+    const sim::Vec3i house = sim.routeOf(i).front().position;
+    int place = placeAround(sim, house, sim::Role::Home);
+    if (place < 0) place = placeNear(sim, house, kAtPlace, sim::Role::Home);
+    return siteOfPlace(sim, place);
 }
 // Where an NPC works or studies, if its occupation does that away from home; -1 otherwise.
 inline int regularSiteOf(const sim::Simulation& sim, std::size_t i, sim::Role role) {
@@ -156,8 +173,10 @@ inline std::vector<Stop> itinerary(const sim::Simulation& sim, std::size_t index
             const sim::Vec3i p = route[w + 1].position;
             if (sim::distance(route[i].position, p) > sim::distance(route[i].position, farthest)) farthest = p;
             if (!(route[w].position == p)) continue;
-            const bool atHome = sim::distance(p, house) <= 3'000 && sim::floorOf(p) == sim::floorOf(house);
-            const int place = atHome ? -1 : placeNear(sim, p, kAtPlace);
+            const int around = placeAround(sim, p);
+            const bool atHome = (sim::distance(p, house) <= 3'000 && sim::floorOf(p) == sim::floorOf(house)) ||
+                                (around >= 0 && siteOfPlace(sim, around) == houseSite);
+            const int place = atHome ? -1 : around >= 0 ? around : placeNear(sim, p, kAtPlace);
             if (!atHome && place < 0) continue;
             const auto found = std::find_if(spots.begin(), spots.end(), [&](const Spot& s) { return s.place == place; });
             const std::uint32_t ticks = route[w + 1].tick - route[w].tick;

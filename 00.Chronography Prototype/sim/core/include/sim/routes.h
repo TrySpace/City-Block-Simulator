@@ -11,6 +11,14 @@
 
 namespace sim {
 
+// The inside of a place, where those visiting it stay.
+struct Room {
+    Vec3i door;      // the spot outside that leads in
+    Vec3i centre;
+    std::int32_t halfX = 0, halfY = 0;
+    bool walled = false;  // solid on the map: the only way in and out is by the door
+};
+
 // What routes are planned against: the places, and on a predefined map the ground.
 struct Ground {
     std::span<const Place> places;
@@ -19,7 +27,12 @@ struct Ground {
     std::span<const int> homes;       // anchors people live at
     std::span<const std::uint32_t> residents;  // per home, how many live there
     std::span<const int> sights;      // anchors worth strolling to
+    std::span<const Room> rooms;      // per place; empty if nobody goes inside (the stress routine)
 };
+
+// The way from one point to another, round things and in and out of buildings by their
+// doors, with the corners rounded off. `anchor` is the nav's field for `to`, or -1.
+std::vector<Vec3i> wayOnGround(const Ground& ground, const Vec3i& from, const Vec3i& to, int anchor = -1);
 
 // Points along a way, with the corners rounded off.
 std::vector<Vec3i> smoothed(const Vec3i& from, std::vector<Vec3i> way, const Nav* nav);

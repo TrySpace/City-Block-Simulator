@@ -118,6 +118,10 @@ struct Command {
 };
 static_assert(sizeof(Command) == 20);
 
+// How people spend a loop: one day with its comings and goings scaled to the loop's length,
+// or (to stress the simulation) off and back again every minute.
+inline constexpr std::uint32_t kDailyRoutine = 0, kStressRoutine = 1;
+
 // Everything that decides how the planned world plays out. Equal configs give identical results.
 struct SimConfig {
     std::uint32_t entityCount = 1000;
@@ -125,6 +129,7 @@ struct SimConfig {
     std::uint64_t seed = 1;
     std::int32_t mapSizeMetres = 200;  // a predefined map brings its own
     std::uint32_t map = 0;             // 0: open ground with random places, else Taxonomy::maps()[map - 1]
+    std::uint32_t routine = kDailyRoutine;
     friend bool operator==(const SimConfig&, const SimConfig&) = default;
 };
 

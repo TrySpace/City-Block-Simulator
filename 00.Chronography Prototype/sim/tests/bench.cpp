@@ -194,6 +194,7 @@ void profile(std::uint32_t count) {
 bool stress(std::uint32_t count, std::uint32_t map) {
     constexpr double kBudgetMs = 1000.0 / sim::kTicksPerSecond;
     sim::SimConfig config{count, 60, 1, 200};
+    config.routine = sim::kStressRoutine;  // everyone on the move: harder than a day
     config.map = map;
     std::unique_ptr<sim::Simulation> built;
     const double build = timed([&] { built = std::make_unique<sim::Simulation>(config); });
