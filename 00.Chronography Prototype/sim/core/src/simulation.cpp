@@ -533,7 +533,8 @@ void Simulation::updateEntity(std::size_t i) {
             break;
         case EntityState::CallingAmbulance:
         case EntityState::CallingFriend:
-            if (tick_ >= motion.to.tick) startReturn(i);
+            // Nor do they all hang up on the same tick, for the same reason.
+            if (tick_ >= motion.to.tick + entity.id % kTicksPerSecond) startReturn(i);
             break;
         case EntityState::Held:
         case EntityState::Displaced:

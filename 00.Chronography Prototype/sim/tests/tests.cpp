@@ -465,6 +465,23 @@ void interiorsWork() {
     CHECK(seated > 0);
 }
 
+// No building of a predefined map stands in another: a spot has to belong to one of them.
+void buildingsStandApart() {
+    for (std::uint32_t map = 1; map <= sim::Taxonomy::builtin()->maps().size(); ++map) {
+        sim::Simulation s({10, 30, 1, 120, map});
+        const auto rooms = s.rooms();
+        int overlapping = 0;
+        for (std::size_t a = 0; a < rooms.size(); ++a) {
+            for (std::size_t b = a + 1; b < rooms.size(); ++b) {
+                overlapping += rooms[a].walled && rooms[b].walled && rooms[a].centre.z == rooms[b].centre.z &&
+                               std::abs(rooms[a].centre.x - rooms[b].centre.x) < rooms[a].halfX + rooms[b].halfX &&
+                               std::abs(rooms[a].centre.y - rooms[b].centre.y) < rooms[a].halfY + rooms[b].halfY;
+            }
+        }
+        CHECK(overlapping == 0);
+    }
+}
+
 void mapsWork() {
     const auto types = sim::Taxonomy::builtin();
     CHECK(types->maps().size() >= 3);
@@ -540,7 +557,7 @@ void knownChecksum() {
     s.step();
     const auto got = s.lastLoopChecksum().value_or(0);
     std::printf("reference loop checksum %016llx\n", static_cast<unsigned long long>(got));
-    CHECK(got == 0xbf175ede710eb11aULL);
+    CHECK(got == 0x431b82fda4183ab3ULL);
 }
 
 // What was done in one loop is done again by an Echo in every later loop.
@@ -1128,6 +1145,7 @@ int main() {
     comersWork();
     jobsWork();
     interiorsWork();
+    buildingsStandApart();
     floorsWork();
     inspectionWorks();
     interferenceReplays();
