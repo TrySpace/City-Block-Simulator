@@ -38,6 +38,7 @@
 #include <imgui_impl_sdl3.h>
 #include <imgui_impl_sdlrenderer3.h>
 
+#include "icons.h"
 #include "inspect.h"
 #include "pick.h"
 #include "reshape.h"
@@ -54,6 +55,7 @@ namespace {
 constexpr float kListWidth = 340.0f;
 constexpr float kPanelWidth = 390.0f;
 constexpr float kTimeBarHeight = 108.0f;
+constexpr float kIconScale = 11.0f;  // pixels a metre from which the map has symbols, not dots
 constexpr int kMaxTicksPerFrame = 5;  // beyond this the sim slows down instead of freezing
 
 struct Options {
@@ -75,6 +77,7 @@ struct Options {
     int hoverEvent = -1;       // as if its mark on the timeline were hovered
     bool happened = false;     // everything so far highlighted
     int hoverStop = -1;        // an itinerary row to hover
+    bool follow = false;       // the camera stays on the followed one
 };
 
 // SDL hands out UTF-8 paths; std::filesystem needs to be told so.
@@ -98,6 +101,7 @@ Options parseOptions(int argc, char** argv) {
         else if (key == "--legend-end") options.legendEnd = std::strtol(argv[i + 1], nullptr, 10) != 0;
         else if (key == "--event") options.event = static_cast<int>(std::strtol(argv[i + 1], nullptr, 10));
         else if (key == "--hover-event") options.hoverEvent = static_cast<int>(std::strtol(argv[i + 1], nullptr, 10));
+        else if (key == "--follow") options.follow = std::strtol(argv[i + 1], nullptr, 10) != 0;
         else if (key == "--happened") options.happened = std::strtol(argv[i + 1], nullptr, 10) != 0;
         else if (key == "--hover-list") options.hoverList = std::strtol(argv[i + 1], nullptr, 10) != 0;
         else if (key == "--debug-tab") options.debugTab = std::strtol(argv[i + 1], nullptr, 10) != 0;
@@ -291,6 +295,40 @@ std::string roomAt(const sim::Simulation& sim, const sim::Vec3i& p) {
         return room < 0 ? "corridor" : nameOf(in.chambers[static_cast<std::size_t>(room)].kind);
     }
     return {};
+}
+
+// Set once at the start; read by whatever writes in another face or size.
+viewer::Fonts gFonts;
+
+void heading(const char* text) {
+    ImGui::PushFont(gFonts.bold, 16.0f);
+    ImGui::SeparatorText(text);
+    ImGui::PopFont();
+}
+
+bool followable(const sim::Simulation& sim, std::size_t i) {
+    return sim.entities()[i].kind != sim::EntityKind::StaticObject;
+}
+
+// The buildings that are someone's own, and what they are to them.
+std::vector<std::pair<int, const char*>> relatedSites(const sim::Simulation& sim, std::size_t i) {
+    std::vector<std::pair<int, const char*>> related;
+    if (sim.entities()[i].kind != sim::EntityKind::Npc) return related;
+    const auto note = [&](int site, const char* what) {
+        if (site >= 0) related.push_back({site, what});
+    };
+    note(viewer::homeSiteOf(sim, i), "lives here");
+    note(viewer::regularSiteOf(sim, i, sim::Role::Work), "works here");
+    note(viewer::regularSiteOf(sim, i, sim::Role::Study), "studies here");
+    return related;
+}
+const SDL_Color kRelatedColour{140, 255, 150, 255};
+
+// A symbol in the middle of a point, over the map.
+void drawSymbol(const std::string& symbol, SDL_FPoint at, float size, SDL_Color colour) {
+    const ImVec2 extent = gFonts.symbols->CalcTextSizeA(size, FLT_MAX, 0, symbol.c_str());
+    ImGui::GetBackgroundDrawList()->AddText(gFonts.symbols, size, {at.x - extent.x / 2, at.y - extent.y / 2},
+                                            IM_COL32(colour.r, colour.g, colour.b, colour.a), symbol.c_str());
 }
 
 // The symbol of a building, by what it is for.
@@ -636,6 +674,9 @@ struct Paths {
     const viewer::Comers* comers = nullptr;  // who is on the way to the selected place
     bool showNext = true, showLater = false;
     bool happened = false;  // ring whatever has happened so far
+    const std::vector<std::string>* icons = nullptr;  // per type; null draws dots
+    std::optional<std::size_t> object;                // the thing inspected
+    bool relatedBuildings = false, relatedLines = false;  // of the selected entity
 };
 
 // Who gets to the selected place next, and who only after somewhere else.
@@ -677,7 +718,7 @@ void drawInteriors(SDL_Renderer* renderer, const MapView& view, const sim::Simul
 
 // The ground of a predefined map: parks, roads and water first, then what stands on them.
 void drawThings(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, const sim::Simulation& sim,
-                const Filter& filter) {
+                const Filter& filter, const std::vector<std::string>* icons) {
     const sim::Taxonomy& types = sim.types();
     static ThickLines lines;
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
@@ -733,7 +774,11 @@ void drawThings(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, 
                               {colour.r, colour.g, colour.b, colour.a});
                 }
             }
-            if (building) {
+            if (icons && thing.shape != sim::Shape::Line && !(*icons)[thing.type].empty() && here) {
+                const float size = std::clamp(2000 * view.pixelsPerMillimetre, 14.0f, 44.0f);
+                drawSymbol((*icons)[thing.type], view.toScreen(thing.at), size,
+                           {colour.r, colour.g, colour.b, static_cast<Uint8>(std::min(255, colour.a * 3))});
+            } else if (building) {
                 colour.a = static_cast<Uint8>(std::min(255, colour.a * 2));
                 const float size = type.role == sim::Role::Hospital ? 9.0f : 5.0f;
                 colour.a = std::max<Uint8>(colour.a, filter.active() ? 45 : 150);
@@ -764,7 +809,9 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
         SDL_SetTextureAlphaMod(disc, colour.a);
         SDL_RenderTexture(renderer, disc, nullptr, &target);
     };
-    if (sim.map()) drawThings(renderer, disc, view, sim, paths.filter);
+    // Symbols lie over everything SDL draws, and stay inside the map.
+    ImGui::GetBackgroundDrawList()->PushClipRect({view.left, view.top}, {view.left + view.size, view.top + view.size});
+    if (sim.map()) drawThings(renderer, disc, view, sim, paths.filter, paths.icons);
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
     drawInteriors(renderer, view, sim, paths.selectedSite);
     drawBlasts(renderer, view, sim, view.floor);
@@ -877,7 +924,9 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
             mark.a = colour.a;
             return mark;
         };
-        dot(position, r, colour);
+        const std::string* symbol = paths.icons ? &(*paths.icons)[entity.type] : nullptr;
+        if (symbol && !symbol->empty()) drawSymbol(*symbol, view.toScreen(position), 8 + 3 * r, colour);
+        else dot(position, r, colour);
         if (dead) {
             drawPattern(renderer, cross, view.toScreen(position), ring, shade(kDeadMark));
             return;  // a dead body needs no further status
@@ -923,7 +972,8 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
     for (std::size_t i = 0; i < sim.entities().size(); ++i) {
         if (focus == i) continue;
         Uint8 strength = faded(i) ? kRest : kFull;
-        if (focus && strength == kFull) strength = paths.filter.active() ? kPicked : kRest + 20;
+        // A symbol is thinner than a dot, so it is dimmed less.
+        if (focus && strength == kFull) strength = paths.filter.active() ? kPicked : paths.icons ? kPicked : kRest + 20;
         if (!focus && !coming.empty() && !coming[i] && strength == kFull) strength = kRest + 30;
         if (hovered == i) strength = kFull;
         drawEntity(i, r, strength);
@@ -955,7 +1005,9 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
                 SDL_RenderRect(renderer, &area);
             }
         } else if (thing && thing->shape == sim::Shape::Line) {
+            // Seen through: a road is wide, and what is on it has to stay visible.
             ThickLines edge;
+            colour.a = 70;
             for (std::size_t p = 1; p < thing->points.size(); ++p) {
                 edge.add(view.toScreen(thing->points[p - 1]), view.toScreen(thing->points[p]),
                          std::max(3.0f, 2 * static_cast<float>(thing->radius) * view.pixelsPerMillimetre + 2), colour);
@@ -994,6 +1046,29 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
     }
     if (paths.hoveredSite != paths.selectedSite) outline(paths.hoveredSite, {255, 255, 255, 255});
     outline(paths.selectedSite, {255, 230, 90, 255});
+    if (selected && (paths.relatedBuildings || paths.relatedLines)) {
+        const SDL_FPoint from = view.toScreen(sim.positions()[*selected]);
+        std::vector<int> labelled;
+        for (const auto& [site, what] : relatedSites(sim, *selected)) {
+            if (paths.relatedBuildings && site != paths.selectedSite) outline(site, kRelatedColour);
+            if (!paths.relatedLines) continue;
+            const SDL_FPoint to = view.toScreen(viewer::siteCentre(sim, site));
+            SDL_SetRenderDrawColor(renderer, kRelatedColour.r, kRelatedColour.g, kRelatedColour.b, 200);
+            SDL_RenderLine(renderer, from.x, from.y, to.x, to.y);
+            // At the building, one under the other if it is more than one thing to them.
+            const float below = 15.0f * static_cast<float>(std::count(labelled.begin(), labelled.end(), site));
+            labelled.push_back(site);
+            const ImVec2 size = gFonts.text ? gFonts.text->CalcTextSizeA(15, FLT_MAX, 0, what) : ImGui::CalcTextSize(what);
+            const ImVec2 at{to.x - size.x / 2, to.y + 8 + below};
+            ImDrawList* over = ImGui::GetBackgroundDrawList();
+            over->AddRectFilled({at.x - 4, at.y}, {at.x + size.x + 4, at.y + size.y}, IM_COL32(15, 20, 18, 220), 3);
+            over->AddText(gFonts.text, 15, at, IM_COL32(140, 255, 150, 255), what);
+        }
+    }
+    if (paths.object && *paths.object < sim.entities().size()) {
+        SDL_SetRenderDrawColor(renderer, 255, 230, 90, 255);
+        for (const float grow : {6.0f, 8.0f}) drawCircle(renderer, view.toScreen(sim.positions()[*paths.object]), r + grow);
+    }
     if (paths.spot) {
         SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
         for (const float size : {6.0f, 11.0f}) drawCircle(renderer, view.toScreen(*paths.spot), size);
@@ -1022,20 +1097,30 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
             colour.a = 0.18f;
         }
         if (elsewhere(avatars[i].position)) colour.a *= 0.3f;
-        drawDiamond(renderer, view.toScreen(avatars[i].position), r + (live ? 6.0f : 4.0f), colour);
+        const float reach = r + (live ? 6.0f : 4.0f);
+        const SDL_FPoint at = view.toScreen(avatars[i].position);
+        if (paths.icons) {  // over the symbols, so that you are never hidden by one
+            ImGui::GetBackgroundDrawList()->AddQuadFilled(
+                {at.x, at.y - reach}, {at.x + reach, at.y}, {at.x, at.y + reach}, {at.x - reach, at.y},
+                ImGui::ColorConvertFloat4ToU32({colour.r, colour.g, colour.b, colour.a}));
+        } else {
+            drawDiamond(renderer, at, reach, colour);
+        }
     }
+    ImGui::GetBackgroundDrawList()->PopClipRect();
     SDL_SetRenderClipRect(renderer, nullptr);
 }
 
 // Pins an ImGui window to a fixed rectangle.
-void beginPanel(const char* title, float x, float width, float height) {
-    ImGui::SetNextWindowPos({x, 0});
+void beginPanel(const char* title, float x, float width, float height, float top = 0) {
+    ImGui::SetNextWindowPos({x, top});
     ImGui::SetNextWindowSize({width, height});
     ImGui::Begin(title, nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
 }
 
-// The legend takes the lower part of the left column.
-float legendHeight(float window) { return std::max(390.0f, window * 0.62f); }
+// The left column, from the top: the legend, the list of entities, and the followed one.
+float legendHeight(float window) { return std::max(230.0f, window * 0.30f); }
+float listHeight(float window) { return std::max(200.0f, window * 0.26f); }
 
 // How many entities each legend row stands for.
 struct Counts {
@@ -1327,8 +1412,9 @@ std::string statusText(const sim::Simulation& sim, std::size_t i) {
 }
 
 void entityList(const sim::Simulation& sim, ListView& view, const Filter& picked,
-                std::optional<std::size_t>& selected, std::optional<std::size_t>& hovered, float height) {
-    beginPanel("Entities", 0, kListWidth, height - legendHeight(height));
+                std::optional<std::size_t>& selected, std::optional<std::size_t>& object, int& site,
+                std::optional<std::size_t>& hovered, float height) {
+    beginPanel("Entities", 0, kListWidth, listHeight(height), legendHeight(height));
 
     // A new pick in the legend brings up the Selection tab; dropping the last goes back.
     std::optional<bool> show;
@@ -1354,7 +1440,7 @@ void entityList(const sim::Simulation& sim, ListView& view, const Filter& picked
         ImGui::EndTabBar();
     }
     if (selection && !picked.active()) {
-        ImGui::TextWrapped("Nothing selected. Click rows in the legend below.");
+        ImGui::TextWrapped("Nothing selected. Click rows in the legend above.");
     }
 
     constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_Sortable | ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg |
@@ -1398,9 +1484,14 @@ void entityList(const sim::Simulation& sim, ListView& view, const Filter& picked
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn();
                 ImGui::PushID(static_cast<int>(i));
-                if (ImGui::Selectable(sim.nameOf(i).c_str(), selected == i,
+                if (ImGui::Selectable(sim.nameOf(i).c_str(), selected == i || object == i,
                                       ImGuiSelectableFlags_SpanAllColumns)) {
-                    selected = selected == i ? std::nullopt : std::optional<std::size_t>(i);
+                    if (followable(sim, i)) {
+                        selected = selected == i ? std::nullopt : std::optional<std::size_t>(i);
+                    } else {
+                        object = object == i ? std::nullopt : std::optional<std::size_t>(i);
+                        site = -1;
+                    }
                 }
                 if (ImGui::IsItemHovered()) hovered = i;
                 ImGui::PopID();
@@ -1426,10 +1517,13 @@ struct Timings {
     static void smooth(double& value, double sample) { value = value == 0 ? sample : value * 0.95 + sample * 0.05; }
 };
 
-// What is looked into. `selected` is the entity and `site` the building or thing (never both);
-// the hovered ones are what the pointer is on this frame, in a list or on the map.
+// What is looked into. Two things at once: `selected` is the one followed (something that
+// moves), and beside it either `site`, a building or thing, or `object`, an entity that
+// stays put. Looking at one of those never lets go of the followed one. The hovered ones are what the pointer is on this frame, in a list or on the map.
 struct Inspect {
+    const sim::Simulation& sim;
     std::optional<std::size_t>& selected;
+    std::optional<std::size_t>& object;
     int& site;
     std::optional<std::size_t>& hovered;
     int& hoveredSite;
@@ -1450,8 +1544,11 @@ struct Inspect {
     int hoverStop = -1;  // for screenshots
     bool hoverFirst = false;  // likewise: as if the first list were hovered
 
-    void choose(std::size_t entity) const { selected = entity, site = -1; }
-    void chooseSite(int chosen) const { site = chosen, selected.reset(); }
+    void choose(std::size_t entity) const {
+        if (followable(sim, entity)) selected = entity;
+        else object = entity, site = -1;
+    }
+    void chooseSite(int chosen) const { site = chosen, object.reset(); }
 };
 
 // Residents and regulars of a building take a while to find, so they are kept.
@@ -1489,7 +1586,7 @@ std::string clockText(std::uint32_t tick) {
 void entityLink(const sim::Simulation& sim, const Inspect& look, std::size_t i, const char* before = "") {
     ImGui::PushID(static_cast<int>(i));
     const std::string text = before + sim.nameOf(i);
-    if (ImGui::Selectable(text.c_str(), look.selected == i)) look.choose(i);
+    if (ImGui::Selectable(text.c_str(), look.selected == i || look.object == i)) look.choose(i);
     if (ImGui::IsItemHovered()) look.hovered = i;
     ImGui::PopID();
 }
@@ -1550,12 +1647,30 @@ void typeButtons(const sim::Simulation& sim, const Inspect& look, std::uint8_t n
     }
 }
 
+// The name, large, beside the symbol of what it is.
+void profileTitle(const std::string& name, const std::string& symbol, const sim::TypeInfo& type) {
+    if (gFonts.symbols && !symbol.empty()) {
+        ImGui::PushFont(gFonts.symbols, 34.0f);
+        ImGui::TextColored({type.colour[0] / 255.0f, type.colour[1] / 255.0f, type.colour[2] / 255.0f, 1}, "%s",
+                           symbol.c_str());
+        ImGui::PopFont();
+        ImGui::SameLine();
+    }
+    ImGui::BeginGroup();
+    ImGui::PushFont(gFonts.bold, 21.0f);
+    ImGui::TextUnformatted(name.c_str());
+    ImGui::PopFont();
+    ImGui::PushFont(gFonts.text, 14.0f);
+    ImGui::TextDisabled("%s", type.name.c_str());
+    ImGui::PopFont();
+    ImGui::EndGroup();
+}
+
 void entityProfile(const sim::Simulation& sim, const Inspect& look, std::size_t i) {
     const sim::Entity& entity = sim.entities()[i];
     const sim::TypeInfo& type = sim.types()[entity.type];
     const sim::Vec3i p = sim.positions()[i];
     const auto variant = sim.types().variantOf(entity.type, entity.id);
-    ImGui::SeparatorText(sim.nameOf(i).c_str());
     typeButtons(sim, look, entity.type);
     if (!variant.empty()) ImGui::Text("Kind: %.*s", static_cast<int>(variant.size()), variant.data());
     const bool held = entity.state == sim::EntityState::Held;
@@ -1587,7 +1702,7 @@ void entityProfile(const sim::Simulation& sim, const Inspect& look, std::size_t 
         if (ImGui::IsItemHovered()) look.spot = where;
     };
     if (type.living) {
-        ImGui::SeparatorText("Places");
+        heading("Places");
         if (homeSite >= 0) {
             siteLink(sim, look, homeSite, "Lives in: ");
             // Towers have floors to be had: the better paid live higher. (Only said, not walked.)
@@ -1633,7 +1748,7 @@ void entityProfile(const sim::Simulation& sim, const Inspect& look, std::size_t 
         }
     }
 
-    ImGui::SeparatorText("Their day (the plan)");
+    heading("Their day (the plan)");
     if (stops.size() == 1 && stops.front().home) {
         ImGui::TextDisabled(entity.kind == sim::EntityKind::Npc ? "Stays at home this loop."
                                                                 : "Stays around its spot.");
@@ -1685,7 +1800,7 @@ void entityProfile(const sim::Simulation& sim, const Inspect& look, std::size_t 
         ImGui::PopID();
     }
 
-    ImGui::SeparatorText("Details");
+    heading("Details");
     ImGui::Text("At %.1f, %.1f  floor %d  (id %u)", p.x / 1000.0, p.y / 1000.0, sim::floorOf(p), entity.id);
     // Every corner of the way: seldom wanted, so closed to begin with.
     if (ImGui::TreeNode("route", "Waypoints and ticks (%u)", entity.waypointCount)) {
@@ -1699,7 +1814,6 @@ void entityProfile(const sim::Simulation& sim, const Inspect& look, std::size_t 
 void siteProfile(const sim::Simulation& sim, const Inspect& look, SiteRegulars& regulars, int site) {
     const std::uint8_t number = viewer::siteType(sim, site);
     const sim::TypeInfo& type = sim.types()[number];
-    ImGui::SeparatorText(viewer::siteName(sim, site).c_str());
     typeButtons(sim, look, number);
     if (type.role == sim::Role::Work) ImGui::Text("Company: %s", sim.companyName(site).c_str());
     const sim::MapThing* thing = sim.map() ? &sim.map()->things[static_cast<std::size_t>(site)] : nullptr;
@@ -1843,25 +1957,120 @@ void groupList(const sim::Simulation& sim, const Inspect& look) {
     if (boxed) ImGui::EndChild();
 }
 
-void inspectTab(const sim::Simulation& sim, const Inspect& look, SiteRegulars& regulars) {
-    const bool one = look.selected || look.site >= 0;
-    if (one) {
-        if (ImGui::SmallButton(look.picked.active() ? "< Back to the group" : "Deselect")) {
-            look.selected.reset();
+void inspectTab(const sim::Simulation& sim, const Inspect& look, SiteRegulars& regulars,
+                const std::vector<std::string>& icons) {
+    if (look.object || look.site >= 0) {
+        if (ImGui::SmallButton(look.picked.active() ? "< Back to the group" : "Close")) {
+            look.object.reset();
             look.site = -1;
             return;
         }
     }
-    if (look.selected) {
-        entityProfile(sim, look, *look.selected);
+    if (look.object) {
+        const std::size_t i = *look.object;
+        const std::uint8_t type = sim.entities()[i].type;
+        profileTitle(sim.nameOf(i), icons[type], sim.types()[type]);
+        entityProfile(sim, look, i);
     } else if (look.site >= 0) {
+        const std::uint8_t type = viewer::siteType(sim, look.site);
+        profileTitle(viewer::siteName(sim, look.site), icons[type], sim.types()[type]);
         siteProfile(sim, look, regulars, look.site);
     } else if (look.picked.active()) {
         groupList(sim, look);
     } else {
-        ImGui::TextWrapped("Click anything on the map or in a list to look into it. Clicking the same spot again "
+        ImGui::TextWrapped("Click a building or a thing to inspect it here. A person or creature is followed, "
+                           "at the bottom left, and stays there while you inspect. Clicking the same spot again "
                            "picks what lies under it. A legend row lists its whole group here.");
     }
+}
+
+// The followed one, always in the same place at the bottom left.
+void followedPanel(const sim::Simulation& sim, const Inspect& look, const std::vector<std::string>& icons,
+                   const std::vector<std::size_t>& history, bool& follow, float height) {
+    const float top = legendHeight(height) + listHeight(height);
+    // A new one is read from the top.
+    static std::optional<std::size_t> seen;
+    const bool changed = seen != look.selected;
+    seen = look.selected;
+    if (changed) ImGui::SetNextWindowScroll({0, 0});
+    beginPanel("Followed", 0, kListWidth, height - top, top);
+    // Those followed before, to get back one let go of by a slip.
+    bool any = false;
+    for (const std::size_t i : history) {
+        if (look.selected == i || i >= sim.entities().size()) continue;
+        if (!any) ImGui::TextDisabled("Back to:");
+        const std::string name = sim.nameOf(i);
+        const float wide = ImGui::CalcTextSize(name.c_str()).x + 2 * ImGui::GetStyle().FramePadding.x;
+        if (ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + wide <
+            ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x) {
+            ImGui::SameLine();
+        }
+        ImGui::PushID(static_cast<int>(i));
+        if (ImGui::SmallButton(name.c_str())) look.selected = i;
+        if (ImGui::IsItemHovered()) look.hovered = i;
+        ImGui::PopID();
+        any = true;
+    }
+    if (!look.selected) {
+        ImGui::TextWrapped("Nobody followed. Click a person, a creature or anything else that moves.");
+        ImGui::End();
+        return;
+    }
+    const std::size_t i = *look.selected;
+    const std::uint8_t number = sim.entities()[i].type;
+    ImGui::Separator();
+    profileTitle(sim.nameOf(i), icons[number], sim.types()[number]);
+
+    // What they are at, and what comes after.
+    const auto stops = viewer::itinerary(sim, i);
+    const auto what = [&](const viewer::Stop& stop) {
+        std::string text = sim.entities()[i].kind == sim::EntityKind::Npc
+                               ? kActivityNames[static_cast<int>(stop.activity)]
+                               : "moving";
+        if (stop.home) return text + ", home";
+        if (stop.site >= 0) return text + ", " + viewer::siteName(sim, stop.site);
+        return text + ", out and about";
+    };
+    ImGui::PushFont(gFonts.text, 16.0f);
+    for (std::size_t s = 0; s < stops.size(); ++s) {
+        if (sim.tick() < stops[s].from || sim.tick() >= stops[s].to) continue;
+        const bool off = sim.entities()[i].state != sim::EntityState::Neutral;
+        const std::string now = off ? styleOf(sim.entities()[i].state).name : what(stops[s]);
+        ImGui::TextWrapped("Now: %s", now.c_str());
+        if (s + 1 < stops.size()) {
+            ImGui::TextWrapped("Next: %s at %s", what(stops[s + 1]).c_str(), clockText(stops[s + 1].from).c_str());
+        }
+        break;
+    }
+    // What they have to do with the building looked at.
+    if (look.site >= 0) {
+        std::string tie;
+        for (const auto& [site, words] : relatedSites(sim, i)) {
+            if (site == look.site) tie += (tie.empty() ? "" : ", ") + std::string(words);
+        }
+        for (const viewer::Stop& stop : stops) {
+            if (stop.home || stop.site != look.site || !stop.reached || stop.to <= sim.tick()) continue;
+            tie += (tie.empty() ? "" : ", ") +
+                   (stop.arrive <= sim.tick() ? std::string("is there now") : "arrives " + clockText(stop.arrive));
+            break;
+        }
+        const std::string place = viewer::siteName(sim, look.site);
+        ImGui::TextColored({1, 0.9f, 0.35f, 1}, "%s: %s", place.c_str(),
+                           tie.empty() ? "nothing to do with it" : tie.c_str());
+    }
+    ImGui::PopFont();
+
+    if (ImGui::Button(follow ? "Camera: following" : "Camera: follow")) follow = !follow;
+    ImGui::SetItemTooltip("Keeps the view on them. Dragging the map lets go.");
+    ImGui::SameLine();
+    if (ImGui::Button("Stop")) look.selected.reset();
+    ImGui::SetItemTooltip("Stop following (Esc, once nothing else is inspected)");
+    if (look.selected) entityProfile(sim, look, i);
+    // As on the right: content getting shorter does not move what is in view.
+    const float keep = ImGui::GetScrollY() + ImGui::GetWindowHeight() - ImGui::GetCursorPosY() -
+                       ImGui::GetStyle().WindowPadding.y;
+    if (keep > 0 && !changed) ImGui::Dummy({1, keep});
+    ImGui::End();
 }
 
 // What the side panel asks the main loop to do.
@@ -1917,7 +2126,8 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
     if (!sessionNote.empty()) ImGui::TextWrapped("%s", sessionNote.c_str());
 
     if (section("Controls", viewer::kControls, draft)) {
-        ImGui::TextUnformatted("WASD move, Shift: double speed.\nClick: select; again for what is under it.\n"
+        ImGui::TextUnformatted("WASD move, Shift: double speed.\nClick: follow or inspect; again for what is under it.\n"
+                               "Esc: close what is inspected, then stop following.\n"
                                "Hold right button: explosion.\nSpace: pause. Page Up / Down: floor.");
         ImGui::Text("Wheel: zoom (%.1fx). Middle drag: move.", zoom);
     }
@@ -1946,6 +2156,9 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
         ImGui::SliderInt("Focused dot size", &draft.focusDotSize, 1, 16);
         ImGui::SliderInt("Focused path width", &draft.focusPathWidth, 1, 12);
         ImGui::PopItemWidth();
+        ImGui::Checkbox("Symbols when zoomed in", &draft.mapIcons);
+        ImGui::Checkbox("Mark the followed one's buildings", &draft.relatedBuildings);
+        ImGui::Checkbox("Labelled lines to them", &draft.relatedLines);
         ImGui::TextDisabled("Planned paths of:");
         ImGui::Checkbox("NPCs", &draft.allPaths);
         ImGui::SameLine();
@@ -2156,7 +2369,8 @@ void eventList(const sim::Simulation& sim, const Inspect& look, viewer::Settings
 PanelResult sidePanel(const sim::Simulation& sim, viewer::Settings& draft, const viewer::Settings& active,
                       const viewer::Settings& defaults,
                       const Inspect& look, SiteRegulars& regulars, bool reveal, const Timings& timings,
-                      bool recovered, float zoom, const std::string& sessionNote, float x, float height) {
+                      bool recovered, float zoom, const std::string& sessionNote, float x, float height,
+                      const std::vector<std::string>& icons) {
     PanelResult result;
     beginPanel("Panel", x, kPanelWidth, height);
     ImGui::TextColored({0.4f, 1, 0.5f, 1}, "Version %s  -  %s build", CHRONO_VERSION, CHRONO_BUILD);
@@ -2173,7 +2387,7 @@ PanelResult sidePanel(const sim::Simulation& sim, viewer::Settings& draft, const
     debugSections(sim, draft, active, defaults, timings, zoom, sessionNote, result);
     eventList(sim, look, draft, result);
     if (reveal) draft.openSections |= 1 << viewer::kInspect;
-    if (section("Inspect", viewer::kInspect, draft)) inspectTab(sim, look, regulars);
+    if (section("Inspect", viewer::kInspect, draft)) inspectTab(sim, look, regulars, icons);
     // The panel never scrolls by itself: where the content got shorter than what is in view,
     // blank space makes up for it.
     const float keep = ImGui::GetScrollY() + ImGui::GetWindowHeight() - ImGui::GetCursorPosY() -
@@ -2420,13 +2634,21 @@ int run(const Options& options) {
     ImGui::StyleColorsDark();
     ImGui_ImplSDL3_InitForSDLRenderer(window, renderer);
     ImGui_ImplSDLRenderer3_Init(renderer);
+    gFonts = viewer::loadFonts();
 
     std::string typesNote;
     const auto types = loadTypes(fromUtf8(base ? base : "") / "types.json", typesNote);
+    const std::vector<std::string> icons = viewer::loadIcons(fromUtf8(base ? base : "") / "icons.json", *types);
     auto simulation = buildWorld(window, renderer, active.sim, types);
     active.sim = draft.sim = simulation->config();  // a map brings its own size
-    std::optional<std::size_t> selected;
-    if (options.select && *options.select < simulation->entities().size()) selected = options.select;
+    std::optional<std::size_t> selected;  // followed
+    std::optional<std::size_t> object;    // an entity that stays put, inspected
+    if (options.select && *options.select < simulation->entities().size()) {
+        (followable(*simulation, *options.select) ? selected : object) = options.select;
+    }
+    std::vector<std::size_t> history;  // followed of late, the latest first
+    bool follow = options.follow, followed = false;
+    std::optional<viewer::Pickable> lastPicked;
 
     // Player input bookkeeping.
     std::optional<std::pair<int, int>> sentMove = std::pair{0, 0};  // last direction sent
@@ -2479,6 +2701,8 @@ int run(const Options& options) {
         simulation.reset();  // free the old one first, large runs need the memory
         simulation = buildWorld(window, renderer, config, types);
         if (selected && *selected >= simulation->entities().size()) selected.reset();
+        object.reset();
+        history.clear();
         list.rows.clear();
         list.stale = true;
         forget();
@@ -2534,6 +2758,11 @@ int run(const Options& options) {
             if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_SPACE && !event.key.repeat &&
                 !ImGui::GetIO().WantTextInput) {
                 paused = !paused;
+            }
+            if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE && !event.key.repeat &&
+                !ImGui::GetIO().WantTextInput) {
+                if (object || selectedSite >= 0) object.reset(), selectedSite = -1;
+                else selected.reset();
             }
             if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP) {
                 SDL_ConvertEventToRenderCoordinates(renderer, &event);
@@ -2653,8 +2882,21 @@ int run(const Options& options) {
             camera.x -= dragX / (view.size * camera.zoom);
             camera.y -= dragY / (view.size * camera.zoom);
             camera.clamp();
+            if (dragX != 0 || dragY != 0) follow = false;
             view = fit();
         }
+        if (follow && selected && *selected < simulation->entities().size()) {
+            const float mapMm = static_cast<float>(simulation->config().mapSizeMetres) * 1000.0f;
+            const sim::Vec3i p = simulation->positions()[*selected];
+            // Close enough to have somewhere to go, when it is switched on; the wheel stays free.
+            if (!followed && camera.zoom < 3) camera.zoom = 3;
+            camera.x = static_cast<float>(p.x) / mapMm;
+            camera.y = static_cast<float>(p.y) / mapMm;
+            camera.clamp();
+            if (floors > 1) viewFloor = std::clamp(sim::floorOf(p), 0, floors - 1);
+            view = fit();
+        }
+        followed = follow && selected;
         const auto toMm = [&](float pixels) { return static_cast<std::int64_t>(pixels / view.pixelsPerMillimetre); };
         const bool onMap = view.contains(clickX, clickY) && !ImGui::GetIO().WantCaptureMouse;
         // A new world has other buildings.
@@ -2668,17 +2910,20 @@ int run(const Options& options) {
                                      toMm(static_cast<float>(active.dotRadiusPixels) + 5),
                                      view.floors > 1 ? view.floor : -1);
         };
-        // A click selects; clicking the same spot again goes down through what lies there.
+        // A click follows what moves and inspects the rest; clicking the same spot again goes
+        // down through what lies there. Bare ground closes what is inspected, and no more.
         if (clicked && onMap) {
-            std::optional<viewer::Pickable> current;
-            if (selected) current = viewer::Pickable{true, static_cast<int>(*selected)};
-            else if (selectedSite >= 0) current = viewer::Pickable{false, selectedSite};
             const bool sameSpot = SDL_fabsf(clickX - lastClickX) < 6 && SDL_fabsf(clickY - lastClickY) < 6;
-            const auto pick = viewer::nextPick(under(clickX, clickY), current, sameSpot);
-            selected.reset();
-            selectedSite = -1;
-            if (pick && pick->entity) selected = static_cast<std::size_t>(pick->index);
-            else if (pick) selectedSite = pick->index;
+            const auto pick = viewer::nextPick(under(clickX, clickY), lastPicked, sameSpot);
+            lastPicked = pick;
+            if (pick && pick->entity && followable(*simulation, static_cast<std::size_t>(pick->index))) {
+                selected = static_cast<std::size_t>(pick->index);
+            } else {
+                object.reset();
+                selectedSite = -1;
+                if (pick && pick->entity) object = static_cast<std::size_t>(pick->index);
+                else if (pick) selectedSite = pick->index;
+            }
             lastClickX = clickX;
             lastClickY = clickY;
         }
@@ -2713,32 +2958,30 @@ int run(const Options& options) {
         const auto [seek, restartClicked, markedEvent] = timeBar(
             *simulation, paused, draft.speed, kListWidth, static_cast<float>(width) - kListWidth - kPanelWidth,
             static_cast<float>(height) - kTimeBarHeight, options.hoverEvent);
-        const auto listed = selected;
-        entityList(*simulation, list, picked, selected, hovered, static_cast<float>(height));
-        if (selected != listed) selectedSite = -1;
+        entityList(*simulation, list, picked, selected, object, selectedSite, hovered, static_cast<float>(height));
         // A pick in the legend shows its group.
         const Filter before = picked;
         legend.toEnd = options.legendEnd;
-        if (legend.draw(*simulation, picked, static_cast<float>(height) - legendHeight(static_cast<float>(height)),
-                        legendHeight(static_cast<float>(height)), selected || selectedSite >= 0 || pickedEvent >= 0 || showHappened)) {
+        if (legend.draw(*simulation, picked, 0, legendHeight(static_cast<float>(height)),
+                        object || selectedSite >= 0 || pickedEvent >= 0 || showHappened)) {
             pickedEvent = -1;
             showHappened = false;
-            selected.reset();
+            object.reset();
             selectedSite = -1;
         }
         const bool regrouped = !(before == picked) && picked.active();
         if (regrouped) {
-            selected.reset();
+            object.reset();
             selectedSite = -1;
         }
         // The panel scrolls to the inspector when something new is looked at, and once more
         // when its height is known.
-        if (regrouped || (selected && selected != shown) || (selectedSite >= 0 && selectedSite != shownSite)) {
+        if (regrouped || (object && object != shown) || (selectedSite >= 0 && selectedSite != shownSite)) {
             revealFrames = 3;
         }
         const bool reveal = !options.debugTab && revealFrames > 0;
         if (revealFrames > 0) --revealFrames;
-        shown = selected;
+        shown = object;
         shownSite = selectedSite;
         std::optional<sim::Command> command;
         // Who is on the way to the selected place. The plans are gone through once a world.
@@ -2754,14 +2997,20 @@ int run(const Options& options) {
         crowd.clear();
         crowdSites.clear();
         int listedEvent = -1;  // under the mouse in the list
-        const Inspect look{selected,  selectedSite, hovered,   hoveredSite, spot,
+        const Inspect look{*simulation, selected, object, selectedSite, hovered,   hoveredSite, spot,
                            litSite,   picked,       command,   crowd,       crowdSites,
                            simulation->types(), comers,       draft,      pickedEvent,
                            listedEvent, markedEvent, showHappened, affected, options.hoverStop,
                            options.hoverList};
         const PanelResult panel = sidePanel(*simulation, draft, active, defaults, look, regulars, reveal, timings, recovered,
                                             camera.zoom, sessionNote, static_cast<float>(width) - kPanelWidth,
-                                            static_cast<float>(height));
+                                            static_cast<float>(height), icons);
+        followedPanel(*simulation, look, icons, history, follow, static_cast<float>(height));
+        if (selected && (history.empty() || history.front() != *selected)) {
+            std::erase(history, *selected);
+            history.insert(history.begin(), *selected);
+            if (history.size() > 6) history.pop_back();
+        }
         // The event under the mouse, else the picked one: where, and who. What the panel is
         // pointing at itself comes first.
         const int pointed = markedEvent >= 0 ? markedEvent : listedEvent >= 0 ? listedEvent : pickedEvent;
@@ -2776,7 +3025,6 @@ int run(const Options& options) {
             }
         }
         litSite = hoveredSite;
-        ImGui::Render();
 
         SDL_SetRenderDrawColor(renderer, 18, 20, 24, 255);
         SDL_RenderClear(renderer);
@@ -2805,11 +3053,14 @@ int run(const Options& options) {
                  showHappened ? Filter{} : picked, active.creaturePaths,
                  active.movingPaths, selectedSite, hoveredSite, spot, &crowd, &crowdSites,
                  static_cast<float>(active.focusDotSize), static_cast<float>(active.focusPathWidth),
-                 &comers, active.comingNext, active.comingLater, showHappened});
+                 &comers, active.comingNext, active.comingLater, showHappened,
+                 active.mapIcons && gFonts.symbols && view.pixelsPerMillimetre * 1000 >= kIconScale ? &icons : nullptr,
+                 object, active.relatedBuildings, active.relatedLines});
         if (chargeStart != 0) {
             SDL_SetRenderDrawColor(renderer, 255, 90, 90, 255);
             drawCircle(renderer, view.toScreen(chargeAt), static_cast<float>(charge) * view.pixelsPerMillimetre);
         }
+        ImGui::Render();
         ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), renderer);
 
         ++frame;
@@ -2840,6 +3091,9 @@ int run(const Options& options) {
         active.focusPathWidth = draft.focusPathWidth;
         active.comingNext = draft.comingNext;
         active.comingLater = draft.comingLater;
+        active.mapIcons = draft.mapIcons;
+        active.relatedBuildings = draft.relatedBuildings;
+        active.relatedLines = draft.relatedLines;
         active.dotRadiusPixels = draft.dotRadiusPixels;
         if (active.vsync != draft.vsync) {
             active.vsync = draft.vsync;
@@ -2961,6 +3215,7 @@ int run(const Options& options) {
             if (panel.scenario) {
                 viewer::Scenario next = viewer::buildScenario(*panel.scenario, *simulation);
                 selected = next.focus;
+                object.reset();
                 const auto echoes = static_cast<std::uint32_t>(next.echoes.size());
                 simulation->load(std::move(next.echoes), {}, echoes);
                 forget();

@@ -27,6 +27,9 @@ struct Settings {
     int focusPathWidth = 5;  // of its path, pixels, 1..12
     bool comingNext = true;    // of a selected place: paint who gets there next
     bool comingLater = false;  // and who gets there after somewhere else
+    bool mapIcons = true;          // symbols instead of dots when zoomed in
+    bool relatedBuildings = true;  // of the followed one: mark where they live, work and study
+    bool relatedLines = false;     // and draw labelled lines to those
     // Which sections of the right panel are open: a bit each, in the order of Section.
     int openSections = kDefaultSections;
     friend bool operator==(const Settings&, const Settings&) = default;
