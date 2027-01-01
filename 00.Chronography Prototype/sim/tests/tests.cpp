@@ -413,6 +413,58 @@ void jobsWork() {
     CHECK(names.size() == people.size());
 }
 
+// Buildings have rooms, nobody walks through a wall between two of them, and people who
+// lead a company sit in the managers' office.
+void interiorsWork() {
+    const sim::SimConfig config{300, 120, 1, 120, 1};
+    sim::Simulation s(config);
+    int buildings = 0;
+    for (const sim::Interior& in : s.interiors()) buildings += !in.chambers.empty();
+    CHECK(buildings > 0);
+    int indoors = 0, through = 0;
+    for (std::size_t i = 0; i < s.entities().size(); ++i) {
+        if (s.entities()[i].kind != sim::EntityKind::Npc) continue;
+        const auto route = s.routeOf(i);
+        for (std::size_t w = 1; w < route.size(); ++w) {
+            // Town square has two buildings that overlap a little; a spot there belongs to the
+            // first of them, as it does for the routes.
+            const auto rooms = s.rooms();
+            const auto owner = [&](const sim::Vec3i& p) {
+                for (std::size_t r = 0; r < rooms.size(); ++r) {
+                    if (rooms[r].walled && std::abs(p.x - rooms[r].centre.x) <= rooms[r].halfX &&
+                        std::abs(p.y - rooms[r].centre.y) <= rooms[r].halfY) {
+                        return static_cast<int>(r);
+                    }
+                }
+                return -1;
+            };
+            const int building = owner(route[w - 1].position);
+            if (building < 0 || owner(route[w].position) != building) continue;
+            const sim::Interior& in = s.interiors()[static_cast<std::size_t>(building)];
+            const int a = in.chamberAt(route[w - 1].position), b = in.chamberAt(route[w].position);
+            indoors += a >= 0;
+            through += a >= 0 && b >= 0 && a != b;
+        }
+    }
+    CHECK(indoors > 0);
+    CHECK(through == 0);
+    int leaders = 0, seated = 0;
+    stepTo(s, s.loopTicks() * 3 / 10);
+    for (std::size_t i = 0; i < s.entities().size(); ++i) {
+        const sim::Job* job = s.jobOf(i);
+        if (!job || job->company < 0 || job->position > sim::Position::Manager) continue;
+        for (const sim::Interior& in : s.interiors()) {
+            const int room = in.chamberAt(s.positions()[i]);
+            if (room < 0) continue;
+            ++leaders;
+            seated += in.chambers[static_cast<std::size_t>(room)].kind == sim::RoomKind::ManagerOffice;
+        }
+    }
+    std::printf("interiors: %d buildings, %d of %d leaders indoors are in a managers' office\n", buildings, seated,
+                leaders);
+    CHECK(seated > 0);
+}
+
 void mapsWork() {
     const auto types = sim::Taxonomy::builtin();
     CHECK(types->maps().size() >= 3);
@@ -1075,6 +1127,7 @@ int main() {
     incidentsWork();
     comersWork();
     jobsWork();
+    interiorsWork();
     floorsWork();
     inspectionWorks();
     interferenceReplays();

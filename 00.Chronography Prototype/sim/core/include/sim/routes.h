@@ -5,6 +5,7 @@
 #include <span>
 #include <vector>
 
+#include "sim/interiors.h"
 #include "sim/nav.h"
 #include "sim/taxonomy.h"
 #include "sim/types.h"
@@ -28,6 +29,7 @@ struct Ground {
     std::span<const std::uint32_t> residents;  // per home, how many live there
     std::span<const int> sights;      // anchors worth strolling to
     std::span<const Room> rooms;      // per place; empty if nobody goes inside (the stress routine)
+    std::span<const Interior> interiors;  // per place, beside rooms
 };
 
 // The way from one point to another, round things and in and out of buildings by their
@@ -37,6 +39,13 @@ std::vector<Vec3i> wayOnGround(const Ground& ground, const Vec3i& from, const Ve
 // Points along a way, with the corners rounded off.
 std::vector<Vec3i> smoothed(const Vec3i& from, std::vector<Vec3i> way, const Nav* nav);
 
+// What is settled about an entity before its route: its type and what picks its regular places.
+struct Identity {
+    std::uint8_t type = 0;
+    std::uint64_t habit = 0;
+};
+Identity identityOf(const SimConfig& config, const Taxonomy& types, std::uint32_t id);
+
 // Appends the planned route of entity `id` to `out` and returns its type. `activity` gets one
 // entry per waypoint: what the entity is about from there to the next one.
 // The route starts at tick 0, ends at tick loopSeconds * kTicksPerSecond on the same
@@ -44,7 +53,7 @@ std::vector<Vec3i> smoothed(const Vec3i& from, std::vector<Vec3i> way, const Nav
 // It depends only on the seed, map, loop length and id, not on how many entities exist.
 std::uint8_t appendRoute(const SimConfig& config, const Taxonomy& types, const Ground& ground,
                          std::uint32_t id, std::vector<Waypoint>& out, std::vector<Activity>& activity,
-                         std::uint64_t* habit = nullptr);
+                         const Job* job = nullptr);
 
 // Which of the places with a role a choice number stands for, or -1 if there are none. With
 // an entity's habit this is where it always works or studies.

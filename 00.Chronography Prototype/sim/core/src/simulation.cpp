@@ -60,15 +60,22 @@ Simulation::Simulation(const SimConfig& config, std::shared_ptr<const Taxonomy> 
     if (map()) layOut();
     else makePlaces();
     if (config_.routine == kDailyRoutine) makeRooms();
+    // Who everyone is comes first: where they sleep and sit depends on their job.
+    for (std::uint32_t id = 0; id < config_.entityCount; ++id) {
+        const Identity who = identityOf(config_, *types_, id);
+        entities_[id] = {id, 0, 0, EntityState::Neutral, (*types_)[who.type].kind, Condition::Healthy, who.type};
+        habits_[id] = who.habit;
+    }
+    makeJobs();
     const Ground ground = this->ground();
     for (std::uint32_t id = 0; id < config_.entityCount; ++id) {
         const auto first = static_cast<std::uint32_t>(waypoints_.size());
-        const std::uint8_t type = appendRoute(config_, *types_, ground, id, waypoints_, activities_, &habits_[id]);
+        const std::uint8_t type =
+            appendRoute(config_, *types_, ground, id, waypoints_, activities_, jobs_[id] ? &*jobs_[id] : nullptr);
         entities_[id] = {id, first, static_cast<std::uint32_t>(waypoints_.size()) - first, EntityState::Neutral,
                          (*types_)[type].kind, Condition::Healthy, type};
     }
     makeFriends();
-    makeJobs();
     resetToStart();
     makeIncidents();
 }
@@ -140,7 +147,7 @@ void Simulation::layOut() {
 }
 
 Ground Simulation::ground() const {
-    return {places_, nav_.get(), anchors_, homes_, residents_, sights_, rooms_};
+    return {places_, nav_.get(), anchors_, homes_, residents_, sights_, rooms_, interiors_};
 }
 
 // Where visitors of each place stay: inside the building, by the shape of it on the map.
@@ -175,6 +182,12 @@ void Simulation::makeRooms() {
     for (Room& room : rooms_) {
         room.halfX = std::max(0, std::min({room.halfX, room.centre.x, edge - room.centre.x}));
         room.halfY = std::max(0, std::min({room.halfY, room.centre.y, edge - room.centre.y}));
+    }
+    interiors_.assign(rooms_.size(), {});
+    for (std::size_t p = 0; p < rooms_.size(); ++p) {
+        const Room& room = rooms_[p];
+        if (!room.walled) continue;
+        interiors_[p] = layInterior((*types_)[places_[p].type].role, room.centre, room.halfX, room.halfY, room.door);
     }
 }
 
@@ -423,6 +436,21 @@ void Simulation::seekCare(std::size_t index) {
                 // Inside, if the building can be gone into.
                 const auto p = static_cast<std::size_t>(&place - places_.data());
                 target = rooms_.empty() ? place.position : rooms_[p].centre;
+                if (p < interiors_.size() && !interiors_[p].chambers.empty()) {
+                    // The room that what is wrong with them calls for.
+                    const bool sick = (moods_[index] & kSick) != 0;
+                    const bool hurt = entities_[index].condition == Condition::Injured;
+                    const RoomKind kind = hurt ? (sick ? RoomKind::IntensiveCare : RoomKind::Emergency)
+                                          : sick ? RoomKind::Ward
+                                                 : RoomKind::Reception;
+                    const Interior& in = interiors_[p];
+                    const Chamber& c = in.chambers[static_cast<std::size_t>(chamberFor(in, kind, index))];
+                    // Each their own spot in it.
+                    const auto spread = [&](std::int32_t half, std::uint64_t salt) {
+                        return half == 0 ? 0 : static_cast<std::int32_t>(Random(index * salt).next() % (2 * half + 1)) - half;
+                    };
+                    target = {c.centre.x + spread(c.halfX, 0x9E3779B1), c.centre.y + spread(c.halfY, 0x85EBCA6B), c.centre.z};
+                }
             }
         }
     }

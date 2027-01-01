@@ -176,3 +176,19 @@ viewer 1000, random layout: average frame 4.41 ms, 99th percentile 10.16 ms, wor
 viewer 2000, obstacle course: average frame 5.65 ms, 99th percentile 9.99 ms, worst 29.38 ms, holds
 viewer 2000, random layout: average frame 7.94 ms, 99th percentile 18.31 ms, worst 74.93 ms, holds
 ```
+
+## 0.20, 2027-01-01, AMD Ryzen 5 1600 Six-Core Processor
+```
+core 1000, open ground: build 8 ms, worst tick 1.81 ms (budget 33.3), worst skip 4 ms, mismatches 0, holds
+core 10000, open ground: build 40 ms, worst tick 19.79 ms (budget 33.3), worst skip 43 ms, mismatches 0, holds
+core 1000, Obstacle course: build 1376 ms, worst tick 12.96 ms (budget 33.3), worst skip 25 ms, mismatches 0, holds
+core 2000, Obstacle course: build 1820 ms, worst tick 24.81 ms (budget 33.3), worst skip 52 ms, mismatches 0, holds
+core 1000, Random layout: build 1669 ms, worst tick 13.90 ms (budget 33.3), worst skip 26 ms, mismatches 0, holds
+core 2000, Random layout: build 2559 ms, worst tick 25.78 ms (budget 33.3), worst skip 53 ms, mismatches 0, holds
+viewer 1000, open ground: average frame 1.83 ms, 99th percentile 3.71 ms, worst 5.43 ms, holds
+viewer 10000, open ground: average frame 14.3 ms, 99th percentile 30.51 ms, worst 40.69 ms, holds
+viewer 1000, obstacle course: average frame 3.76 ms, 99th percentile 7.8 ms, worst 26.84 ms, holds
+viewer 1000, random layout: average frame 4.72 ms, 99th percentile 7.6 ms, worst 32.72 ms, holds
+viewer 2000, obstacle course: average frame 6.04 ms, 99th percentile 9.35 ms, worst 36.36 ms, holds
+viewer 2000, random layout: average frame 7.87 ms, 99th percentile 14.47 ms, worst 52.66 ms, holds
+```

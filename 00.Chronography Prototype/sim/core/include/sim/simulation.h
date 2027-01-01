@@ -20,7 +20,7 @@ namespace sim {
 
 // The version of the rules. A saved session replays its inputs, so raise this whenever the
 // same inputs can give a different result (the reference checksum test shows when).
-inline constexpr std::uint32_t kRulesVersion = 6;
+inline constexpr std::uint32_t kRulesVersion = 7;
 
 inline constexpr std::uint32_t kSnapshotInterval = 5 * kTicksPerSecond;
 inline constexpr std::uint32_t kKnockTicks = kTicksPerSecond / 2;  // flight after an explosion
@@ -127,6 +127,8 @@ public:
     }
     // The inside of each place (empty with the stress routine).
     std::span<const Room> rooms() const { return rooms_; }
+    // The rooms and corridor of each place, beside rooms(); no chambers where there are none.
+    std::span<const Interior> interiors() const { return interiors_; }
     const Taxonomy& types() const { return *types_; }
     const std::shared_ptr<const Taxonomy>& sharedTypes() const { return types_; }
     // Display name, derived from the type and id, so no name storage is needed.
@@ -215,6 +217,7 @@ private:
     std::vector<int> anchors_, homes_, sights_;
     std::vector<std::uint32_t> residents_;
     std::vector<Room> rooms_;            // per place; empty with the stress routine
+    std::vector<Interior> interiors_;    // per place, beside rooms_
     std::vector<Incident> incidents_;
     std::vector<std::optional<std::vector<std::uint32_t>>> outcomes_;  // per incident; not state
     Ground ground() const;

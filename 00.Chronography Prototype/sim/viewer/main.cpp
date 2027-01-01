@@ -276,6 +276,23 @@ constexpr const char* kPositionNames[] = {"CEO", "Manager", "Specialist", "Staff
 constexpr const char* kPayNames[] = {"low", "middle", "high"};
 const char* nameOf(sim::Position position) { return kPositionNames[static_cast<int>(position)]; }
 
+constexpr const char* kRoomNames[sim::kRoomKinds] = {"Reception",   "Emergency", "Ward",     "Intensive care",
+                                                     "Living room", "Kitchen",   "Bedroom",  "Bathroom",
+                                                     "Open office", "Manager office", "Meeting room"};
+const char* nameOf(sim::RoomKind kind) { return kRoomNames[static_cast<int>(kind)]; }
+
+// The building and room a point is in, as "Bedroom" or "corridor"; empty outdoors.
+std::string roomAt(const sim::Simulation& sim, const sim::Vec3i& p) {
+    for (const sim::Interior& in : sim.interiors()) {
+        if (in.chambers.empty() || p.z != in.centre.z) continue;
+        const std::int32_t hx = in.alongX ? in.halfLength : in.halfWidth, hy = in.alongX ? in.halfWidth : in.halfLength;
+        if (std::abs(p.x - in.centre.x) > hx || std::abs(p.y - in.centre.y) > hy) continue;
+        const int room = in.chamberAt(p);
+        return room < 0 ? "corridor" : nameOf(in.chambers[static_cast<std::size_t>(room)].kind);
+    }
+    return {};
+}
+
 // The symbol of a building, by what it is for.
 const viewer::Pattern& placeMark(sim::Role role) {
     static const viewer::Pattern marks[sim::kRoleCount] = {
@@ -625,6 +642,39 @@ struct Paths {
 const SDL_Color kNextColour{70, 240, 215, 255};
 const SDL_Color kLaterColour{255, 130, 205, 150};
 
+// The rooms of every building that has them, faintly; those of the selected one clearly and,
+// where there is space, with their names.
+void drawInteriors(SDL_Renderer* renderer, const MapView& view, const sim::Simulation& sim, int selectedSite) {
+    static constexpr const char* kShort[sim::kRoomKinds] = {"Recep", "ER",    "Ward", "ICU",     "Living", "Kitch",
+                                                            "Bed",   "Bath",  "Desks", "Manag",  "Meet"};
+    const auto interiors = sim.interiors();
+    for (std::size_t place = 0; view.floor == 0 && place < interiors.size(); ++place) {
+        const sim::Interior& in = interiors[place];
+        if (in.chambers.empty()) continue;
+        const bool picked = selectedSite >= 0 && viewer::siteOfPlace(sim, static_cast<int>(place)) == selectedSite;
+        const SDL_Color colour{230, 232, 240, static_cast<Uint8>(picked ? 200 : 55)};
+        SDL_SetRenderDrawColor(renderer, colour.r, colour.g, colour.b, colour.a);
+        for (const sim::Chamber& room : in.chambers) {
+            const std::int32_t hx = room.halfX + 200, hy = room.halfY + 200;
+            const SDL_FPoint low = view.toScreen({room.centre.x - hx, room.centre.y - hy, 0});
+            const SDL_FRect walls{low.x, low.y, 2 * hx * view.pixelsPerMillimetre, 2 * hy * view.pixelsPerMillimetre};
+            SDL_RenderRect(renderer, &walls);
+            // The doorway: a short bright stroke in the wall to the corridor.
+            const SDL_FPoint door = view.toScreen(room.door);
+            const SDL_FRect way{door.x - 2, door.y - 2, 4, 4};
+            SDL_RenderFillRect(renderer, &way);
+            const char* name = kShort[static_cast<int>(room.kind)];
+            if (picked && walls.w >= std::strlen(name) * 8.0f && walls.h >= 10) {
+                SDL_RenderDebugText(renderer, walls.x + (walls.w - std::strlen(name) * 8.0f) / 2,
+                                    walls.y + (walls.h - 8) / 2, name);
+            }
+        }
+        const SDL_FPoint from = view.toScreen(in.entrance), to = view.toScreen(in.end);
+        SDL_SetRenderDrawColor(renderer, colour.r, colour.g, colour.b, static_cast<Uint8>(colour.a / 2));
+        SDL_RenderLine(renderer, from.x, from.y, to.x, to.y);
+    }
+}
+
 // The ground of a predefined map: parks, roads and water first, then what stands on them.
 void drawThings(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, const sim::Simulation& sim,
                 const Filter& filter) {
@@ -715,6 +765,8 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
         SDL_RenderTexture(renderer, disc, nullptr, &target);
     };
     if (sim.map()) drawThings(renderer, disc, view, sim, paths.filter);
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    drawInteriors(renderer, view, sim, paths.selectedSite);
     drawBlasts(renderer, view, sim, view.floor);
     const auto elsewhere = [&](const sim::Vec3i& p) { return view.floors > 1 && sim::floorOf(p) != view.floor; };
     // Noted ticks later than now (after a seek back) do not count yet.
@@ -1525,6 +1577,8 @@ void entityProfile(const sim::Simulation& sim, const Inspect& look, std::size_t 
         pickButton(look, kActivityNames[activity], {By::Activity, activity});
     }
 
+    if (const std::string room = roomAt(sim, p); !room.empty()) ImGui::Text("Now in: %s", room.c_str());
+
     const auto stops = viewer::itinerary(sim, i);
     const sim::Vec3i house = sim.routeOf(i).front().position;
     const int homeSite = viewer::homeSiteOf(sim, i);
@@ -1536,6 +1590,17 @@ void entityProfile(const sim::Simulation& sim, const Inspect& look, std::size_t 
         ImGui::SeparatorText("Places");
         if (homeSite >= 0) {
             siteLink(sim, look, homeSite, "Lives in: ");
+            // Towers have floors to be had: the better paid live higher. (Only said, not walked.)
+            const std::uint8_t home = viewer::siteType(sim, homeSite);
+            const int floors = sim.types().isA(home, sim.types().find("skyscraper"))   ? 20
+                               : sim.types().isA(home, sim.types().find("apartments")) ? 6
+                                                                                       : 0;
+            if (floors > 0 && entity.kind == sim::EntityKind::Npc) {
+                const sim::Job* job = sim.jobOf(i);
+                const int pay = job ? static_cast<int>(sim::payOf(job->position)) : 0;
+                const int third = floors / 3;
+                ImGui::Text("Floor %d of %d", 1 + pay * third + static_cast<int>(entity.id % third), floors);
+            }
         } else {
             char text[64];
             std::snprintf(text, sizeof text, "Home: a spot at %.0f, %.0f", house.x / 1000.0, house.y / 1000.0);
@@ -1644,6 +1709,26 @@ void siteProfile(const sim::Simulation& sim, const Inspect& look, SiteRegulars& 
     if (type.climb) ImGui::Text("Joins floor %d and %d.", thing ? thing->level : 0, thing ? thing->level + 1 : 1);
 
     regulars.find(sim, site);
+    for (std::size_t place = 0; place < sim.interiors().size(); ++place) {
+        const sim::Interior& in = sim.interiors()[place];
+        if (in.chambers.empty() || viewer::siteOfPlace(sim, static_cast<int>(place)) != site) continue;
+        if (ImGui::TreeNodeEx("rooms", 0, "Rooms (%zu)", in.chambers.size())) {
+            for (std::size_t n = 0; n < in.chambers.size(); ++n) {
+                std::vector<std::size_t> inside;
+                for (std::size_t i = 0; i < sim.entities().size(); ++i) {
+                    if (in.chamberAt(sim.positions()[i]) == static_cast<int>(n)) inside.push_back(i);
+                }
+                ImGui::PushID(static_cast<int>(n));
+                char text[64];
+                std::snprintf(text, sizeof text, "%s  (%zu here)", nameOf(in.chambers[n].kind), inside.size());
+                ImGui::Selectable(text);
+                if (ImGui::IsItemHovered()) look.spot = in.chambers[n].centre, look.crowd = inside;
+                ImGui::PopID();
+            }
+            ImGui::TreePop();
+        }
+        break;
+    }
     const auto list = [&](const char* name, const std::vector<std::size_t>& which) {
         if (which.empty()) return;
         const bool open = ImGui::TreeNodeEx(name, which.size() <= 12 ? ImGuiTreeNodeFlags_DefaultOpen : 0,
