@@ -6,7 +6,7 @@ The simulator records a deterministic record of events, maintaining pure causali
 What you can change about past events is set out under Conflicts and Reconciliation.
 
 The simulator consists of:
-- A Recording system that records the player movements.
+- A Recording system that records the player's inputs.
 - An NPC scheduling system with deterministic outcomes, but the player can change their predestined outcomes and the simulator records these for replay.
 - A playback system that records previous player playthroughs of the same time-period.
 
@@ -26,7 +26,7 @@ What gets recorded is listed in [ARCHITECTURE.md](ARCHITECTURE.md#state-recordin
 ## Ghost Replays as Autonomous Entities
 - Each restart of the time-period instantiates a new ghost player entity that runs their respective recorded data like position and their interactions.
 - Recorded ghosts cannot be interacted with directly, and what they acted on is marked as touched.
-- Recorded ghosts leave behind a bubble-trail of where they have been, which limits the current player's scope of interference. The player can still penetrate the bubble but changes the extent of interactions to avoid incompatible causality with past versions.
+- Recorded ghosts leave behind a bubble-trail of where they have been, which limits the current player's scope of interference. Bubbles are impenetrable by default; see [MECHANICS.md](MECHANICS.md#time-bubbles).
 
 ## Conflicts and Reconciliation
 The idea: you can always change things, as long as the conflict can be resolved.

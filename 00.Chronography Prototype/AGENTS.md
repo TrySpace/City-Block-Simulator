@@ -1,0 +1,41 @@
+# AGENTS.md
+Entry point and index for anyone (human or agent) developing this project.
+
+## The project
+City Block Simulator: a stealth puzzle game in which an ethereal time-guardian loops a stretch of time, bodysnatches, and changes a predetermined world without causing paradoxes. The work now is the first step, the Chronography Prototype: a looping simulation to find out what is fun to play.
+
+Scope: we are not building a huge simulation now; that is far in the future. The goal is a prototype with some interesting puzzles, then a final level in the real world if there is time.
+
+## Prototype (this folder)
+- [PLAN 0.md](PLAN%200.md): what each stage does.
+- [IMPLEMENTATION.md](IMPLEMENTATION.md): how it is built, decisions, status and measurements.
+- [QUESTIONS.md](QUESTIONS.md): open questions.
+- [stack/CPP.md](stack/CPP.md): language and determinism rules.
+- [stack/LIBRARIES.md](stack/LIBRARIES.md): libraries, build and run commands.
+- [README.md](README.md): premise of the prototype.
+
+## Design documents
+- [../README.md](../README.md): the game and its phases.
+- [../MECHANICS.md](../MECHANICS.md): body-snatching, time loops, bubbles, chronography.
+- [../SIMULATOR.md](../SIMULATOR.md): simulator, ghost replays, conflicts between versions of the player.
+- [../ARCHITECTURE.md](../ARCHITECTURE.md): core components and what gets recorded.
+- [../NPCs.md](../NPCs.md): NPC data, scheduler, state and profile.
+- [../CONSEQUENCES.md](../CONSEQUENCES.md): how NPCs and the environment react to interference.
+- [../LORE.md](../LORE.md): background story.
+- [../ROADMAP.md](../ROADMAP.md): schedule to the prototype.
+
+## Game mechanics (separate repository)
+`docs/Game-Mechanics` at the root of `orders-of-magnitude` is its own git repository.
+- [city-block-sim.md](../../../docs/Game-Mechanics/city-block-sim.md): the large-scale city block simulation (long term).
+- [time-loop.md](../../../docs/Game-Mechanics/time-loop.md): time bubbles, re-dos and paradox prevention.
+
+## Other folders
+- [../01.Haunted Cabin Simulator/README.md](../01.Haunted%20Cabin%20Simulator/README.md): the next phase.
+
+## Working rules
+- The user makes the high-level decisions. Ask, with a recommendation.
+- Change `PLAN 0.md` only when a stage's details change; don't add sections to it. Implementation details go in `IMPLEMENTATION.md`, questions in `QUESTIONS.md`.
+- Keep the simulation core free of UI, graphics and engine dependencies.
+- Record new data types, enums and their byte sizes in `IMPLEMENTATION.md` with each change.
+- Put new stack or environment specifics in `stack/` and link them here.
+- Leave the existing render files alone.

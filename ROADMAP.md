@@ -1,5 +1,5 @@
 # 5 Stage roadmap to prototype
-4 Weeks and 2 days to finish a working prototype of the basic game loop.
+The order and focus of the work toward a working prototype of the basic game loop, not a timed schedule; some stages may be much shorter than others.
 Find out what is and isn't fun to play while developing
 
 # 1
@@ -17,5 +17,5 @@ Art assets
 Levels and gameplay refinement
 
 # 5
-2 Day finishing swarm bonanza
+Finishing swarm bonanza
 
