@@ -329,7 +329,9 @@ inline std::vector<Pickable> pickables(const sim::Simulation& sim, const sim::Ve
         std::int64_t size = 4LL * thing.half.x * thing.half.y;
         if (thing.shape == sim::Shape::Circle) size = 3LL * thing.radius * thing.radius;
         if (thing.shape == sim::Shape::Line && thing.points.size() > 1) {
-            size = 2LL * thing.radius * sim::distance(thing.points.front(), thing.points.back());
+            std::int64_t length = 0;  // of all of it: a road that comes round ends where it began
+            for (std::size_t p = 1; p < thing.points.size(); ++p) length += sim::distance(thing.points[p - 1], thing.points[p]);
+            size = 2LL * thing.radius * length;
         }
         sites.push_back({{false, s}, size});
     }

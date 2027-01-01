@@ -803,13 +803,20 @@ void drawThings(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, 
     const sim::Taxonomy& types = sim.types();
     static ThickLines lines;
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-    for (int layer = 0; layer < 3; ++layer) {
+    // The ground in layers (landscape, water, surfaces), then what stands on it.
+    for (int layer = 0; layer < 4; ++layer) {
         for (const sim::MapThing& thing : sim.map()->things) {
             const sim::TypeInfo& type = types[thing.type];
-            if (layer != (type.paved ? 1 : type.solid ? 2 : 0)) continue;
+            if (layer != type.layer) continue;
+            const bool ground = type.layer < 3 && type.role == sim::Role::None;
             SDL_Color colour = colourOf(type);
             const bool building = type.role != sim::Role::None;
-            colour.a = building ? 90 : type.paved ? 150 : type.solid ? 210 : 70;
+            colour.a = building ? 90 : type.solid ? 210 : 150;
+            if (ground) {  // opaque, and dim, so that what moves about on it stands out
+                const float shade = type.layer == 1 ? 0.7f : 0.55f;
+                colour = {static_cast<Uint8>(colour.r * shade), static_cast<Uint8>(colour.g * shade),
+                          static_cast<Uint8>(colour.b * shade), 255};
+            }
             // Seen from an upper floor, the rest of the world is further down.
             const bool stairs = type.climb;
             const bool here = stairs          ? thing.level == view.floor || thing.level + 1 == view.floor
@@ -851,12 +858,20 @@ void drawThings(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, 
                 const float width =
                     std::max(mapPx(1), 2 * static_cast<float>(thing.radius) * view.pixelsPerMillimetre);
                 for (std::size_t p = 1; p < thing.points.size(); ++p) {
-                    lines.add(view.toScreen(thing.points[p - 1]), view.toScreen(thing.points[p]), width,
-                              {colour.r, colour.g, colour.b, colour.a});
+                    const SDL_FPoint from = view.toScreen(thing.points[p - 1]), to = view.toScreen(thing.points[p]);
+                    lines.add(from, to, width, {colour.r, colour.g, colour.b, colour.a});
+                    const float length = std::hypot(to.x - from.x, to.y - from.y);
+                    if (type.over && length > 0) {  // a bridge has a rail along each side
+                        const float x = (from.y - to.y) / length * width / 2, y = (to.x - from.x) / length * width / 2;
+                        for (const float side : {-1.0f, 1.0f}) {
+                            lines.add({from.x + side * x, from.y + side * y}, {to.x + side * x, to.y + side * y},
+                                      std::max(mapPx(1.5f), width / 10), {210, 190, 150, colour.a});
+                        }
+                    }
                 }
             }
             const std::vector<std::string>* symbols = building ? siteIcons : icons;
-            if (symbols && thing.shape != sim::Shape::Line && !(*symbols)[thing.type].empty() && here) {
+            if (symbols && !ground && thing.shape != sim::Shape::Line && !(*symbols)[thing.type].empty() && here) {
                 // As large as fits in what it stands on; small things keep a size that reads.
                 const std::int32_t across = thing.shape == sim::Shape::Box ? 2 * std::min(thing.half.x, thing.half.y)
                                                                            : 2 * thing.radius;
@@ -1091,6 +1106,8 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
     // The building or thing looked at: an outline, yellow when selected.
     const auto outline = [&](int site, SDL_Color colour) {
         if (site < 0 || site >= viewer::siteCount(sim)) return;
+        // Not around the landscape: that is the whole map, or most of it.
+        if (sim.map() && sim.types()[viewer::siteType(sim, site)].layer == 0) return;
         SDL_SetRenderDrawColor(renderer, colour.r, colour.g, colour.b, colour.a);
         const sim::MapThing* thing = sim.map() ? &sim.map()->things[static_cast<std::size_t>(site)] : nullptr;
         if (thing && thing->shape == sim::Shape::Box) {

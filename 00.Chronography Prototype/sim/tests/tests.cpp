@@ -496,18 +496,44 @@ void levelsWork() {
         texts.emplace_back(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
     }
     std::string error;
-    const auto base = sim::Taxonomy::builtin();
-    const auto types = sim::Taxonomy::withLevels(*base, texts, error);
+    const auto builtin = sim::Taxonomy::builtin();
+    const auto types = sim::Taxonomy::withLevels(*builtin, texts, error);
     if (!error.empty()) std::printf("level: %s\n", error.c_str());
     CHECK(error.empty());
-    CHECK(types->maps().size() == base->maps().size() + files.size());
+    CHECK(types->maps().size() == builtin->maps().size() + files.size());
     CHECK(files.size() >= 3);
-    for (auto map = static_cast<std::uint32_t>(base->maps().size()) + 1; map <= types->maps().size(); ++map) {
+    for (auto map = static_cast<std::uint32_t>(builtin->maps().size()) + 1; map <= types->maps().size(); ++map) {
         const sim::MapData& level = types->maps()[map - 1];
+        // No spot is unclassified: the landscape under everything covers the whole map.
+        const sim::MapThing& base = level.things.front();
+        CHECK((*types)[base.type].layer == 0 && base.shape == sim::Shape::Box);
+        CHECK(base.half.x * 2 >= level.sizeMetres * 1000 && base.half.y * 2 >= level.sizeMetres * 1000);
+        const sim::Nav nav(level, *types);
+        // A bridge can be walked over, and the water beside it cannot.
+        for (const sim::MapThing& thing : level.things) {
+            if (!(*types)[thing.type].over) continue;
+            const sim::Vec3i a = thing.points.front(), b = thing.points.back();
+            const sim::Vec3i middle{(a.x + b.x) / 2, (a.y + b.y) / 2, 0};
+            CHECK(nav.paved(middle));
+            CHECK(nav.blocked({middle.x + 6000, middle.y, 0}));
+            CHECK(nav.clear(a, b));
+        }
         sim::SimConfig config{999, 120, 12345, 500, map};
         config.events = 1;
         sim::Simulation s(config, types);
         CHECK(s.entities().size() == level.cast.size());
+        // Nothing walls a door in: from the first door there is a free way to every other.
+        const sim::Vec3i from = s.places().front().position;
+        for (const sim::Place& place : s.places()) {
+            sim::Vec3i here = from;
+            bool open = true;
+            for (const sim::Vec3i& next : nav.path(from, place.position)) {
+                open = open && nav.clear(here, next);
+                here = next;
+            }
+            if (!open) std::printf("  walled in: from %d,%d to %d,%d\n", from.x, from.y, place.position.x, place.position.y);
+            CHECK(open);
+        }
         CHECK(s.config().seed == level.seed);
         CHECK(s.incidents().size() == level.events.size());
         // Every written event has someone in it, or it would show nothing.

@@ -31,6 +31,9 @@ struct TypeInfo {
     std::array<std::uint8_t, 3> colour{200, 200, 200};
     bool living = false, phones = false, grieves = false, medical = false, atHome = false;
     bool solid = false, paved = false;
+    bool footway = false;  // walkers prefer it, cars keep off
+    bool over = false;     // a bridge: carries over what is solid underneath
+    std::uint8_t layer = 3;  // of the ground: 0 landscape, 1 water, 2 surfaces, 3 what stands on them
     bool fixed = false;  // an object too heavy or bolted down to be thrown
     bool climb = false;  // stairs or a lift: a way from one floor to the next
     std::int32_t slowest = 0, fastest = 0, catchUp = 100;  // mm per tick

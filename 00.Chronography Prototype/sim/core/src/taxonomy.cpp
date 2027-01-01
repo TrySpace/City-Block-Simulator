@@ -246,6 +246,9 @@ std::shared_ptr<const Taxonomy> Taxonomy::parse(std::string_view text, std::stri
             flag("atHome", type.atHome);
             flag("solid", type.solid);
             flag("paved", type.paved);
+            flag("footway", type.footway);
+            flag("over", type.over);
+            type.layer = static_cast<std::uint8_t>(std::min(entry.value("layer", std::uint32_t{type.layer}), 3u));
             flag("fixed", type.fixed);
             flag("climb", type.climb);
             const auto named = [&](const char* key, const auto& names, auto& value) {

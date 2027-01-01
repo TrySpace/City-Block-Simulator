@@ -42,7 +42,7 @@ public:
     std::vector<Vec3i> pathToAnchor(const Vec3i& from, int number) const;
 
 private:
-    static constexpr std::uint8_t kPaved = 10, kOpen = 14;
+    static constexpr std::uint8_t kPaved = 10, kFootway = 11, kOpen = 14;
 
     static constexpr std::uint32_t kNone = 0xFFFFFFFF;
 

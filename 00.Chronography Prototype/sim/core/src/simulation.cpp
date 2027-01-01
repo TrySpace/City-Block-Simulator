@@ -147,9 +147,9 @@ void Simulation::layOut() {
                     door = side;
                 }
             }
-            door = nav_->freeNear(door);
         }
-        addPlace(door, thing.residents);
+        // A park may have a pond or a tree in its middle: people head for a spot beside it.
+        addPlace(nav_->freeNear(door), thing.residents);
     }
     // A few spots out of doors, so that strolls do not only lead to front doors.
     Random random(config_.seed ^ 0x51697453ULL);

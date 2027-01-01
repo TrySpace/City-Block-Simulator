@@ -23,6 +23,7 @@ $buckled = @()
 $core = @(& "$sim\build\Release\sim_bench.exe" --stress @Sizes)
 $core += @(& "$sim\build\Release\sim_bench.exe" --stress-map @MapSizes)
 $core += @(& "$sim\build\Release\sim_bench.exe" --stress-random @MapSizes)
+$core += @(& "$sim\build\Release\sim_bench.exe" --stress-levels "$sim\data\levels" 1000 2000)
 $lines += $core
 $buckled += $core | Where-Object { $_ -match 'BUCKLES' }
 
@@ -32,11 +33,15 @@ $viewer = "$root\builds\v$version\sim_viewer_v$version.exe"
 # The windows open behind what is being worked in, without taking the keyboard.
 $env:SDL_WINDOW_ACTIVATE_WHEN_SHOWN = '0'
 $cases = @($Sizes | ForEach-Object { , @($_, 0) }) + @($MapSizes | ForEach-Object { , @($_, 2); , @($_, 1000) })
+# The levels as written; they are numbered after the four maps.
+$cases += @(5, 6, 7 | ForEach-Object { , @(200, $_) })
 foreach ($case in $cases) {
     $size, $map = $case
-    $where = if ($map -eq 2) { 'obstacle course' } elseif ($map) { 'random layout' } else { 'open ground' }
+    $where = if ($map -eq 2) { 'obstacle course' } elseif ($map -eq 1000) { 'random layout' } elseif ($map) {
+        "level $([char](60 + $map))" } else { 'open ground' }
+    if ($map -ge 5 -and $map -le 7) { $size = 'as written' }
     # Every path drawn, a 30-minute loop, an explosion and a player walking.
-    "{`"entityCount`":$size,`"mapSizeMetres`":200,`"map`":$map,`"loopSeconds`":1800,`"vsync`":false,`"allPaths`":true,`"echoPaths`":true,`"routine`":1}" |
+    "{`"entityCount`":$($case[0]),`"mapSizeMetres`":200,`"map`":$map,`"loopSeconds`":1800,`"vsync`":false,`"allPaths`":true,`"echoPaths`":true,`"routine`":1}" |
         Set-Content "$settings\settings.json" -Encoding ascii
     Remove-Item "$settings\running*.marker" -ErrorAction SilentlyContinue
     $out = & $viewer --settings-dir $settings --frames 600 --fixed-step 1 --demo 1 | Out-String

@@ -68,24 +68,30 @@ Nav::Nav(const MapData& map, const Taxonomy& types) {
               [&](const Vec3i& p) { return toSegment(p, a, b) <= r * r; });
     };
 
-    // Roads first, then whatever is solid, then the inside of buildings that can be entered.
-    for (const bool solidPass : {false, true}) {
+    // Footpaths, then roads, then whatever is solid, then the bridges across it, then the
+    // inside of buildings that can be entered.
+    const auto lay = [&](const MapThing& thing, std::int32_t margin, std::uint8_t price) {
+        if (thing.shape == Shape::Box) {
+            rectangle(0, thing.at, thing.half.x + margin, thing.half.y + margin, price);
+        } else if (thing.shape == Shape::Circle) {
+            const std::int32_t r = thing.radius + margin;
+            cover(0, {thing.at.x - r, thing.at.y - r, 0}, {thing.at.x + r, thing.at.y + r, 0}, price,
+                  [&](const Vec3i& p) { return distance(p, thing.at) <= r; });
+        } else {
+            for (std::size_t s = 1; s < thing.points.size(); ++s) {
+                segment(0, thing.points[s - 1], thing.points[s], thing.radius + margin, price);
+            }
+        }
+    };
+    enum class Pass { Footways, Roads, Solid, Bridges };
+    for (const Pass pass : {Pass::Footways, Pass::Roads, Pass::Solid, Pass::Bridges}) {
         for (const MapThing& thing : map.things) {
             const TypeInfo& type = types[thing.type];
-            if (thing.floors > 0 || (solidPass ? !type.solid : !type.paved)) continue;
-            const std::int32_t margin = solidPass ? kBody : 0;
-            const std::uint8_t price = solidPass ? 0 : kPaved;
-            if (thing.shape == Shape::Box) {
-                rectangle(0, thing.at, thing.half.x + margin, thing.half.y + margin, price);
-            } else if (thing.shape == Shape::Circle) {
-                const std::int32_t r = thing.radius + margin;
-                cover(0, {thing.at.x - r, thing.at.y - r, 0}, {thing.at.x + r, thing.at.y + r, 0}, price,
-                      [&](const Vec3i& p) { return distance(p, thing.at) <= r; });
-            } else {
-                for (std::size_t s = 1; s < thing.points.size(); ++s) {
-                    segment(0, thing.points[s - 1], thing.points[s], thing.radius + margin, price);
-                }
-            }
+            if (thing.floors > 0) continue;
+            if (pass == Pass::Footways && type.footway && !type.over) lay(thing, 0, kFootway);
+            if (pass == Pass::Roads && type.paved && !type.over) lay(thing, 0, kPaved);
+            if (pass == Pass::Solid && type.solid) lay(thing, kBody, 0);
+            if (pass == Pass::Bridges && type.over) lay(thing, 0, type.paved ? kPaved : kFootway);
         }
     }
     for (const MapThing& thing : map.things) {

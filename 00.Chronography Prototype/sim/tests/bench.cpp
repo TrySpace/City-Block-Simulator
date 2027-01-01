@@ -191,13 +191,15 @@ void profile(std::uint32_t count) {
 
 // The hardest the simulation gets: twenty Echoes that all blast on the same tick, then the
 // same with a blast over the whole map. Returns false if a tick went over its 33 ms.
-bool stress(std::uint32_t count, std::uint32_t map) {
+bool stress(std::uint32_t count, std::uint32_t map, std::shared_ptr<const sim::Taxonomy> types = nullptr,
+            const char* label = "") {
     constexpr double kBudgetMs = 1000.0 / sim::kTicksPerSecond;
     sim::SimConfig config{count, 60, 1, 200};
     config.routine = sim::kStressRoutine;  // everyone on the move: harder than a day
     config.map = map;
     std::unique_ptr<sim::Simulation> built;
-    const double build = timed([&] { built = std::make_unique<sim::Simulation>(config); });
+    if (!types) types = sim::Taxonomy::builtin();
+    const double build = timed([&] { built = std::make_unique<sim::Simulation>(config, types); });
     sim::Simulation& s = *built;
     const std::int32_t edge = s.config().mapSizeMetres * 1000;
     double worst = 0, worstSeek = 0;
@@ -211,10 +213,21 @@ bool stress(std::uint32_t count, std::uint32_t map) {
     for (std::uint32_t target = 149; target < s.loopTicks(); target += 300) {
         worstSeek = std::max(worstSeek, timed([&] { s.seekTo(target); }));
     }
-    const bool holds = worst <= kBudgetMs && s.mismatches() == 0;
-    std::printf("core %u, %s: build %.0f ms, worst tick %.2f ms (budget %.1f), worst skip %.0f ms, mismatches %u, %s\n",
-                count, s.map() ? s.map()->name.c_str() : "open ground", build, worst, kBudgetMs, worstSeek,
-                s.mismatches(), holds ? "holds" : "BUCKLES");
+    // Determinism: the same moment reached by skipping and by playing has the same world.
+    bool same = true;
+    for (const std::uint32_t target : {299u, 899u, 1499u}) {
+        s.seekTo(target);
+        const std::uint64_t skipped = s.stateChecksum();
+        s.seekTo(0);
+        while (s.tick() < target) s.step();
+        same = same && s.stateChecksum() == skipped;
+    }
+    const bool holds = worst <= kBudgetMs && s.mismatches() == 0 && same;
+    std::printf(
+        "core %zu, %s%s: build %.0f ms, worst tick %.2f ms (budget %.1f), worst skip %.0f ms, mismatches %u, "
+        "skip = play %s, %s\n",
+        s.entities().size(), s.map() ? s.map()->name.c_str() : "open ground", label, build, worst, kBudgetMs, worstSeek,
+        s.mismatches(), same ? "yes" : "NO", holds ? "holds" : "BUCKLES");
     return holds;
 }
 
@@ -264,6 +277,37 @@ int main(int argc, char** argv) {
         bool holds = true;
         const std::uint32_t map = mode == "--stress" ? 0 : mode == "--stress-map" ? 2 : sim::kRandomMap;
         for (const std::uint32_t size : sizes) holds = stress(size, map) && holds;
+        return holds ? 0 : 1;
+    }
+    // The levels in a folder: each as written, then its ground with crowds of the given sizes.
+    if (argc >= 3 && std::string_view(argv[1]) == "--stress-levels") {
+        std::vector<std::filesystem::path> files;
+        for (const auto& entry : std::filesystem::directory_iterator(argv[2])) files.push_back(entry.path());
+        std::sort(files.begin(), files.end());
+        std::vector<std::string> written, ground;
+        for (const auto& file : files) {
+            std::ifstream in(file, std::ios::binary);
+            written.emplace_back(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+            // Without what is written out about who is there: the things come first in the file.
+            std::string bare = written.back().substr(0, written.back().find("\"people\""));
+            bare.erase(bare.find_last_of(','));
+            ground.push_back(bare + "}");
+        }
+        bool holds = true;
+        const auto base = sim::Taxonomy::builtin();
+        const auto run = [&](const std::vector<std::string>& texts, std::uint32_t count, const char* label) {
+            std::string error;
+            const auto types = sim::Taxonomy::withLevels(*base, texts, error);
+            if (!error.empty()) {
+                std::printf("level: %s\n", error.c_str());
+                holds = false;
+            }
+            for (auto map = static_cast<std::uint32_t>(base->maps().size()) + 1; map <= types->maps().size(); ++map) {
+                holds = stress(count, map, types, label) && holds;
+            }
+        };
+        run(written, 200, " as written");
+        for (int i = 3; i < argc; ++i) run(ground, static_cast<std::uint32_t>(std::strtoul(argv[i], nullptr, 10)), " with a crowd");
         return holds ? 0 : 1;
     }
     // Every predefined map at one size.
