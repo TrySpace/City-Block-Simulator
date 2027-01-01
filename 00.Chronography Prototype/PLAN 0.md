@@ -1,5 +1,5 @@
 # Chronography Prototype - Time Loop
-Rapid Prototype of concept and testing of game-loop; to determine what is fun to play with the concept. How far and complex can we take the simulation while still being comprehended by the player (will you still remember what you did afterr 10 loops?)
+Rapid Prototype of concept and testing of game-loop; to determine what is fun to play with the concept. How far and complex can we take the simulation while still being comprehended by the player (will you still remember what you did after 10 loops?)
 
 Version 0.01
 Update this document when steps have been executed, and edit when the executed steps have deviated from the written content, or if additional or less steps have been done.
@@ -31,7 +31,7 @@ We keep these concerns separate, but grouped:
 - Basic simulation component definitions
   - Entities; NPCs, objects, environments, behaviors etc.
 - The generated spatial world maps
-  - The maps's entity/asset locations
+  - The map's entity/asset locations
   - The simulated predetermined paths
 - The recorded player paths
   - The player's entity affects/interferences
@@ -39,48 +39,48 @@ We keep these concerns separate, but grouped:
 
 
 # Basic Data Simulation layer
-By default for the simulation testing, mostly in the beginning, we would randomize start locations and paths and have numberfields to scale up entity numbers. At a certain point we will run into cascading affects; where things cause chain reactions and might create big spikes of recalculating or decision tree walking. We have to optimize to minimize the load of cascading effects by using clever techniques and offload certain things on separate CPU threads or even specialized parts of the GPU like perhaps compute shaders (tell me if that is or isnt possible/a good idea)
+By default for the simulation testing, mostly in the beginning, we would randomize start locations and paths and have numberfields to scale up entity numbers. At a certain point we will run into cascading effects; where things cause chain reactions and might create big spikes of recalculating or decision tree walking. We have to optimize to minimize the load of cascading effects by using clever techniques and offload certain things on separate CPU threads. The simulation itself stays on the CPU; GPU compute shaders may be used later for visuals and untouched background crowds.
 
 ## Stage One - Basic Simulation Loop
-Create the basic simulation logic and data structure for a 1 day loop. Just automatic restart of the loop; purely performance testing and debugging stage.
-Track several entities across a 2D map in XYZ coordinates. Each entity starts with a basic state of neutral; meaning it is doing the thing it was planned to do; each entity has their daily deterministic route planned out; wether that is moving around, or just staying in one place all day. They're just little dots/cirlces for now.
+Create the basic simulation logic and data structure for a 1 minute loop (length is configurable; closing a loop early comes later). Just automatic restart of the loop; purely performance testing and debugging stage.
+Track several entities across a 2D map in XYZ coordinates. Each entity starts with a basic state of neutral; meaning it is doing the thing it was planned to do; each entity has a deterministic route planned out for the whole loop; whether that is moving around, or just staying in one place. They're just little dots/circles for now.
 
 Display the simulation on a simple 2D screen; user can click on entities to select them and show details in sidebar. (this might later become our minimap, if/when we unlock it, tbd if that will make it to the final product)
 We're able to pause/continue it.
 
-Show list of all enities; their name and their current location.
+Show list of all entities; their name and their current location.
 This simulation has no purpose other than testing and verifying the data structure and logic of a looping system.
 The data layer runs separate from the interaction layers.
 
 ## Stage Two - Add Specifics & Player
-We make some different temporary entity types to test with; NPC, create, object. Each type with their own color.
-Each NPC and creature goes certain places each day. Some objects are just there, no movement. Some objects might be moving with physics deterministically, like a rolling tube.
+We make some different temporary entity types to test with; NPC, creature, object. Each type with their own color.
+Each NPC and creature goes certain places each loop. Some objects are just there, no movement. Some objects might be moving with physics deterministically, like a rolling tube.
 
 Test simple interference on entities by pausing them by clicking on them, and then letting them go again and have the engine find their path back so they can go back to their normal predetermined schedule. Measure impact on performance.
 Test multiple entity interference at once; right click to make explosion; affect several entities at once; measure performance; the longer you hold click the larger the radius so we can test more affect at once.
 
 We add the player as a controllable (WASD) point with its own special color and shape; this movement gets tracked, and at the end you respawn at the same starting location and can move around again while seeing your past versions move around.
-We can speed up time to test multiple loops. We can set how long (how many ticks?) each loop takes.
+We can speed up time to test multiple loops. The loop length stays configurable.
 We should also test rewind to test determinism is intact.
 
 ## Stage Three - Optimization
 Consider if some deterministic entities can be/use particle systems or other clever tricks to offload the main thread, as long as they are not interfered with they can basically be very long animations etc.
-Test with really high numbers an track performance, determine where bottlenecks are and determine where simplification or efficiency should be applied. Try to reduce memory usage, detect memory leakage. See what causes CPU spikes; can we load some things gradually? Initial load doesn't need to be instant; can we use streaming strategies?
+Test with really high numbers and track performance, determine where bottlenecks are and determine where simplification or efficiency should be applied. Try to reduce memory usage, detect memory leakage. See what causes CPU spikes; can we load some things gradually? Initial load doesn't need to be instant; can we use streaming strategies?
 What byte-level optimizations can we do?
-What compute shaders can we use to make parts of the simulation faster? Can we use HLSL for things now or later?
+What compute shaders can we use to make visuals and untouched background crowds faster? Can we use HLSL for things now or later?
 Monitor and report.
 Test determinism, rewind and speed up; measure performance; optimize.
 
 ## Stage Four - Obstacles
 Now we focus on physical paths; or rather areas that are accessible for which entities.
 We now expand the simple 2D map with a third dimension, starting with some simple elements like buildings, walls, trees, lampposts; but still without any 3D engine, we already track the Z coordinates and we should be able to utilize that through deterministic routes; no-one is jumping on anything yet; the only thing we should be concerned about for now is multiple floors; entities go up stairs and move in their z-index.
-We might have a slider to move our 2D view up so we see more of the top map layer; kind of like a disection, while still showing the very ground floor we highlight the current focused Z levels and bring the entites is focus that are on that level.
+We might have a slider to move our 2D view up so we see more of the top map layer; kind of like a disection, while still showing the very ground floor we highlight the current focused Z levels and bring the entities into focus that are on that level.
 This all still stays separate from the simulation layer, this is just a debugging and benchmarking tool to inspect the simulation.
 
-We distuinguish entities like loose objects between things that are immovable or attached to the world (roads, buildings, barriers, trees); even though in some cases they might come loose. And those would be classified as infrastructure, architecture, nature etc.
+We distinguish loose objects from things that are immovable or attached to the world (roads, buildings, barriers, trees); even though in some cases they might come loose. And those would be classified as infrastructure, architecture, nature etc.
 Buildings are basically boxes with openings and walls inside;
-We classify certain areas, like roads, residencies, work, store, public space, private space, nature. (we can research real life property law, zoning laws to determine a list of area types) And we can probably use the same or similar research to determine the classification of things; e.g. is a lammpost infrastructure or a utility, or is it its own category? How granular do we want to go? For now we keep it simple but in the future we might want to expand taxonomy depth.
-Each entity type has their own general areas where they will move; NPCs walk or footpaths, inside building etc. animals might walk mainly in parks, nature, but might cross roads. We're not building any intelligence yet, we're just building a predetermined scene that can be looped, instead of the previous randomized simulation tests.
+We classify certain areas, like roads, residencies, work, store, public space, private space, nature. (we can research real life property law, zoning laws to determine a list of area types) And we can probably use the same or similar research to determine the classification of things; e.g. is a lamppost infrastructure or a utility, or is it its own category? How granular do we want to go? For now we keep it simple but in the future we might want to expand taxonomy depth.
+Each entity type has their own general areas where they will move; NPCs walk on footpaths, inside building etc. animals might walk mainly in parks, nature, but might cross roads. We're not building any intelligence yet, we're just building a predetermined scene that can be looped, instead of the previous randomized simulation tests.
 
 ## Stage Five - Body Snatching
 Body-snatching is where you can takeover and control an NPC or creature and become visible in their world.
@@ -90,16 +90,16 @@ You can snatch a body from a close distance. When not snatching you are invisibl
 When you stop snatching the NPC will be left there, status confused, and will take some time readjusting, and then try to go back to where it would normally have been during the predetermined simulation loop; if that's far away it might run to catch up. In the case where it can never physically catch up, it will just adjust its schedule and still try to do the things it planned. This is the player affect/conflict-resolution layer.
 NPCs will respond with different symbols or emotes above their heads to indicate their status. We can start with emojis and later replace the used set with custom icons in the style that fits the game.
 
-## Stage Six - Determinism
+## Stage Six - Deterministic Test Scenes
 We implement a few different predetermined scenes we can switch between to test, tiny loop (minimal puzzle type prototype), small map (house in forest), medium (hotel on island) and large map (City Block). We remember the one last selected.
 This is still minimal UI, top-down testing the core simulation. We can now also finetune and brainstorm about how the data should be shaped, how we will make our game engine talk to/interpret this data layer and the interaction layer; the affect & conflict resoltion layer.
-All maps have mostly flat or wavy landscapes (we can test the Z axis works correctly), except the city block is just flat concrete. The simple vertex models have no complex textures or lighting etc, just basic global illumination. The models are simple and serve as placeholders, and have no hitdetection or anything, purely for rought visualization of the simulation.
+All maps have mostly flat or wavy landscapes (we can test the Z axis works correctly), except the city block is just flat concrete. The simple vertex models have no complex textures or lighting etc, just basic global illumination. The models are simple and serve as placeholders, and have no hitdetection or anything, purely for rough visualization of the simulation.
 
 ## Stage Seven - Affect types testing
 Now interference with clicks in the simulation screen applies different effects.
-We can test and experiment to simulate different degrees and types of affect we impose on enities like NPCs to test their response;
+We can test and experiment to simulate different degrees and types of affect we impose on entities like NPCs to test their response;
 A freshly unsnatched NPC might panic based on the context or their personality type. This would be a second order affect that the player caused and their panic might influence other NPCs or it might affect the job they were supposed to be doing.
-For example a NPC should be watching a gate or monitor, but then either he gets snatched, or someone else gets snatched and distracts him by his panic after getiing unsnatched
+For example a NPC should be watching a gate or monitor, but then either he gets snatched, or someone else gets snatched and distracts him by his panic after getting unsnatched
 
 ## Stage Eight - Optimization
 Another optimization pass. Push the sim to its limits. Try to see if half of NPCs are panicking, what if all of them are? What if we randomly set status on all NPCs? What cascading effects will certain actions have?
@@ -115,14 +115,14 @@ Implement our simulation into Unreal Engine 5.9
 The first level will be in the very abstract alien dimension; with very abstract objects, alien entities in the controlled prototyping dimension.
 
 ### Controls
-Primarily third person (might implement 1st person toggle later as long as this doesn't mess up/requires changing existing interaction too much)
+Primarily third person (might implement a 1st person toggle later, as long as it doesn't require changing existing interaction too much)
 
 ### Interface
 Immersive interface, minimal onscreen HUD elements, if any.
 
 #### Snatching
 Snatching shows your etherial form disappearing like a cloud being sucked into the NPC/creature you are snatching.
-Snatching has a visual difference between when in your etherial form: the physical world looks a bit foggier, more etherial, once body-snatching the world turns normal; as you see it from their eyes. Some things might be only visible to you in the world from the etherial form.
+The two states look different: in your etherial form the physical world looks a bit foggier, more etherial, once you're body-snatching the world turns normal; as you see it from their eyes. Some things might be only visible to you in the world from the etherial form.
 
 ### Mechanics
 In the tutorial, you might move around etherial objects because we are in the etherial realm, but later when you switch between ether and physical reality you might have to snatch NPCs to grab physical objects.
