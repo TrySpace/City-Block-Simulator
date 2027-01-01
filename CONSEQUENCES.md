@@ -7,14 +7,16 @@ Generally most light interference results in a delay in their normal schedule, w
 - Cancel
 
 ## Examples
+- Startled or distracted
+  - The schedule is slightly delayed, with minimal impact on further actions
 - Injury
   - Based on severity; delay of normal route, go home, to doctor or call ambulance
 - Death
   - All scheduled actions will be unable to be played out, can have large cascading consequences depending on who the NPC is or who they interact with.
 - Bad news: A death (caused by player interference or predetermined timeline)
-  - Depending on how close in relationsship the death will be, the NPC will change their scheduled activity.
+  - Depending on how close in relationship the death will be, the NPC will change their scheduled activity.
     - Circumstantial: NPC witnessed a death -> Might call in sick
-    - Friend or family: NPC wil call in sick, go home
+    - Friend or family: NPC will call in sick, go home
     - Colleague: NPC will be rattled, performs differently
 
 
@@ -23,5 +25,5 @@ Generally most light interference results in a delay in their normal schedule, w
   - Surrounding NPCs are either dead, injured, delayed, detoured or rattled.
 - Blockade - Door locked/something collapsed/traffic jam
   - NPCs may be delayed, detoured, annoyed.
-- Power outtage
+- Power outage
   - Work unable to continue, digital payment systems offline, traffic lights failure

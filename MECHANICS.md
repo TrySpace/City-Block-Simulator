@@ -1,10 +1,10 @@
 # Body-Snatching
 A core mechanic is that you can take over a body of a human, animal or insect.
-You can initially only takeover large animals, then humans, and then increasingly small animals and eventually bugs while you level up, in order to reach hard to reach spaces.
+You can initially only take over large animals, then humans, and then increasingly small animals and eventually bugs while you level up, in order to reach hard to reach spaces.
 It costs more energy to control smaller things.
 
 # Time Loops
-Inside a certain time period, (e.g. a day, 3 days or a week), you will loop around to the start once you reach the end. You will then be able to addend your previous gameplay. This way you can plan ahead, or do things that you could not have done on your owwn.s
+Inside a certain time period, (e.g. a day, 3 days or a week), you will loop around to the start once you reach the end. You will then be able to addend your previous gameplay. This way you can plan ahead, or do things that you could not have done on your own.
 
 ## Time Bubbles
 When encountering past versions of yourself a protective time-bubble will appear around them to protect you against time-paradoxes. These bubbles can only be breached under certain conditions; when the outcome is the same, or when an interference is resolved.

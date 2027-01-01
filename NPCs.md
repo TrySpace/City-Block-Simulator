@@ -1,6 +1,6 @@
 # NPCs
-NPCs are defined in a list with an ID, their name, gender, home, workplace, and close other profile data.
-Their schedule is in a mster NPC schedule file, created based on their personal profile. Each NPC id
+NPCs are defined in a list with an ID, their name, gender, home, workplace, and other profile data.
+Their schedule is in a master NPC schedule file, created from their personal profile and keyed by NPC ID.
 
 
 ## Classes

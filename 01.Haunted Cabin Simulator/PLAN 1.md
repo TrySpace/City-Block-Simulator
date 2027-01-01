@@ -42,12 +42,12 @@ By default, especially in the beginning we would randomize start locations and p
 
 ## Stage One - Basic Simulation Loop
 Create the basic simulation logic and data structure for a 1 day loop.
-Track several entities across a 2D map in XYZ coordinates. Each entity starts with a basic state of neutral; meaning it is doing the thing it was planned to do; each entity has their daily deterministic route planned out; wether that is moving around, or just staying in one place all day. They're just little dots/cirlces for now.
+Track several entities across a 2D map in XYZ coordinates. Each entity starts with a basic state of neutral; meaning it is doing the thing it was planned to do; each entity has their daily deterministic route planned out; wether that is moving around, or just staying in one place all day. They're just little dots/circles for now.
 Display it on a simple 2D screen; user can click on entities to select them and show details in sidebar.
 We're able to pause/continue it.
-Show list of all enities; their name and their current location.
+Show list of all entities; their name and their current location.
 This simulation has no meaning other than testing and verifying the data structure and logic of a looping system.
-The data layer runs separate form the interaction layers.
+The data layer runs separate from the interaction layers.
 
 ## Stage Two - Add Specifics & Player
 Entities get different types; NPC, animal, object. Each type with their own color.
@@ -58,25 +58,25 @@ We add the player as a controllable (WASD) point with its own special color and 
 
 ## Stage Three - Optimization
 Consider if some deterministic entities can be/use particle systems or other clever tricks to offload the main thread, as long as they are not interfered with they can basically be very long animations etc.
-Test with really high numbers an track performance, determine where bottlenecks are and determine where simplification or efficiency should be applied. Try to reduce memory usage, detect memory leakage. See what causes CPU spikes; can we load some things gradually? Initial load doesn't need to be instant; can we use streaming strategies?
+Test with really high numbers and track performance, determine where bottlenecks are and determine where simplification or efficiency should be applied. Try to reduce memory usage, detect memory leakage. See what causes CPU spikes; can we load some things gradually? Initial load doesn't need to be instant; can we use streaming strategies?
 What byte-level optimizations can we do?
 What compute shaders can we use to make parts of the simulation faster? Can we use HLSL for things now or later?
 Monitor and report.
 
 ## Stage Four - Obstacles
 Now we focus on physical paths; or rather areas that are accessible for which entities.
-We now expand the simple 2D map with a third dimension, starting with some simple elements like buildings, walls, trees, lampposts; but still without any 3D engine, we already know the Z coordinates and we should be able to utilize that through deterministic routes; no-one is jumping on anything yet; the only thing we should be concerned about for now is multiple floors; entities go up stairs and move in their z-index. We might have a slider to move our 2D view up so we see more of the top map layer; kind of like a disection, while still showing the very ground floor we highlight the current focused Z levels and bring the entites is focus that are on that level. This all still stays separate from the simulation layer, this is just a debugging and benchmarking tool to inspect the simulation.
-We distuinguish entities like loose objects with things that are immovable or attached to the world (roads, buildings, barriers); even though is some cases they might come loose they would be classified as infrastructure, architecture, nature etc.
-Buildings ar basically boxes with openings and walls inside;
-We classify certain areas, like roads, residencies, work, store, public space, private space, nature. (we can research real life property law, zoning laws to determine a list of area types) And we can probably use the same or similar research to determine the classification of things; e.g. is a lammpost infrastructure or a utility, or is it its own category? How granular do we want to go? For now we keep it simple but in the future we might want to expand taxonomy depth.
-Each entity type has their own general areas where they will move; NPCs walk or footpaths, inside building etc. animals might walk mainly in parks, nature, but might cross roads. We're not building any intelligence yet, we're just building a predetermined scene that can be looped, instead of the previous randomized simulation tests.
+We now expand the simple 2D map with a third dimension, starting with some simple elements like buildings, walls, trees, lampposts; but still without any 3D engine, we already know the Z coordinates and we should be able to utilize that through deterministic routes; no-one is jumping on anything yet; the only thing we should be concerned about for now is multiple floors; entities go up stairs and move in their z-index. We might have a slider to move our 2D view up so we see more of the top map layer; kind of like a disection, while still showing the very ground floor we highlight the current focused Z levels and bring the entities into focus that are on that level. This all still stays separate from the simulation layer, this is just a debugging and benchmarking tool to inspect the simulation.
+We distuinguish entities like loose objects with things that are immovable or attached to the world (roads, buildings, barriers); even though in some cases they might come loose they would be classified as infrastructure, architecture, nature etc.
+Buildings are basically boxes with openings and walls inside;
+We classify certain areas, like roads, residencies, work, store, public space, private space, nature. (we can research real life property law, zoning laws to determine a list of area types) And we can probably use the same or similar research to determine the classification of things; e.g. is a lamppost infrastructure or a utility, or is it its own category? How granular do we want to go? For now we keep it simple but in the future we might want to expand taxonomy depth.
+Each entity type has their own general areas where they will move; NPCs walk on footpaths, inside building etc. animals might walk mainly in parks, nature, but might cross roads. We're not building any intelligence yet, we're just building a predetermined scene that can be looped, instead of the previous randomized simulation tests.
 
 ## Stage Five - Determinism
-We implement a few different predetermined scenes we can switch between to test, tiny loop (minimal puzzle type protype), small map (house in forest), medium (hotel on island) and large map (City Block). We remember the one last selected.
+We implement a few different predetermined scenes we can switch between to test, tiny loop (minimal puzzle type prototype), small map (house in forest), medium (hotel on island) and large map (City Block). We remember the one last selected.
 They all have mostly flat or wavy landscapes, except the city block is just flat concrete. The models have no complex textures or any lighting yet, just basic global illumination. The models are simple and mostly serve as placeholders, and have no hitdetection yet.
 
 ## Stage Six - Affect types testing
-Now interference with clicks have different effects. Now we simulate different degrees and types of affect we impose on enities like NPCs to test their response
+Now interference with clicks have different effects. Now we simulate different degrees and types of affect we impose on entities like NPCs to test their response
 
 ## Stage Seven - Optimization
 Another optimization pass. Push the sim to its limits.
