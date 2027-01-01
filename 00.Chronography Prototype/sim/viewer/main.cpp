@@ -1362,7 +1362,10 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
             for (const viewer::Stop& stop : viewer::itinerary(sim, *selected)) {
                 if (stop.site < 0 || stop.from / day != today) continue;
                 if (std::any_of(links.begin(), links.end(), [&](const Link& l) { return l.site == stop.site; })) continue;
-                const char* when = stop.to <= sim.tick() ? "was here" : stop.from <= sim.tick() ? "going now" : "goes later";
+                const char* when = viewer::calledOff(sim, *selected, stop) ? "called off"
+                                   : stop.to <= sim.tick()                       ? "was here"
+                                   : stop.from <= sim.tick()                     ? "going now"
+                                                                                 : "goes later";
                 links.push_back({stop.site, when, false});
             }
         }
@@ -2095,8 +2098,45 @@ void entityProfile(const sim::Simulation& sim, const Inspect& look, std::size_t 
             }
         }
     }
+    // Changes to the plan: added where they set in, and what they cancel or delay marked.
+    const auto changes = sim.changesOf(i);
+    const ImVec4 changed{1.0f, 0.5f, 0.8f, 1};
+    const std::uint32_t dayTicks = sim.loopTicks() / sim.config().days;
+    std::size_t next = 0;  // the first change not yet listed
+    const auto listChanges = [&](std::uint32_t upTo) {
+        for (; next < changes.size() && changes[next].from < upTo; ++next) {
+            const sim::Simulation::PlanChange& change = changes[next];
+            static constexpr const char* kWhat[] = {"held back", "knocked down", "stops to call for help",
+                                                    "hurt: goes for care and rests", "ill: goes for care, calls in sick",
+                                                    "bad news: cancels plans, goes home", "dies: everything is cancelled"};
+            ImGui::PushStyleColor(ImGuiCol_Text, changed);
+            ImGui::TextWrapped("+ %s  %s", clockText(change.from).c_str(), kWhat[static_cast<int>(change.why)]);
+            if (change.why != sim::Simulation::Upset::Died && change.until < sim.loopTicks()) {
+                if (change.over) ImGui::Text("   back on plan at %s", clockText(change.until).c_str());
+                else if (change.until > sim.tick() + 1) ImGui::Text("   expected back on day %u", change.until / dayTicks + 1);
+            }
+            ImGui::PopStyleColor();
+        }
+    };
+    std::uint32_t listedDay = 0;
     for (std::size_t s = 0; s < stops.size(); ++s) {
         const viewer::Stop& stop = stops[s];
+        if (sim.config().days > 1 && (s == 0 || stop.from / dayTicks != listedDay)) {
+            listedDay = stop.from / dayTicks;
+            ImGui::TextDisabled("Day %u", listedDay + 1);
+        }
+        listChanges(stop.from + 1);
+        // Off: most of it falls in a change. Late: part of it does.
+        std::uint32_t lost = 0;
+        const char* reason = nullptr;
+        for (const sim::Simulation::PlanChange& change : changes) {
+            const std::uint32_t from = std::max(change.from, stop.from), to = std::min(change.until, stop.to);
+            if (to <= from) continue;
+            static constexpr const char* kWhy[] = {"held", "knocked down", "calling", "hurt", "ill", "bad news", "dead"};
+            lost += to - from;
+            reason = kWhy[static_cast<int>(change.why)];
+        }
+        const bool cancelled = viewer::calledOff(sim, i, stop);
         const bool now = sim.tick() >= stop.from && sim.tick() < stop.to;
         // A place too far to get to and back from in the time there is is only headed towards.
         const bool errand = stop.activity == sim::Activity::Working || stop.activity == sim::Activity::Studying ||
@@ -2112,15 +2152,20 @@ void entityProfile(const sim::Simulation& sim, const Inspect& look, std::size_t 
             text += std::string(kActivityNames[static_cast<int>(stop.activity)]) + ": ";
         }
         text += where;
+        if (reason) text += std::string(cancelled ? "  - cancelled, " : "  - changed, ") + reason;
+        if (reason) ImGui::PushStyleColor(ImGuiCol_Text, cancelled ? ImVec4{0.75f, 0.4f, 0.6f, 1} : changed);
         ImGui::PushID(static_cast<int>(s));
         const bool marked = (stop.site >= 0 && look.lit == stop.site) || look.hoverStop == static_cast<int>(s);
         if (ImGui::Selectable(text.c_str(), marked) && stop.site >= 0) look.chooseSite(stop.site);
+        if (reason) ImGui::PopStyleColor();
+        if (reason && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", text.c_str());
         if (ImGui::IsItemHovered() || look.hoverStop == static_cast<int>(s)) {
             if (stop.site >= 0) look.hoveredSite = stop.site;
             else look.spot = stop.where;
         }
         ImGui::PopID();
     }
+    listChanges(sim.loopTicks());
 
     // What the day has in store for them, if nobody interferes.
     for (std::size_t n = 0; n < sim.incidents().size(); ++n) {
@@ -2373,8 +2418,12 @@ void followedPanel(const sim::Simulation& sim, const Inspect& look, const std::v
         const bool off = sim.entities()[i].state != sim::EntityState::Neutral;
         const std::string now = off ? styleOf(sim.entities()[i].state).name : what(stops[s]);
         ImGui::TextWrapped("Now: %s", now.c_str());
-        if (s + 1 < stops.size()) {
-            ImGui::TextWrapped("Next: %s at %s", what(stops[s + 1]).c_str(), clockText(stops[s + 1].from).c_str());
+        std::size_t n = s + 1;
+        while (n < stops.size() && viewer::calledOff(sim, i, stops[n])) ++n;
+        if (n < stops.size()) {
+            ImGui::TextWrapped("Next: %s at %s", what(stops[n]).c_str(), clockText(stops[n].from).c_str());
+        } else if (s + 1 < stops.size()) {
+            ImGui::TextWrapped("Next: nothing, the rest is cancelled");
         }
         break;
     }

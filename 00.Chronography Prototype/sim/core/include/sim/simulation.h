@@ -20,7 +20,7 @@ namespace sim {
 
 // The version of the rules. A saved session replays its inputs, so raise this whenever the
 // same inputs can give a different result (the reference checksum test shows when).
-inline constexpr std::uint32_t kRulesVersion = 8;
+inline constexpr std::uint32_t kRulesVersion = 9;
 
 inline constexpr std::uint32_t kSnapshotInterval = 5 * kTicksPerSecond;
 inline constexpr std::uint32_t kKnockTicks = kTicksPerSecond / 2;  // flight after an explosion
@@ -114,6 +114,19 @@ public:
     // world reads it. After a rewind it still holds what comes later, until new input changes it.
     std::span<const TrailPoint> trailOf(std::size_t index) const {
         return index < trails_.size() ? std::span<const TrailPoint>(trails_[index]) : std::span<const TrailPoint>();
+    }
+    // Why someone's day is not going as planned.
+    enum class Upset : std::uint8_t { Held, Knocked, Calling, Hurt, Ill, BadNews, Died };
+    // One such stretch. For those that mean rest, `until` is when they will be back at it,
+    // known from the start; for the others it grows while it lasts.
+    struct PlanChange {
+        std::uint32_t from = 0, until = 0;
+        Upset why = Upset::Held;
+        bool over = false;  // back on the plan
+    };
+    // The changes to the days of this loop so far, of the living. For showing only, like trails.
+    std::span<const PlanChange> changesOf(std::size_t index) const {
+        return index < changes_.size() ? std::span<const PlanChange>(changes_[index]) : std::span<const PlanChange>();
     }
     // What the plan is about from each waypoint of routeOf() to the next.
     std::span<const Activity> planOf(std::size_t index) const {
@@ -244,6 +257,10 @@ private:
     std::vector<std::vector<TrailPoint>> trails_;  // per entity; not state
     void recordTrail(std::size_t index, const Vec3i& was);
     void cutTrails(std::uint32_t from);  // forgets what is at or after a tick
+    std::vector<std::vector<PlanChange>> changes_;  // per entity; not state
+    void recordChange(std::size_t index);
+    // The tick at which someone resting gets on with their life again, on a later day.
+    void restOver(std::size_t index);
 
     std::vector<Track> echoes_;
     Track live_;

@@ -224,6 +224,16 @@ inline std::vector<Stop> itinerary(const sim::Simulation& sim, std::size_t index
     return stops;
 }
 
+// Whether most of a stop falls in a change to their day, so that it will not happen.
+inline bool calledOff(const sim::Simulation& sim, std::size_t index, const Stop& stop) {
+    std::uint32_t lost = 0;
+    for (const sim::Simulation::PlanChange& change : sim.changesOf(index)) {
+        const std::uint32_t from = std::max(change.from, stop.from), to = std::min(change.until, stop.to);
+        if (to > from) lost += to - from;
+    }
+    return lost * 2 > stop.to - stop.from;
+}
+
 // When an NPC's plan has it at a building or park, and when it sets off there.
 struct Visit {
     std::uint32_t leave = 0, arrive = 0;

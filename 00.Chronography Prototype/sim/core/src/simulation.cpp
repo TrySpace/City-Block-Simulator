@@ -67,6 +67,7 @@ Simulation::Simulation(const SimConfig& config, std::shared_ptr<const Taxonomy> 
     moods_.resize(config_.entityCount);
     ways_.resize(config_.entityCount);
     trails_.resize(config_.entityCount);
+    changes_.resize(config_.entityCount);
     habits_.resize(config_.entityCount);
     if (map()) layOut();
     else makePlaces();
@@ -581,8 +582,8 @@ void Simulation::updateEntity(std::size_t i) {
             if (tick_ >= motion.to.tick + entity.id % kTicksPerSecond) startReturn(i);
             break;
         case EntityState::Held:
-        case EntityState::Displaced:
-        case EntityState::Resting: break;
+        case EntityState::Displaced: break;
+        case EntityState::Resting: restOver(i); break;
     }
 }
 
@@ -642,6 +643,7 @@ void Simulation::step() {
         const Vec3i was = positions_[i];
         updateEntity(i);
         recordTrail(i, was);
+        recordChange(i);
         hash = mix(mix(hash, positions_[i]), statusBits(entities_[i], moods_[i]));
     }
     trace_ = hash;
@@ -676,7 +678,65 @@ void Simulation::recordTrail(std::size_t index, const Vec3i& was) {
     trail.push_back(next);
 }
 
+// With more than one day to a loop, rest ends: whoever is hurt or ill stays off the next day
+// too and comes back the one after, whoever had bad news is back the next morning. Not all on
+// one tick, as each may need a way found.
+void Simulation::restOver(std::size_t i) {
+    if (config_.days < 2) return;
+    const std::uint32_t day = loopTicks_ / config_.days;
+    const std::uint32_t spread = std::max(1u, std::min(day / 4, 300u));
+    if (tick_ % day != i % spread) return;
+    Entity& entity = entities_[i];
+    const std::uint32_t off = entity.condition == Condition::Injured || (moods_[i] & kSick) ? 2 : 1;
+    if (tick_ / day < motions_[i].from.tick / day + off) return;
+    entity.condition = Condition::Healthy;
+    moods_[i] = 0;
+    startReturn(i);
+}
+
+void Simulation::recordChange(std::size_t i) {
+    if (!living(i)) return;
+    const Entity& entity = entities_[i];
+    auto& list = changes_[i];
+    if (!list.empty() && list.back().from >= tick_) return;  // played before
+    PlanChange* open = !list.empty() && !list.back().over ? &list.back() : nullptr;
+    const bool dead = entity.condition == Condition::Dead;
+    if (entity.state == EntityState::Neutral && !dead) {
+        if (open) open->over = true, open->until = tick_;
+        return;
+    }
+    Upset why = Upset::Held;
+    if (dead) why = Upset::Died;
+    else if (entity.condition == Condition::Injured) why = Upset::Hurt;
+    else if (entity.state == EntityState::Returning && open) why = open->why;  // still getting back
+    else if (moods_[i] & kSick) why = Upset::Ill;
+    else if (entity.state == EntityState::GoingHome || entity.state == EntityState::Resting) why = Upset::BadNews;
+    else if (entity.state == EntityState::CallingAmbulance || entity.state == EntityState::CallingFriend) why = Upset::Calling;
+    else if (entity.state == EntityState::Knocked) why = Upset::Knocked;
+    if (open && open->why == why) {
+        open->until = std::max(open->until, tick_ + 1);
+        return;
+    }
+    if (open) open->over = true, open->until = tick_;
+    std::uint32_t until = tick_ + 1;
+    const std::uint32_t day = loopTicks_ / config_.days, today = tick_ / day;
+    if (why == Upset::Died) until = loopTicks_;
+    else if (why == Upset::Hurt || why == Upset::Ill) until = std::min(loopTicks_, (today + 2) * day);
+    else if (why == Upset::BadNews) until = std::min(loopTicks_, (today + 1) * day);
+    list.push_back({tick_, until, why, false});
+}
+
 void Simulation::cutTrails(std::uint32_t from) {
+    const std::uint32_t day = loopTicks_ / config_.days;
+    for (auto& list : changes_) {
+        while (!list.empty() && list.back().from >= from) list.pop_back();
+        if (list.empty() || list.back().until < from) continue;
+        // Still going on at the cut: how it ends is open again.
+        PlanChange& last = list.back();
+        last.over = false;
+        const std::uint32_t days = last.why == Upset::Hurt || last.why == Upset::Ill ? 2 : last.why == Upset::BadNews ? 1 : 0;
+        last.until = last.why == Upset::Died ? loopTicks_ : days ? std::min(loopTicks_, (last.from / day + days) * day) : from;
+    }
     for (auto& trail : trails_) {
         while (!trail.empty() && trail.back().tick >= from) {
             const TrailPoint last = trail.back();

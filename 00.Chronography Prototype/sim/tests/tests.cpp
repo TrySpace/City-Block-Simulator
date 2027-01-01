@@ -1287,8 +1287,51 @@ void detoursAreRecorded() {
     CHECK(all().first == 0);
 }
 
+// Over several days people get over things: the hurt are off a day and come back, the
+// dead stay dead, and all of it the same however the moment is reached.
+void plansChange() {
+    sim::SimConfig config{300, 60, 1, 200};
+    config.days = 3;
+    sim::Simulation s(config);
+    const std::uint32_t day = s.loopTicks() / 3;
+    while (s.tick() < 400) s.step();
+    s.queue(sim::Command::explode(100'000, 100'000, 60'000));
+    s.step();
+    s.step();
+    std::size_t hurt = 0, died = 0;
+    for (std::size_t i = 0; i < s.entities().size(); ++i) {
+        hurt += s.entities()[i].condition == sim::Condition::Injured;
+        died += s.entities()[i].condition == sim::Condition::Dead;
+    }
+    CHECK(hurt > 0 && died > 0);
+    std::vector<std::uint64_t> seen(401 + 2, 0);
+    while (s.tick() + 1 < s.loopTicks()) {
+        s.step();
+        seen.resize(s.tick() + 1);
+        seen.back() = s.stateChecksum();
+    }
+    std::size_t stillHurt = 0, stillDead = 0, hurtChanges = 0, back = 0;
+    for (std::size_t i = 0; i < s.entities().size(); ++i) {
+        stillHurt += s.entities()[i].condition == sim::Condition::Injured;
+        stillDead += s.entities()[i].condition == sim::Condition::Dead;
+        for (const auto& change : s.changesOf(i)) {
+            CHECK(change.from < change.until);
+            if (change.why != sim::Simulation::Upset::Hurt) continue;
+            ++hurtChanges;
+            back += change.over && change.until >= 2 * day;
+        }
+    }
+    CHECK(stillHurt == 0 && stillDead == died);
+    CHECK(hurtChanges > 0 && back > 0);
+    for (const std::uint32_t tick : {500u, day + 100, 2 * day + 50, 2 * day + 700, day - 1}) {
+        s.seekTo(tick);
+        CHECK(s.stateChecksum() == seen[tick]);
+    }
+}
+
 int main() {
     detoursAreRecorded();
+    plansChange();
     routesAreWellFormed();
     quietLoopsRepeat();
     knownChecksum();

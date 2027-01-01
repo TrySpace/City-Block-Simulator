@@ -502,3 +502,65 @@ viewer as written, level B: average frame 0.83 ms, 99th percentile 1.79 ms, wors
 viewer as written, level C: average frame 1.01 ms, 99th percentile 3.35 ms, worst 7.95 ms, holds
 viewer as written, level G: average frame 1.12 ms, 99th percentile 1.96 ms, worst 2.97 ms, holds
 ```
+
+## 0.31, 2027-01-02, AMD Ryzen 5 1600 Six-Core Processor
+```
+core 1000, open ground: build 5 ms, worst tick 1.89 ms (budget 33.3), worst skip 5 ms, mismatches 0, skip = play yes, holds
+core 10000, open ground: build 37 ms, worst tick 21.31 ms (budget 33.3), worst skip 63 ms, mismatches 0, skip = play yes, holds
+core 1000, Obstacle course: build 1121 ms, worst tick 3.03 ms (budget 33.3), worst skip 23 ms, mismatches 0, skip = play yes, holds
+core 2000, Obstacle course: build 1667 ms, worst tick 6.97 ms (budget 33.3), worst skip 60 ms, mismatches 0, skip = play yes, holds
+core 1000, Random layout: build 1628 ms, worst tick 3.83 ms (budget 33.3), worst skip 27 ms, mismatches 0, skip = play yes, holds
+core 2000, Random layout: build 2609 ms, worst tick 7.38 ms (budget 33.3), worst skip 58 ms, mismatches 0, skip = play yes, holds
+core 148, Level A - Crossroads as written: build 97 ms, worst tick 1.95 ms (budget 33.3), worst skip 1 ms, mismatches 0, skip = play yes, holds
+core 148, Level B - Courtyard as written: build 111 ms, worst tick 0.71 ms (budget 33.3), worst skip 3 ms, mismatches 0, skip = play yes, holds
+core 155, Level C - River as written: build 101 ms, worst tick 3.54 ms (budget 33.3), worst skip 2 ms, mismatches 0, skip = play yes, holds
+core 2, Tutorial 1 - Meet yourself as written: build 2 ms, worst tick 0.03 ms (budget 33.3), worst skip 0 ms, mismatches 0, skip = play yes, holds
+core 4, Tutorial 2 - Don't touch as written: build 1 ms, worst tick 0.02 ms (budget 33.3), worst skip 0 ms, mismatches 0, skip = play yes, holds
+core 6, Tutorial 3 - Borrow a body as written: build 4 ms, worst tick 0.01 ms (budget 33.3), worst skip 0 ms, mismatches 0, skip = play yes, holds
+core 90, Cabin in the woods as written: build 112 ms, worst tick 1.04 ms (budget 33.3), worst skip 1 ms, mismatches 0, skip = play yes, holds
+core 1000, Level A - Crossroads with a crowd: build 358 ms, worst tick 4.07 ms (budget 33.3), worst skip 7 ms, mismatches 0, skip = play yes, holds
+core 1000, Level B - Courtyard with a crowd: build 403 ms, worst tick 4.65 ms (budget 33.3), worst skip 6 ms, mismatches 0, skip = play yes, holds
+core 1000, Level C - River with a crowd: build 406 ms, worst tick 4.48 ms (budget 33.3), worst skip 11 ms, mismatches 0, skip = play yes, holds
+core 1000, Tutorial 1 - Meet yourself with a crowd: build 545 ms, worst tick 2.53 ms (budget 33.3), worst skip 5 ms, mismatches 0, skip = play yes, holds
+core 1000, Tutorial 2 - Don't touch with a crowd: build 484 ms, worst tick 2.26 ms (budget 33.3), worst skip 5 ms, mismatches 0, skip = play yes, holds
+core 1000, Tutorial 3 - Borrow a body with a crowd: build 544 ms, worst tick 2.91 ms (budget 33.3), worst skip 6 ms, mismatches 0, skip = play yes, holds
+core 1000, Cabin in the woods with a crowd: build 533 ms, worst tick 6.97 ms (budget 33.3), worst skip 9 ms, mismatches 0, skip = play yes, holds
+core 2000, Level A - Crossroads with a crowd: build 693 ms, worst tick 8.25 ms (budget 33.3), worst skip 13 ms, mismatches 0, skip = play yes, holds
+core 2000, Level B - Courtyard with a crowd: build 783 ms, worst tick 7.18 ms (budget 33.3), worst skip 14 ms, mismatches 0, skip = play yes, holds
+core 2000, Level C - River with a crowd: build 841 ms, worst tick 8.95 ms (budget 33.3), worst skip 21 ms, mismatches 0, skip = play yes, holds
+core 2000, Tutorial 1 - Meet yourself with a crowd: build 1065 ms, worst tick 4.15 ms (budget 33.3), worst skip 10 ms, mismatches 0, skip = play yes, holds
+core 2000, Tutorial 2 - Don't touch with a crowd: build 931 ms, worst tick 3.94 ms (budget 33.3), worst skip 10 ms, mismatches 0, skip = play yes, holds
+core 2000, Tutorial 3 - Borrow a body with a crowd: build 1027 ms, worst tick 4.70 ms (budget 33.3), worst skip 11 ms, mismatches 0, skip = play yes, holds
+core 2000, Cabin in the woods with a crowd: build 845 ms, worst tick 14.94 ms (budget 33.3), worst skip 20 ms, mismatches 0, skip = play yes, holds
+core 148, Level A - Crossroads as written, 3 days: build 254 ms, worst tick 2.02 ms (budget 33.3), worst skip 1 ms, mismatches 0, skip = play yes, holds
+core 148, Level B - Courtyard as written, 3 days: build 307 ms, worst tick 1.07 ms (budget 33.3), worst skip 6 ms, mismatches 0, skip = play yes, holds
+core 155, Level C - River as written, 3 days: build 250 ms, worst tick 0.80 ms (budget 33.3), worst skip 2 ms, mismatches 0, skip = play yes, holds
+core 2, Tutorial 1 - Meet yourself as written, 3 days: build 2 ms, worst tick 0.03 ms (budget 33.3), worst skip 0 ms, mismatches 0, skip = play yes, holds
+core 4, Tutorial 2 - Don't touch as written, 3 days: build 2 ms, worst tick 0.01 ms (budget 33.3), worst skip 0 ms, mismatches 0, skip = play yes, holds
+core 6, Tutorial 3 - Borrow a body as written, 3 days: build 7 ms, worst tick 0.01 ms (budget 33.3), worst skip 0 ms, mismatches 0, skip = play yes, holds
+core 90, Cabin in the woods as written, 3 days: build 207 ms, worst tick 0.48 ms (budget 33.3), worst skip 1 ms, mismatches 0, skip = play yes, holds
+core 1000, Level A - Crossroads with a crowd, 3 days: build 1031 ms, worst tick 4.10 ms (budget 33.3), worst skip 8 ms, mismatches 0, skip = play yes, holds
+core 1000, Level B - Courtyard with a crowd, 3 days: build 1187 ms, worst tick 4.55 ms (budget 33.3), worst skip 8 ms, mismatches 0, skip = play yes, holds
+core 1000, Level C - River with a crowd, 3 days: build 1175 ms, worst tick 4.47 ms (budget 33.3), worst skip 15 ms, mismatches 0, skip = play yes, holds
+core 1000, Tutorial 1 - Meet yourself with a crowd, 3 days: build 1598 ms, worst tick 2.19 ms (budget 33.3), worst skip 6 ms, mismatches 0, skip = play yes, holds
+core 1000, Tutorial 2 - Don't touch with a crowd, 3 days: build 1422 ms, worst tick 2.09 ms (budget 33.3), worst skip 5 ms, mismatches 0, skip = play yes, holds
+core 1000, Tutorial 3 - Borrow a body with a crowd, 3 days: build 1546 ms, worst tick 2.33 ms (budget 33.3), worst skip 5 ms, mismatches 0, skip = play yes, holds
+core 1000, Cabin in the woods with a crowd, 3 days: build 1110 ms, worst tick 6.97 ms (budget 33.3), worst skip 9 ms, mismatches 0, skip = play yes, holds
+core 2000, Level A - Crossroads with a crowd, 3 days: build 2070 ms, worst tick 10.31 ms (budget 33.3), worst skip 13 ms, mismatches 0, skip = play yes, holds
+core 2000, Level B - Courtyard with a crowd, 3 days: build 2291 ms, worst tick 6.57 ms (budget 33.3), worst skip 29 ms, mismatches 0, skip = play yes, holds
+core 2000, Level C - River with a crowd, 3 days: build 2415 ms, worst tick 7.47 ms (budget 33.3), worst skip 29 ms, mismatches 0, skip = play yes, holds
+core 2000, Tutorial 1 - Meet yourself with a crowd, 3 days: build 3053 ms, worst tick 4.13 ms (budget 33.3), worst skip 10 ms, mismatches 0, skip = play yes, holds
+core 2000, Tutorial 2 - Don't touch with a crowd, 3 days: build 2752 ms, worst tick 4.04 ms (budget 33.3), worst skip 10 ms, mismatches 0, skip = play yes, holds
+core 2000, Tutorial 3 - Borrow a body with a crowd, 3 days: build 3079 ms, worst tick 5.04 ms (budget 33.3), worst skip 11 ms, mismatches 0, skip = play yes, holds
+core 2000, Cabin in the woods with a crowd, 3 days: build 2030 ms, worst tick 14.27 ms (budget 33.3), worst skip 20 ms, mismatches 0, skip = play yes, holds
+viewer 1000, open ground: average frame 3.05 ms, 99th percentile 5.61 ms, worst 10.86 ms, holds
+viewer 2000, open ground: average frame 5.02 ms, 99th percentile 8.75 ms, worst 9.73 ms, holds
+viewer 1000, obstacle course: average frame 3.15 ms, 99th percentile 5.86 ms, worst 7.86 ms, holds
+viewer 1000, random layout: average frame 3.7 ms, 99th percentile 7.31 ms, worst 9.47 ms, holds
+viewer 2000, obstacle course: average frame 4.99 ms, 99th percentile 9.9 ms, worst 12.76 ms, holds
+viewer 2000, random layout: average frame 5.77 ms, 99th percentile 10.56 ms, worst 11.38 ms, holds
+viewer as written, level A: average frame 0.73 ms, 99th percentile 2.19 ms, worst 2.84 ms, holds
+viewer as written, level B: average frame 0.66 ms, 99th percentile 1.23 ms, worst 1.75 ms, holds
+viewer as written, level C: average frame 0.7 ms, 99th percentile 1.86 ms, worst 2.95 ms, holds
+viewer as written, level G: average frame 0.97 ms, 99th percentile 1.63 ms, worst 2.03 ms, holds
+```
