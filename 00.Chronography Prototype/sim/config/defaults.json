@@ -6,6 +6,7 @@
   "dotRadiusPixels": 3,
   "vsync": true,
   "swapMouse": false,
+  "wholePaths": false,
   "uiScale": 100,
   "speed": 1,
   "playerSpeed": 40

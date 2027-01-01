@@ -300,3 +300,31 @@ viewer as written, level A: average frame 0.88 ms, 99th percentile 1.31 ms, wors
 viewer as written, level B: average frame 0.87 ms, 99th percentile 1.41 ms, worst 1.87 ms, holds
 viewer as written, level C: average frame 0.88 ms, 99th percentile 1.4 ms, worst 1.75 ms, holds
 ```
+
+## 0.27, 2027-01-01, AMD Ryzen 5 1600 Six-Core Processor
+```
+core 1000, open ground: build 5 ms, worst tick 1.93 ms (budget 33.3), worst skip 4 ms, mismatches 0, skip = play yes, holds
+core 10000, open ground: build 39 ms, worst tick 19.35 ms (budget 33.3), worst skip 39 ms, mismatches 0, skip = play yes, holds
+core 1000, Obstacle course: build 1117 ms, worst tick 3.69 ms (budget 33.3), worst skip 22 ms, mismatches 0, skip = play yes, holds
+core 2000, Obstacle course: build 1647 ms, worst tick 6.47 ms (budget 33.3), worst skip 53 ms, mismatches 0, skip = play yes, holds
+core 1000, Random layout: build 1654 ms, worst tick 3.82 ms (budget 33.3), worst skip 25 ms, mismatches 0, skip = play yes, holds
+core 2000, Random layout: build 2546 ms, worst tick 7.40 ms (budget 33.3), worst skip 55 ms, mismatches 0, skip = play yes, holds
+core 148, Level A - Crossroads as written: build 99 ms, worst tick 1.95 ms (budget 33.3), worst skip 1 ms, mismatches 0, skip = play yes, holds
+core 148, Level B - Courtyard as written: build 110 ms, worst tick 0.35 ms (budget 33.3), worst skip 2 ms, mismatches 0, skip = play yes, holds
+core 155, Level C - River as written: build 95 ms, worst tick 0.82 ms (budget 33.3), worst skip 2 ms, mismatches 0, skip = play yes, holds
+core 1000, Level A - Crossroads with a crowd: build 366 ms, worst tick 4.00 ms (budget 33.3), worst skip 5 ms, mismatches 0, skip = play yes, holds
+core 1000, Level B - Courtyard with a crowd: build 417 ms, worst tick 4.55 ms (budget 33.3), worst skip 4 ms, mismatches 0, skip = play yes, holds
+core 1000, Level C - River with a crowd: build 412 ms, worst tick 4.40 ms (budget 33.3), worst skip 9 ms, mismatches 0, skip = play yes, holds
+core 2000, Level A - Crossroads with a crowd: build 697 ms, worst tick 7.98 ms (budget 33.3), worst skip 10 ms, mismatches 0, skip = play yes, holds
+core 2000, Level B - Courtyard with a crowd: build 786 ms, worst tick 5.60 ms (budget 33.3), worst skip 9 ms, mismatches 0, skip = play yes, holds
+core 2000, Level C - River with a crowd: build 839 ms, worst tick 7.92 ms (budget 33.3), worst skip 19 ms, mismatches 0, skip = play yes, holds
+viewer 1000, open ground: average frame 1.71 ms, 99th percentile 3.96 ms, worst 7.02 ms, holds
+viewer 10000, open ground: average frame 12.04 ms, 99th percentile 16.87 ms, worst 19.41 ms, holds
+viewer 1000, obstacle course: average frame 2.24 ms, 99th percentile 5.06 ms, worst 6.76 ms, holds
+viewer 1000, random layout: average frame 2.83 ms, 99th percentile 5.4 ms, worst 6.59 ms, holds
+viewer 2000, obstacle course: average frame 3.58 ms, 99th percentile 5.71 ms, worst 6.79 ms, holds
+viewer 2000, random layout: average frame 4.47 ms, 99th percentile 13.65 ms, worst 14.98 ms, holds
+viewer as written, level A: average frame 0.95 ms, 99th percentile 2.27 ms, worst 2.85 ms, holds
+viewer as written, level B: average frame 0.96 ms, 99th percentile 2.21 ms, worst 4.83 ms, holds
+viewer as written, level C: average frame 0.96 ms, 99th percentile 2.26 ms, worst 3.42 ms, holds
+```

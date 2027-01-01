@@ -5,6 +5,7 @@
 namespace sim {
 
 Vec3i spawnPoint(const SimConfig& config) {
+    if (config.startX >= 0) return {config.startX, config.startY, 0};
     return {config.mapSizeMetres * 500, config.mapSizeMetres * 500, 0};
 }
 

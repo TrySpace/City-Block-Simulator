@@ -50,6 +50,9 @@ Simulation::Simulation(const SimConfig& config, std::shared_ptr<const Taxonomy> 
         config_.map = 0;
     }
     if (map()) config_.mapSizeMetres = map()->sizeMetres;
+    const bool begins = map() && map()->start;
+    config_.startX = begins ? map()->start->x : -1;
+    config_.startY = begins ? map()->start->y : -1;
     // A level says who is there and has one daily round; the seed is its own too.
     if (map() && !map()->cast.empty()) {
         config_.entityCount = static_cast<std::uint32_t>(map()->cast.size());

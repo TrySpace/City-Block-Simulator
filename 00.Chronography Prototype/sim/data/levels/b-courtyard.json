@@ -9,6 +9,7 @@
   "name": "Level B - Courtyard",
   "size": 64,
   "seed": 22,
+  "start": [32, 38],
   "things": [
     {"type": "grass", "at": [32, 32], "box": [64, 64]},
     {"type": "woodland", "at": [55, 55], "box": [18, 18]},

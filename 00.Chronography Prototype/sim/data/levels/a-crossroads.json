@@ -9,6 +9,7 @@
   "name": "Level A - Crossroads",
   "size": 64,
   "seed": 11,
+  "start": [32, 34],
   "things": [
     {"type": "grass", "at": [32, 32], "box": [64, 64]},
     {"type": "woodland", "at": [57, 3], "box": [14, 6]},

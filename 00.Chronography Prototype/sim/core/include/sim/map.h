@@ -69,6 +69,7 @@ struct MapData {
     // A level: who is there and what happens, written out. Empty for a plain map.
     std::vector<CastMember> cast;
     std::vector<LevelEvent> events;
+    std::optional<Vec3i> start;  // where players begin; the middle of the map if not said
     std::uint64_t seed = 1;  // of a level: what is not written out is drawn from this, not from the world's
 
     int floors() const {  // how many there are to look at

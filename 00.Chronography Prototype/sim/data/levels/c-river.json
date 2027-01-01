@@ -9,6 +9,7 @@
   "name": "Level C - River",
   "size": 64,
   "seed": 33,
+  "start": [32, 46],
   "things": [
     {"type": "grass", "at": [32, 32], "box": [64, 64]},
     {"type": "woodland", "at": [2.5, 22], "box": [5, 7]},

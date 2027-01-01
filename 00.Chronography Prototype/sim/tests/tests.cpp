@@ -509,6 +509,7 @@ void levelsWork() {
         CHECK((*types)[base.type].layer == 0 && base.shape == sim::Shape::Box);
         CHECK(base.half.x * 2 >= level.sizeMetres * 1000 && base.half.y * 2 >= level.sizeMetres * 1000);
         const sim::Nav nav(level, *types);
+        CHECK(level.start && !nav.blocked(*level.start));  // nobody begins in the water or a wall
         // A bridge can be walked over, and the water beside it cannot.
         for (const sim::MapThing& thing : level.things) {
             if (!(*types)[thing.type].over) continue;

@@ -141,6 +141,7 @@ struct SimConfig {
     std::uint32_t map = 0;             // 0: open ground with random places, else Taxonomy::maps()[map - 1]
     std::uint32_t routine = kDailyRoutine;
     std::uint32_t events = 0;          // 1: things happen during a daily routine (incidents.cpp)
+    std::int32_t startX = -1, startY = -1;  // where players begin, mm; set from the map, -1: the middle
     friend bool operator==(const SimConfig&, const SimConfig&) = default;
 };
 

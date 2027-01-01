@@ -641,17 +641,35 @@ private:
     std::vector<int> indices_;
 };
 
+// The points of an entity's route to draw, from the one before tick `from`. Unless the whole
+// of it is wanted: as far as it has been walked, ending where they are now if they keep to it.
+std::vector<sim::Waypoint> shownRoute(const sim::Simulation& sim, std::size_t i, std::uint32_t from, bool whole) {
+    const auto route = sim.routeOf(i);
+    const auto after = [&](std::uint32_t tick) {
+        return static_cast<std::size_t>(std::upper_bound(route.begin(), route.end(), tick,
+                                                         [](std::uint32_t t, const sim::Waypoint& w) { return t < w.tick; }) -
+                                        route.begin());
+    };
+    const std::size_t first = std::max<std::size_t>(after(from), 1) - 1;
+    const std::size_t end = whole ? route.size() : after(sim.tick());
+    std::vector<sim::Waypoint> shown;
+    if (first >= end) return shown;
+    shown.assign(route.begin() + static_cast<std::ptrdiff_t>(first), route.begin() + static_cast<std::ptrdiff_t>(end));
+    if (!whole && sim.entities()[i].state == sim::EntityState::Neutral) shown.push_back({sim.tick(), sim.positions()[i]});
+    return shown;
+}
+
 // An entity's planned route and, if it is on its way somewhere else, the line there.
 void drawPath(SDL_Renderer* renderer, const MapView& view, const sim::Simulation& sim, std::size_t index,
-              SDL_Color planned, float width) {
-    const auto route = sim.routeOf(index);
+              SDL_Color planned, float width, bool whole) {
+    const auto route = shownRoute(sim, index, 0, whole);
     ThickLines lines;
     for (std::size_t i = 1; i < route.size(); ++i) {
         lines.add(view.toScreen(route[i - 1].position), view.toScreen(route[i].position), width, planned);
     }
     const sim::EntityState state = sim.entities()[index].state;
-    if (state == sim::EntityState::Returning || state == sim::EntityState::SeekingCare ||
-        state == sim::EntityState::GoingHome) {
+    if (whole && (state == sim::EntityState::Returning || state == sim::EntityState::SeekingCare ||
+                  state == sim::EntityState::GoingHome)) {
         lines.add(view.toScreen(sim.positions()[index]), view.toScreen(sim.motionOf(index).to.position), width,
                   styleOf(state).colour);
     }
@@ -755,6 +773,7 @@ struct Paths {
     float growth = 1;  // of dots and symbols, by the zoom
     std::optional<std::size_t> object;                // the thing inspected
     bool relatedBuildings = false, relatedLines = false;  // of the selected entity
+    bool whole = false;  // paths to their end, not only as far as walked
 };
 
 // Who gets to the selected place next, and who only after somewhere else.
@@ -951,12 +970,8 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
                                : kind == sim::EntityKind::Creature ? SDL_Color{130, 230, 130, 255}
                                                                    : SDL_Color{240, 170, 90, 255};
             colour.a = static_cast<Uint8>(shade);
-            const auto route = sim.routeOf(i);
-            auto first = static_cast<std::size_t>(
-                std::upper_bound(route.begin(), route.end(), from,
-                                 [](std::uint32_t tick, const sim::Waypoint& w) { return tick < w.tick; }) -
-                route.begin());
-            for (std::size_t w = std::max<std::size_t>(first, 1); w < route.size() && route[w - 1].tick < to; ++w) {
+            const auto route = shownRoute(sim, i, from, paths.whole);
+            for (std::size_t w = 1; w < route.size() && route[w - 1].tick < to; ++w) {
                 if (route[w - 1].position == route[w].position) continue;  // standing still
                 lines.add(view.toScreen(route[w - 1].position), view.toScreen(route[w].position), paths.width, colour);
             }
@@ -1167,16 +1182,30 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
             if (paths.relatedBuildings && site != paths.selectedSite) outline(site, kRelatedColour);
             if (!paths.relatedLines) continue;
             const SDL_FPoint to = view.toScreen(viewer::siteCentre(sim, site));
-            SDL_SetRenderDrawColor(renderer, kRelatedColour.r, kRelatedColour.g, kRelatedColour.b, 200);
-            mapLine(renderer, from.x, from.y, to.x, to.y);
+            // Dotted, thick, each dot on a dark rim so that it reads on any ground.
+            const float grown = std::clamp(std::sqrt(paths.growth), 1.0f, 2.0f);
+            const float size1 = mapPx(3.5f) * grown, step = 3 * size1;
+            const float dx = to.x - from.x, dy = to.y - from.y, length = std::hypot(dx, dy);
+            for (float along = step; along < length; along += step) {
+                const SDL_FPoint at{from.x + dx * along / length, from.y + dy * along / length};
+                for (const auto& [round, colour] : {std::pair{size1 + mapPx(1.5f), SDL_Color{15, 20, 18, 255}},
+                                                     std::pair{size1, kRelatedColour}}) {
+                    const SDL_FRect area{at.x - round, at.y - round, 2 * round, 2 * round};
+                    SDL_SetTextureColorMod(disc, colour.r, colour.g, colour.b);
+                    SDL_SetTextureAlphaMod(disc, colour.a);
+                    SDL_RenderTexture(renderer, disc, nullptr, &area);
+                }
+            }
             // At the building, one under the other if it is more than one thing to them.
-            const float below = mapPx(15) * static_cast<float>(std::count(labelled.begin(), labelled.end(), site));
+            // The size of the panels' text, and larger as the map is zoomed in.
+            const float font = ui(15) * std::clamp(std::sqrt(paths.growth), 1.0f, 2.5f);
+            const float below = font * static_cast<float>(std::count(labelled.begin(), labelled.end(), site));
             labelled.push_back(site);
-            const ImVec2 size = gFonts.text ? gFonts.text->CalcTextSizeA(mapPx(15), FLT_MAX, 0, what) : ImGui::CalcTextSize(what);
+            const ImVec2 size = gFonts.text ? gFonts.text->CalcTextSizeA(font, FLT_MAX, 0, what) : ImGui::CalcTextSize(what);
             const ImVec2 at{to.x - size.x / 2, to.y + mapPx(8) + below};
             ImDrawList* over = ImGui::GetBackgroundDrawList();
             over->AddRectFilled({at.x - mapPx(4), at.y}, {at.x + size.x + mapPx(4), at.y + size.y}, IM_COL32(15, 20, 18, 220), mapPx(3));
-            over->AddText(gFonts.text, mapPx(15), at, IM_COL32(140, 255, 150, 255), what);
+            over->AddText(gFonts.text, font, at, IM_COL32(140, 255, 150, 255), what);
         }
     }
     if (paths.object && *paths.object < sim.entities().size()) {
@@ -1189,12 +1218,12 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
     }
 
     if (hovered && hovered != selected) {
-        drawPath(renderer, view, sim, *hovered, {255, 255, 255, 255}, paths.width + mapPx(1));
+        drawPath(renderer, view, sim, *hovered, {255, 255, 255, 255}, paths.width + mapPx(1), paths.whole);
         SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
         drawCircle(renderer, view.toScreen(sim.positions()[*hovered]), r + mapPx(10));
     }
     if (selected) {
-        drawPath(renderer, view, sim, *selected, {230, 205, 60, 255}, paths.focusWidth);
+        drawPath(renderer, view, sim, *selected, {230, 205, 60, 255}, paths.focusWidth, paths.whole);
         SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
         drawEntity(*selected, paths.focusRadius, kFull);  // on top of its path and neighbours
         SDL_SetRenderDrawColor(renderer, 255, 230, 90, 255);
@@ -2279,7 +2308,7 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
         ImGui::PopItemWidth();
         ImGui::Checkbox("Symbols when zoomed in", &draft.mapIcons);
         ImGui::Checkbox("Mark the followed one's buildings", &draft.relatedBuildings);
-        ImGui::Checkbox("Labelled lines to them", &draft.relatedLines);
+        ImGui::Checkbox("Labelled dotted lines to them", &draft.relatedLines);
         ImGui::TextDisabled("Planned paths of:");
         ImGui::Checkbox("NPCs", &draft.allPaths);
         ImGui::SameLine();
@@ -2288,6 +2317,7 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
         ImGui::Checkbox("Objects", &draft.movingPaths);
         ImGui::SameLine();
         ImGui::Checkbox("Echoes", &draft.echoPaths);
+        ImGui::Checkbox("Whole paths, not only as far as walked", &draft.wholePaths);
         if (draft.echoPaths && sim.echoTracks().empty()) ImGui::TextDisabled("No Echoes yet: finish a loop.");
         ImGui::Checkbox("VSync", &draft.vsync);
         if (ImGui::Button("Reset to defaults##visuals")) {
@@ -2301,6 +2331,7 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
             draft.creaturePaths = defaults.creaturePaths;
             draft.movingPaths = defaults.movingPaths;
             draft.echoPaths = defaults.echoPaths;
+            draft.wholePaths = defaults.wholePaths;
             draft.vsync = defaults.vsync;
         }
     }
@@ -2871,7 +2902,9 @@ int run(const Options& options) {
     std::int32_t sentStep = 0;  // speed of the last movement sent, mm per tick
     ListView list;
     viewer::ScenarioRunner scenario;
-    std::vector<Path> echoPaths;  // one per Echo, made when first needed
+    std::vector<Path> echoPaths;  // one per Echo, as shown
+    std::vector<Path> echoWalks;  // all of each, made when first needed
+    std::optional<std::pair<std::uint32_t, bool>> shownAt;  // the tick and setting echoPaths are for
     std::vector<std::uint32_t> affected;  // per entity, the tick a player first affected it
     std::string sessionNote = typesNote;
     Legend legend;
@@ -2897,6 +2930,8 @@ int run(const Options& options) {
     const auto forget = [&] {
         affected.assign(simulation->entities().size(), 0);
         echoPaths.clear();
+        echoWalks.clear();
+        shownAt.reset();
     };
     forget();
     const auto rebuild = [&](const sim::SimConfig& config) {
@@ -3212,8 +3247,8 @@ int run(const Options& options) {
                     nearest = away;
                     return true;
                 };
-                const auto route = [&](std::size_t i, std::uint32_t from, std::uint32_t to, float width) {
-                    const auto points = simulation->routeOf(i);
+                const auto route = [&](std::size_t i, std::uint32_t from, std::uint32_t to, float width, bool whole) {
+                    const auto points = shownRoute(*simulation, i, from, whole);
                     for (std::size_t w = 1; w < points.size() && points[w - 1].tick < to; ++w) {
                         if (points[w].tick <= from) continue;
                         if (segment(points[w - 1].position, points[w].position, width)) walker = i, echo.reset();
@@ -3221,7 +3256,7 @@ int run(const Options& options) {
                 };
                 const float thin = mapPx(static_cast<float>(active.pathWidth));
                 if (selected && *selected < simulation->entities().size()) {
-                    route(*selected, 0, simulation->loopTicks(), mapPx(static_cast<float>(active.focusPathWidth)));
+                    route(*selected, 0, simulation->loopTicks(), mapPx(static_cast<float>(active.focusPathWidth)), active.wholePaths);
                 }
                 if (active.allPaths || active.creaturePaths || active.movingPaths) {
                     const std::uint32_t from = simulation->tick() / kPathWindowTicks * kPathWindowTicks;
@@ -3231,7 +3266,7 @@ int run(const Options& options) {
                             : kind == sim::EntityKind::Creature     ? active.creaturePaths
                             : kind == sim::EntityKind::MovingObject ? active.movingPaths
                                                                     : false) {
-                            route(i, from, from + kPathWindowTicks, thin);
+                            route(i, from, from + kPathWindowTicks, thin, active.wholePaths);
                         }
                     }
                 }
@@ -3246,7 +3281,7 @@ int run(const Options& options) {
                                 from = to;
                             }
                         } else {
-                            route(i, std::max(comer.leave, simulation->tick()), comer.arrive, thin);
+                            route(i, std::max(comer.leave, simulation->tick()), comer.arrive, thin, true);  // still ahead of them
                         }
                     }
                 };
@@ -3355,9 +3390,22 @@ int run(const Options& options) {
         SDL_RenderClear(renderer);
         if (active.echoPaths) {
             const auto tracks = simulation->echoTracks();
-            while (echoPaths.size() < tracks.size()) {
-                echoPaths.push_back(corners(sim::trackPath(simulation->config(), tracks[echoPaths.size()],
-                                                           simulation->loopTicks(), 5)));
+            while (echoWalks.size() < tracks.size()) {
+                echoWalks.push_back(sim::trackPath(simulation->config(), tracks[echoWalks.size()], simulation->loopTicks(), 5));
+                shownAt.reset();
+            }
+            if (shownAt != std::pair{simulation->tick(), active.wholePaths}) {
+                shownAt = std::pair{simulation->tick(), active.wholePaths};
+                echoPaths.resize(echoWalks.size());
+                for (std::size_t e = 0; e < echoWalks.size(); ++e) {
+                    // A point every 5 ticks; as far as now, and on to where the Echo is.
+                    Path walked = echoWalks[e];
+                    if (!active.wholePaths) {
+                        walked.resize(std::min<std::size_t>(walked.size(), simulation->tick() / 5 + 1));
+                        walked.push_back(simulation->avatars()[e].position);
+                    }
+                    echoPaths[e] = corners(walked);
+                }
             }
         }
         // Things that happen by themselves fade nothing: that starts with what a player does.
@@ -3382,8 +3430,9 @@ int run(const Options& options) {
                  active.movingPaths, selectedSite, hoveredSite, spot, &crowd, &crowdSites,
                  mapPx(static_cast<float>(active.focusDotSize)) * growth, mapPx(static_cast<float>(active.focusPathWidth)),
                  &comers, active.comingNext, active.comingLater, showHappened,
-                 symbols && view.pixelsPerMillimetre * 1000 >= mapPx(kIconScale) ? &icons : nullptr,
-                 symbols ? &icons : nullptr, growth, object, active.relatedBuildings, active.relatedLines});
+                 symbols && camera.zoom > 1.01f && view.pixelsPerMillimetre * 1000 >= mapPx(kIconScale) ? &icons : nullptr,
+                 symbols ? &icons : nullptr, growth, object, active.relatedBuildings, active.relatedLines,
+                 active.wholePaths});
         if (chargeStart != 0) {
             SDL_SetRenderDrawColor(renderer, 255, 90, 90, 255);
             drawCircle(renderer, view.toScreen(chargeAt), static_cast<float>(charge) * view.pixelsPerMillimetre);
@@ -3410,6 +3459,7 @@ int run(const Options& options) {
         active.swapMouse = draft.swapMouse;
         active.playerSpeed = draft.playerSpeed;
         active.echoPaths = draft.echoPaths;
+        active.wholePaths = draft.wholePaths;
         active.allPaths = draft.allPaths;
         active.creaturePaths = draft.creaturePaths;
         active.movingPaths = draft.movingPaths;

@@ -190,6 +190,7 @@ bool Taxonomy::addMap(std::string_view text, std::string& error, bool hashed) {
             }
             map.things.push_back(std::move(thing));
         }
+        if (file.contains("start")) map.start = point(file.at("start"));
         if (!readCast(file, *this, map, error)) return false;
         maps_.push_back(std::move(map));
     } catch (const json::exception& problem) {
