@@ -23,7 +23,16 @@ Inside an Echo's bubble you drop a big rock in front of that Echo, so it can't m
 4. Once it is resolved you transition to your present self again: time rewinds with the new paths and stops just before the point where you got spit out, so you continue playing as present you. The obstacle is there after resolving: the game replays your interference.
 
 - Anything that changes someone's determined outcome counts, however far from a bubble it is done. The bubble is a visual aid: the closer you are, the likelier you change something.
+- It is a rift when an Echo can no longer do what it did, when what it did no longer has the same result, or when something it relied on without touching it has changed.
+- An Echo's action merely losing its purpose is no rift. A warning for that, if it is cheap to detect, possibly only at some difficulty settings.
+- Interference that has not reached the Echo yet gets a warning of its own kind: you can still undo it in time, from inside the bubble. The rift opens when it takes effect.
+- Rifts that cause further rifts are resolved one by one, the earliest first. If that cannot be done (things are too far apart, for example), the resolution fails and you are rewound.
+- While you resolve a rift, your future self is shown frozen where it dropped the obstacle, in a bubble of its own.
 - Declining to resolve rewinds you to before you interfered, so an accidental interference can be undone. Rewinding may later be a skill that is not always there.
+
+For later, to be tried in playtesting:
+- How much tolerance "the same result" has; having to be precise may be fun.
+- Placing objects with a ghost preview and no grid snapping, tossing them with physics, or both.
 
 ### Explosions and possessing Echoes
 Something like an explosion does not affect the ethereal versions of you. An Echo that is possessing something can be hit. So when you cause the explosion and it hits what an Echo is possessing, you get the same rewind as above, and switch to that Echo to resolve their timeline.

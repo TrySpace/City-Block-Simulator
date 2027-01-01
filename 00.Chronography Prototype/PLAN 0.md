@@ -109,30 +109,33 @@ Objects can be possessed too.
 
 This is haunting: it affects NPCs, frightening them or making them come and investigate. It is where the idea for the Haunted Cabin Simulator came from.
 
-## Stage Eight - World Building
+## Stage Eight - Playtesting
+Play what there is, rifts and possession, and find out what is fun and what is not before building on it. Questions kept for this stage include how precise matching an Echo's result has to be, and how objects are placed (`../MECHANICS.md`, Time Rifts).
+
+## Stage Nine - World Building
 Define and refine the NPCs, creatures and objects further, including their tendencies per type, inherited and overridable like other properties:
 - how much of their time they are indoors (creatures mostly outside, with a small chance of getting in; a mouse about half),
 - what they stay close to (walls, bushes),
 - where they rest (birds mostly in trees, on high walls, on buildings),
 - where objects are likely to be.
 
-## Stage Nine - Deterministic Test Scenes
+## Stage Ten - Deterministic Test Scenes
 We implement a few different predetermined scenes we can switch between to test, tiny loop (minimal puzzle type prototype), small map (house in forest), medium (hotel on island) and large map (City Block). We remember the one last selected.
 This is still minimal UI, top-down testing the core simulation. We can now also finetune and brainstorm about how the data should be shaped, how we will make our game engine talk to/interpret this data layer and the interaction layer; the affect & conflict resoltion layer.
 All maps have mostly flat or wavy landscapes (we can test the Z axis works correctly), except the city block is just flat concrete. The simple vertex models have no complex textures or lighting etc, just basic global illumination. The models are simple and serve as placeholders, and have no hitdetection or anything, purely for rough visualization of the simulation.
 
-## Stage Ten - Affect types testing
+## Stage Eleven - Affect types testing
 Now interference with clicks in the simulation screen applies different effects.
 We can test and experiment to simulate different degrees and types of affect we impose on entities like NPCs to test their response;
 An NPC you have just left might panic based on the context or their personality type. This would be a second order affect that the player caused and their panic might influence other NPCs or it might affect the job they were supposed to be doing.
 For example a NPC should be watching a gate or monitor, but then either they get possessed, or someone else does and distracts them by panicking afterwards
 
-## Stage Eleven - Consequences & Replanning
+## Stage Twelve - Consequences & Replanning
 Once the deterministic work is in place, we test consequences: when an event is traumatic enough, like an explosion, an NPC replans their whole day. At the very least they leave the affected area, and if their home is outside it they go there. Other places to fall back on are described in `../CONSEQUENCES.md`.
 This includes injury and death: the injured go to a hospital, a clinic or home, and a death affects other NPCs, who call an ambulance or friends (`../CONSEQUENCES.md`).
 A replanned day has to stay deterministic, so that it repeats in every loop. Measure what it costs when many NPCs replan at once.
 
-## Stage Twelve - Optimization
+## Stage Thirteen - Optimization
 Another optimization pass. Push the sim to its limits. Try to see if half of NPCs are panicking, what if all of them are? What if we randomly set status on all NPCs? What cascading effects will certain actions have?
 Look into coarse-grained parallelism and other strategies to utilize multi-cores without creating a debugging nightmare.
 Monitor and report.
