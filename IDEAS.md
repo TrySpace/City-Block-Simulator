@@ -13,3 +13,21 @@ A crow could just sit there near the start and when you pass it by it will be sc
 Using different solutions to achieve something will give you certain achievement badges, but only after you completed the level, this way you don't get spoiled on every little mechanic you used immediately.
 For example if I pickup whatever that crow dropped, but it's not used to achieve the solution, then the achievement will not be there. The achievement for the crow thing would be something like "Don't Scarecrow".
 We could generate a lot of achievements through simulations of solutions.
+
+
+# Feedback Generator
+We generate a complete graph of generated entities that we can feed back into an LLM to analyse which things don't make sense and need to be changed or removed, and what's missing and needs to be added.
+And generates a comprehensive list of new activities/statuses/entities etc that should be added or changed in the configs and code of the sim if they didnt already exist or existing interfaces can be expanded with it.
+This will be limited and curated for smaller levels where a lot of activities etc arent even possible.
+
+Some Examples:
+- Homemaker goes to work; homemaker would never go to work! But would generally do shopping and do things around the house; cleaning, doing dishes, mowing lawn.
+  - Mowing lawn becomes new activity; new location type is added: lawn
+  - Shopping is new activity; shopping bag becomes new object; carrying becomes new status type.
+  - Cleaning is new activity;
+- Car goes in a loop? Who owns the car? who is driving it? where is it parked? Is car taxi-driver?
+  - Car owner is new object property
+  - Car currentdriver becomes car property
+  - Parkinglot becomes new location type (do animals come there? which ones etc) do people gallavant around parking lots? sometimes maybe.
+  - Taxidriver becomes new possible job.
+These should be some clear examples of what is meant by "Feedback Generator"
