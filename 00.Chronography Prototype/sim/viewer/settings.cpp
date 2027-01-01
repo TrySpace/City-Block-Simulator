@@ -45,6 +45,8 @@ Settings loadSettings(const std::filesystem::path& file, const Settings& fallbac
     readFlag("vsync", settings.vsync);
     readFlag("echoPaths", settings.echoPaths);
     readFlag("allPaths", settings.allPaths);
+    readFlag("fadeOthers", settings.fadeOthers);
+    readNumber(json, "pathWidth", settings.pathWidth, 1, 8);
     return settings;
 }
 
@@ -53,7 +55,8 @@ bool saveSettings(const std::filesystem::path& file, const Settings& settings) {
         {"entityCount", settings.sim.entityCount}, {"loopSeconds", settings.sim.loopSeconds},
         {"seed", settings.sim.seed},               {"mapSizeMetres", settings.sim.mapSizeMetres},
         {"dotRadiusPixels", settings.dotRadiusPixels}, {"vsync", settings.vsync}, {"speed", settings.speed}, {"playerSpeed", settings.playerSpeed},
-        {"echoPaths", settings.echoPaths},          {"allPaths", settings.allPaths}};
+        {"echoPaths", settings.echoPaths},          {"allPaths", settings.allPaths},
+        {"fadeOthers", settings.fadeOthers},        {"pathWidth", settings.pathWidth}};
 
     // Write beside the target, then swap in, so a crash cannot leave half a file.
     std::filesystem::path temporary = file;

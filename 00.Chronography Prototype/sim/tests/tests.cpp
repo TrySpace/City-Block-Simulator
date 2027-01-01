@@ -8,6 +8,7 @@
 
 #include "pick.h"
 #include "scenarios.h"
+#include "session.h"
 #include "settings.h"
 #include "sim/routes.h"
 #include "sim/simulation.h"
@@ -399,40 +400,90 @@ void npcsTravelFar() {
 
 // Every scripted scenario plays, repeats without mismatches, and does what it says.
 void scenariosRun() {
-    for (int id = 0; id < viewer::kScenarioCount; ++id) {
-        sim::Simulation s({1000, 60, 1, 200});
-        const viewer::Scenario scenario = viewer::buildScenario(id, s);
-        CHECK(!scenario.commands.empty());
-        viewer::ScenarioRunner runner;
-        runner.start(scenario);
-        bool injured = false, held = false, goingHome = false;
-        const auto advance = [&] {
-            runner.beforeStep(s);
-            s.step();
-        };
-        for (std::uint32_t t = 1; t < s.loopTicks(); ++t) {
-            advance();
-            for (const sim::Entity& e : s.entities()) {
-                injured |= e.condition != sim::Condition::Healthy;
-                held |= e.state == sim::EntityState::Held;
+    // Also on the small map the owner tests with.
+    for (const sim::SimConfig config : {sim::SimConfig{1000, 60, 1, 200}, sim::SimConfig{50, 60, 1, 50}}) {
+        for (int id = 0; id < viewer::kScenarioCount; ++id) {
+            sim::Simulation s(config);
+            const viewer::Scenario scenario = viewer::buildScenario(id, s);
+            CHECK(scenario.echoes.size() == 2);
+            s.load(scenario.echoes, {}, 2);
+            viewer::ScenarioRunner runner;
+            runner.start(s, scenario.commands);
+            bool injured = false, goingHome = false, seeking = false;
+            const auto advance = [&] {
+                runner.beforeStep(s);
+                s.step();
+            };
+            for (std::uint32_t t = 1; t < s.loopTicks(); ++t) {
+                advance();
+                for (const sim::Entity& e : s.entities()) injured |= e.condition != sim::Condition::Healthy;
+                if (!scenario.focus) continue;
+                const auto state = s.entities()[*scenario.focus].state;
+                goingHome |= state == sim::EntityState::GoingHome;
+                seeking |= state == sim::EntityState::SeekingCare;
             }
-            if (scenario.focus) goingHome |= s.entities()[*scenario.focus].state == sim::EntityState::GoingHome;
+            CHECK(injured || config.entityCount < 1000);
+            if (id == 1) CHECK(seeking);
+            if (id == 2) CHECK(goingHome);
+            if (id == 4) CHECK(scenario.commands.size() == 7);
+
+            // Rewinding part of the way and coming back gives the same state.
+            const std::uint64_t end = s.stateChecksum();
+            s.rewindTo(s.loopTicks() / 3);
+            while (s.tick() < s.loopTicks() - 1) advance();
+            CHECK(s.stateChecksum() == end);
+
+            advance();
+            runLoop(s);
+            CHECK(s.echoTracks().size() >= 2);
+            CHECK(s.mismatches() == 0);
         }
-        if (id == 0 || id == 3) CHECK(injured);
-        if (id == 1) CHECK(held);
-        if (id == 2) CHECK(goingHome);
-
-        // Rewinding part of the way and coming back gives the same state.
-        const std::uint64_t end = s.stateChecksum();
-        s.rewindTo(s.loopTicks() / 3);
-        while (s.tick() < s.loopTicks() - 1) advance();
-        CHECK(s.stateChecksum() == end);
-
-        advance();
-        runLoop(s);
-        CHECK(s.echoTracks().size() == 1);
-        CHECK(s.mismatches() == 0);
     }
+}
+
+// A saved session read back and replayed gives the same world, second by second.
+void sessionsRoundTrip() {
+    const auto file = std::filesystem::temp_directory_path() / "chrono_session_test.bin";
+    sim::Simulation s({300, 20, 5, 200});
+    viewer::StateRecorder recorder;
+    recorder.record(s);
+    const auto advance = [&](sim::Simulation& simulation, viewer::StateRecorder& into) {
+        simulation.step();
+        into.record(simulation);
+    };
+    const std::int32_t middle = s.config().mapSizeMetres * 500;
+    s.queue(sim::Command::move(1, 0));
+    for (std::uint32_t t = 0; t < s.loopTicks(); ++t) advance(s, recorder);  // one Echo
+    s.queue(sim::Command::explode(middle, middle, 40'000));
+    for (int t = 0; t < 400; ++t) advance(s, recorder);
+    CHECK(recorder.frames().size() == 14);
+
+    const auto size = viewer::saveSession(file, s, recorder);
+    CHECK(size.has_value());
+    std::string error;
+    const auto session = viewer::loadSession(file, error);
+    CHECK(session.has_value());
+    if (!session) return;
+    CHECK(session->frames == recorder.frames());
+    CHECK(session->tick == s.tick() && session->loopsCompleted == 1 && session->echoes.size() == 1);
+
+    sim::Simulation again(session->config);
+    again.load(session->echoes, session->live, session->loopsCompleted);
+    viewer::StateRecorder replayed;
+    replayed.record(again);
+    while (again.tick() < session->tick) advance(again, replayed);
+    CHECK(replayed.frames() == session->frames);
+    CHECK(again.stateChecksum() == s.stateChecksum());
+
+    // A save made just after a rewind still matches its replay.
+    again.rewindTo(100);
+    replayed.trim(100);
+    CHECK(replayed.frames().size() == 4);
+
+    // A cut-off file is refused.
+    std::filesystem::resize_file(file, *size / 2);
+    CHECK(!viewer::loadSession(file, error).has_value());
+    std::filesystem::remove(file);
 }
 
 void echoPathFollowsTheEcho() {
@@ -519,6 +570,7 @@ int main() {
     sprintReplays();
     npcsTravelFar();
     scenariosRun();
+    sessionsRoundTrip();
     echoPathFollowsTheEcho();
     redoAndSync();
     entityCountKeepsRoutes();

@@ -125,6 +125,23 @@ void Simulation::resetToStart() {
     next_.assign(echoes_.size() + 1, 0);
 }
 
+void Simulation::load(std::vector<Track> echoes, Track live, std::uint32_t loopsCompleted) {
+    echoes_ = std::move(echoes);
+    live_ = std::move(live);
+    for (Track& track : echoes_) {
+        if (track.pathHash != 0) continue;
+        const auto path = trackPath(config_, track, loopTicks_, 1);
+        track.pathHash = kHashStart;
+        for (std::size_t t = 1; t < path.size(); ++t) track.pathHash = mix(track.pathHash, path[t]);
+    }
+    loopsCompleted_ = loopsCompleted;
+    mismatches_ = 0;
+    lastLoop_.reset();
+    pending_.clear();
+    snapshots_.clear();
+    resetToStart();
+}
+
 void Simulation::queue(const Command& command) { pending_.push_back(command); }
 
 void Simulation::apply(const Command& command, std::size_t track) {

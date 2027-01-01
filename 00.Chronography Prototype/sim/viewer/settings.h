@@ -15,6 +15,8 @@ struct Settings {
     int speed = 1;  // simulation speed multiplier, 1..32
     bool echoPaths = false;  // draw where every Echo walks
     bool allPaths = false;   // draw every NPC's planned route
+    bool fadeOthers = true;  // fade what no player has affected, once something is
+    int pathWidth = 3;       // pixels, 1..8
     friend bool operator==(const Settings&, const Settings&) = default;
 };
 

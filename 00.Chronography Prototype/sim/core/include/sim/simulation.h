@@ -37,6 +37,26 @@ public:
     // live input log becomes an Echo and the simulation is back at tick 0.
     void step();
 
+    // Replaces every version of the player with recorded ones and goes to tick 0 of the
+    // loop after `loopsCompleted`. Stepping then replays them. A track with no path hash
+    // gets one from its inputs.
+    void load(std::vector<Track> echoes, Track live, std::uint32_t loopsCompleted);
+
+    struct Disturbed {
+        std::uint32_t id;
+        EntityState state;
+        Condition condition;
+        Motion motion;
+    };
+    // The state after a tick. Entities that follow their plan are not stored: their state
+    // follows from the route and the tick, so only disturbed entities take space.
+    struct Snapshot {
+        std::uint32_t tick;
+        std::uint64_t trace;
+        std::vector<Disturbed> disturbed;
+        std::vector<Avatar> avatars;
+    };
+
     // Goes back to an earlier tick of the current loop, from the nearest snapshot, by
     // replaying the input log. Later ticks are ignored. Queued commands are discarded.
     void rewindTo(std::uint32_t tick);
@@ -70,25 +90,12 @@ public:
     // Echoes that left their recorded path. Anything above 0 is a bug.
     std::uint32_t mismatches() const { return mismatches_; }
 
+    // Of the current loop, in tick order.
+    std::span<const Snapshot> snapshots() const { return snapshots_; }
     std::size_t snapshotCount() const { return snapshots_.size(); }
     std::size_t snapshotBytes() const;
 
 private:
-    struct Disturbed {
-        std::uint32_t id;
-        EntityState state;
-        Condition condition;
-        Motion motion;
-    };
-    // The state after a tick. Entities that follow their plan are not stored: their state
-    // follows from the route and the tick, so only disturbed entities take space.
-    struct Snapshot {
-        std::uint32_t tick;
-        std::uint64_t trace;
-        std::vector<Disturbed> disturbed;
-        std::vector<Avatar> avatars;
-    };
-
     void resetToStart();             // tick 0, everyone on plan, players at spawn
     void restore(const Snapshot&);
     void takeSnapshot();
