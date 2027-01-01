@@ -39,9 +39,12 @@ Settings loadSettings(const std::filesystem::path& file, const Settings& fallbac
     readNumber(json, "dotRadiusPixels", settings.dotRadiusPixels, 1, 12);
     readNumber(json, "speed", settings.speed, 1, 32);
     readNumber(json, "playerSpeed", settings.playerSpeed, 10, 150);
-    if (const auto found = json.find("vsync"); found != json.end() && found->is_boolean()) {
-        settings.vsync = found->get<bool>();
-    }
+    const auto readFlag = [&](const char* key, bool& value) {
+        if (const auto found = json.find(key); found != json.end() && found->is_boolean()) value = found->get<bool>();
+    };
+    readFlag("vsync", settings.vsync);
+    readFlag("echoPaths", settings.echoPaths);
+    readFlag("allPaths", settings.allPaths);
     return settings;
 }
 
@@ -49,7 +52,8 @@ bool saveSettings(const std::filesystem::path& file, const Settings& settings) {
     const nlohmann::ordered_json json = {
         {"entityCount", settings.sim.entityCount}, {"loopSeconds", settings.sim.loopSeconds},
         {"seed", settings.sim.seed},               {"mapSizeMetres", settings.sim.mapSizeMetres},
-        {"dotRadiusPixels", settings.dotRadiusPixels}, {"vsync", settings.vsync}, {"speed", settings.speed}, {"playerSpeed", settings.playerSpeed}};
+        {"dotRadiusPixels", settings.dotRadiusPixels}, {"vsync", settings.vsync}, {"speed", settings.speed}, {"playerSpeed", settings.playerSpeed},
+        {"echoPaths", settings.echoPaths},          {"allPaths", settings.allPaths}};
 
     // Write beside the target, then swap in, so a crash cannot leave half a file.
     std::filesystem::path temporary = file;

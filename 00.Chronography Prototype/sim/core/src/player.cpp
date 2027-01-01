@@ -24,17 +24,36 @@ void walk(const SimConfig& config, Avatar& avatar) {
     avatar.position.y = std::clamp(avatar.position.y + avatar.moveY * step, 0, edge);
 }
 
-Vec3i avatarPositionAt(const SimConfig& config, const Track& track, std::uint32_t tick) {
+namespace {
+
+// Walks a track from tick 0 to `lastTick`, reporting the position after every tick.
+template <typename Visit>
+Vec3i replay(const SimConfig& config, const Track& track, std::uint32_t lastTick, Visit visit) {
     Avatar avatar{spawnPoint(config)};
     std::size_t next = 0;
-    for (std::uint32_t t = 1; t <= tick; ++t) {
+    for (std::uint32_t t = 1; t <= lastTick; ++t) {
         for (; next < track.commands.size() && track.commands[next].tick <= t; ++next) {
             const Command& command = track.commands[next];
             if (command.type == CommandType::Move) steer(avatar, command);
         }
         walk(config, avatar);
+        visit(t, avatar.position);
     }
     return avatar.position;
+}
+
+}  // namespace
+
+std::vector<Vec3i> trackPath(const SimConfig& config, const Track& track, std::uint32_t lastTick, std::uint32_t every) {
+    std::vector<Vec3i> path{spawnPoint(config)};
+    replay(config, track, lastTick, [&](std::uint32_t t, const Vec3i& position) {
+        if (t % every == 0 || t == lastTick) path.push_back(position);
+    });
+    return path;
+}
+
+Vec3i avatarPositionAt(const SimConfig& config, const Track& track, std::uint32_t tick) {
+    return replay(config, track, tick, [](std::uint32_t, const Vec3i&) {});
 }
 
 }  // namespace sim

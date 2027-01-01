@@ -62,7 +62,7 @@ NPC properties (relationships, home, work, safe spaces and more) will grow into 
 
 ## Entities
 - Seeded SplitMix64, one stream per entity, so changing the entity count keeps existing routes.
-- 60% NPCs: walk 0.8 to 2.0 m/s in steps up to 25 m, pause up to 5 s; 15% of them stay put.
+- 60% NPCs. Eight in ten travel: 1.2 to 2.4 m/s between places anywhere on the map, pause up to 2 s, home by the end of the loop. One in ten potters near home (0.8 to 2.0 m/s, steps up to 25 m, pause up to 5 s), one in ten stays put.
 - 20% creatures: 0.5 to 3.0 m/s in hops up to 10 m, pause up to 2 s.
 - 15% static objects; 5% rolling tubes that roll 3 to 12 m back and forth at 1 to 3 m/s.
 
@@ -79,6 +79,26 @@ NPC properties (relationships, home, work, safe spaces and more) will grow into 
 - Friends: NPCs form circles of three by the seed. Friends of the dead who were not hit go home at once and stay.
 - Places: one hospital and two clinics, placed by the seed.
 - Not yet: ambulances or visits arriving, healing, healthy NPCs leaving the area, replanned days (stage eight).
+
+## How events chain
+There is no decision graph in the data yet; these rules are code in `sim/core/src/simulation.cpp` (`apply`, `explode`, `reactToDeaths`, `updateEntity`, `seekCare`, `startReturn`).
+
+```mermaid
+flowchart TD
+    plan[Following the plan]
+    plan -- hold --> held[Held]
+    held -- release, healthy --> back[Returning]
+    held -- release, injured --> care[Seeking care]
+    plan -- in a blast --> knocked[Knocked]
+    knocked -- inner third --> dead[Dead, stays where it landed]
+    knocked -- outer third, after 2 s stun --> back
+    knocked -- middle third, after 2 s stun --> care
+    dead -- healthy NPC just outside the blast --> calls[Calling, 5 s] --> back
+    dead -- friend of the dead, anywhere --> news[Going home] --> rest[Resting until the loop restarts]
+    care --> rest
+    back -- caught up with the plan --> plan
+```
+Objects are only thrown and end up `Displaced`.
 
 ## Players and recording
 - The player moves at 4 m/s by default (slider, 1 to 15 m/s; Shift doubles it), WASD from the middle of the map, and is not affected by anything. The speed is part of each `Move` command, so Echoes keep theirs.
@@ -100,13 +120,16 @@ What the design in `../MECHANICS.md` needs, and what is there:
 
 ## Versions
 - One 0.x per build handed over, for the viewer; 0.x.y for a fix to that build. The number is `VERSION` in `sim/CMakeLists.txt` and shows in the window title. The `Version` line in the plan files is the plan's own.
-- A Release build writes `builds/v<version>/`, so earlier versions stay runnable. `builds/` is local and not in git.
-- 0.1 stage 1; 0.2 first stage 2 (title still says stage 1); 0.3 injury, status patterns, legend; 0.4 hover paths, Shift speed, sortable list and tabs; 0.5 Enter applies, zoom.
+- A Release build writes `builds/v<version>/sim_viewer_v<version>.exe`, so earlier versions stay runnable. `builds/` is local and not in git.
+- 0.1 stage 1; 0.2 first stage 2 (title still says stage 1); 0.3 injury, status patterns, legend; 0.4 hover paths, Shift speed, sortable list and tabs; 0.5 Enter applies, zoom; 0.6 time bar, scenarios, path toggles, travelling NPCs.
 - Running two viewers at once makes the second one think the first crashed: it loads the defaults and overwrites the saved settings.
 
 ## Viewer
 - Mouse wheel zooms around the pointer (1x to 40x); dragging with the middle button moves the map.
 - Enter in a Settings field applies, like the Apply button.
+- Time bar under the map: drag to any tick of the current loop, -1 s and +1 s buttons, red marks where a player changed the world. Going back restores a snapshot and replays; going forward simulates up to there. Earlier loops cannot be scrubbed.
+- "Echo paths" draws where each Echo walks; "All NPC paths" draws every NPC's planned route (29 ms a frame at 10,000 entities against 2.7 ms without; 3.3 ms at 1,000).
+- Test scenarios (`viewer/scenarios.h`) restart the world and give a fixed list of commands: a blast, hold and release, a friend's bad news, and an Echo repeating its blast. `sim_tests` runs each one.
 - Dot colour says what something is (NPC blue, creature green, object grey, tube brown). Status is a line pattern around it (`symbols.h`); injured has a red plus, dead a red cross. The legend under the entity list shows all of them. Live player a pink diamond, Echoes purple.
 - Left click selects and holds or releases; hold the right button for an explosion; list rows only select. Space pauses.
 - Hovering an entity, on the map or in the list, shows its planned route and where it is heading. The selected entity keeps showing its own.

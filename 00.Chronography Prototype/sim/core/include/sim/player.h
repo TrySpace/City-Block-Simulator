@@ -37,6 +37,10 @@ void steer(Avatar& avatar, const Command& command);
 // Moves an avatar one tick in its current direction, staying on the map.
 void walk(const SimConfig& config, Avatar& avatar);
 
+// The positions a track walks from tick 0 to `lastTick`, one every `every` ticks and the
+// last one. For drawing the path.
+std::vector<Vec3i> trackPath(const SimConfig& config, const Track& track, std::uint32_t lastTick, std::uint32_t every);
+
 // Where the player of a track is at the end of `tick`, computed from the inputs alone.
 // Used to check whether a redone track is back in sync with its original.
 Vec3i avatarPositionAt(const SimConfig& config, const Track& track, std::uint32_t tick);

@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "pick.h"
+#include "scenarios.h"
 #include "settings.h"
 #include "sim/routes.h"
 #include "sim/simulation.h"
@@ -116,7 +117,7 @@ void knownChecksum() {
     s.step();
     const auto got = s.lastLoopChecksum().value_or(0);
     std::printf("reference loop checksum %016llx\n", static_cast<unsigned long long>(got));
-    CHECK(got == 0x74d4266e49baab1bULL);
+    CHECK(got == 0x6810b5d2a457c9d0ULL);
 }
 
 // What was done in one loop is done again by an Echo in every later loop.
@@ -381,6 +382,71 @@ void sprintReplays() {
     CHECK(sim::kMaxPlayerStep >= 2 * (150 * 100 / static_cast<int>(sim::kTicksPerSecond)));
 }
 
+// Most NPCs cover a good part of the map in a loop.
+void npcsTravelFar() {
+    const sim::Simulation s({1000, 60, 1, 200});
+    int npcs = 0, far = 0;
+    for (std::size_t i = 0; i < s.entities().size(); ++i) {
+        if (s.entities()[i].kind != sim::EntityKind::Npc) continue;
+        ++npcs;
+        const auto route = s.routeOf(i);
+        std::int64_t walked = 0;
+        for (std::size_t w = 1; w < route.size(); ++w) walked += sim::distance(route[w - 1].position, route[w].position);
+        if (walked >= 50'000) ++far;
+    }
+    CHECK(far * 100 >= npcs * 70);
+}
+
+// Every scripted scenario plays, repeats without mismatches, and does what it says.
+void scenariosRun() {
+    for (int id = 0; id < viewer::kScenarioCount; ++id) {
+        sim::Simulation s({1000, 60, 1, 200});
+        const viewer::Scenario scenario = viewer::buildScenario(id, s);
+        CHECK(!scenario.commands.empty());
+        viewer::ScenarioRunner runner;
+        runner.start(scenario);
+        bool injured = false, held = false, goingHome = false;
+        const auto advance = [&] {
+            runner.beforeStep(s);
+            s.step();
+        };
+        for (std::uint32_t t = 1; t < s.loopTicks(); ++t) {
+            advance();
+            for (const sim::Entity& e : s.entities()) {
+                injured |= e.condition != sim::Condition::Healthy;
+                held |= e.state == sim::EntityState::Held;
+            }
+            if (scenario.focus) goingHome |= s.entities()[*scenario.focus].state == sim::EntityState::GoingHome;
+        }
+        if (id == 0 || id == 3) CHECK(injured);
+        if (id == 1) CHECK(held);
+        if (id == 2) CHECK(goingHome);
+
+        // Rewinding part of the way and coming back gives the same state.
+        const std::uint64_t end = s.stateChecksum();
+        s.rewindTo(s.loopTicks() / 3);
+        while (s.tick() < s.loopTicks() - 1) advance();
+        CHECK(s.stateChecksum() == end);
+
+        advance();
+        runLoop(s);
+        CHECK(s.echoTracks().size() == 1);
+        CHECK(s.mismatches() == 0);
+    }
+}
+
+void echoPathFollowsTheEcho() {
+    sim::Simulation s({10, 10, 1, 200});
+    stepTo(s, 10);
+    act(s, {sim::Command::move(1, 0)});
+    stepTo(s, 100);
+    const auto live = s.avatars().back().position;
+    const auto path = sim::trackPath(s.config(), s.liveTrack(), 100, 5);
+    CHECK(path.size() == 21);
+    CHECK(path.front() == sim::spawnPoint(s.config()));
+    CHECK(path.back() == live);
+}
+
 void entityCountKeepsRoutes() {
     const sim::Simulation few({10, 60, 9, 200}), many({200, 60, 9, 200});
     bool same = true;
@@ -451,6 +517,9 @@ int main() {
     injuryAndDeath();
     playerSpeed();
     sprintReplays();
+    npcsTravelFar();
+    scenariosRun();
+    echoPathFollowsTheEcho();
     redoAndSync();
     entityCountKeepsRoutes();
     settingsAndCrashRecovery();

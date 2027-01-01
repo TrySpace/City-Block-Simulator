@@ -13,6 +13,8 @@ struct Settings {
     bool vsync = true;
     int playerSpeed = 40;  // tenths of a metre per second, 10..150
     int speed = 1;  // simulation speed multiplier, 1..32
+    bool echoPaths = false;  // draw where every Echo walks
+    bool allPaths = false;   // draw every NPC's planned route
     friend bool operator==(const Settings&, const Settings&) = default;
 };
 

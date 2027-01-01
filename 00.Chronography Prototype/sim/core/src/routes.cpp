@@ -22,6 +22,9 @@ struct Gait {
 
 // NPCs walk 0.8 to 2.0 m/s; creatures dart 0.5 to 3.0 m/s in short hops.
 constexpr Gait kNpcGait{27, 66, 25'000, 5 * kTicksPerSecond};
+// Most NPCs travel: 1.2 to 2.4 m/s between places anywhere on the map, with short stops.
+// The top speed stays below the 3 m/s they run at to catch up with their plan.
+constexpr Gait kTravellerGait{40, 80, 0, 2 * kTicksPerSecond};
 constexpr Gait kCreatureGait{17, 100, 10'000, 2 * kTicksPerSecond};
 
 // Wander from point to point while there is still time to walk back home afterwards.
@@ -43,6 +46,36 @@ void wander(Random& random, const Gait& gait, std::int32_t mapSize, std::uint32_
         here = next;
 
         // Sometimes stand still (two waypoints on one spot).
+        const auto pause = static_cast<std::uint32_t>(random.between(0, gait.longestPause));
+        if (random.between(0, 1) == 1 && pause > 0 && tick + pause + travelTicks(here, home, speed) <= loopTicks) {
+            tick += pause;
+            out.push_back({tick, here});
+        }
+    }
+    if (here != home) out.push_back({tick + travelTicks(here, home, speed), home});
+}
+
+// Walk from place to place across the whole map, getting home by the end of the loop.
+void travel(Random& random, const Gait& gait, std::int32_t mapSize, std::uint32_t loopTicks,
+            const Vec3i& home, std::vector<Waypoint>& out) {
+    const std::int32_t speed = random.between(gait.slowest, gait.fastest);
+    std::uint32_t tick = 0;
+    Vec3i here = home;
+    while (tick < loopTicks) {
+        Vec3i next{random.between(0, mapSize), random.between(0, mapSize), 0};
+        // Too far to get home from: head that way, but not so far.
+        std::uint32_t arrive = 0;
+        bool fits = false;
+        for (int attempt = 0; attempt < 5 && !fits; ++attempt) {
+            arrive = tick + travelTicks(here, next, speed);
+            fits = next != here && arrive + travelTicks(next, home, speed) <= loopTicks;
+            if (!fits) next = {(next.x + home.x) / 2, (next.y + home.y) / 2, 0};
+        }
+        if (!fits) break;
+        out.push_back({arrive, next});
+        tick = arrive;
+        here = next;
+
         const auto pause = static_cast<std::uint32_t>(random.between(0, gait.longestPause));
         if (random.between(0, 1) == 1 && pause > 0 && tick + pause + travelTicks(here, home, speed) <= loopTicks) {
             tick += pause;
@@ -107,10 +140,13 @@ EntityKind appendRoute(const SimConfig& config, std::uint32_t id, std::vector<Wa
 
     out.push_back({0, home});
     switch (kind) {
-        case EntityKind::Npc:
-            // Some NPCs stay in one place all loop.
-            if (random.between(0, 99) >= 15) wander(random, kNpcGait, mapSize, loopTicks, home, out);
+        case EntityKind::Npc: {
+            // One in ten stays in one place all loop, one in ten potters about near home.
+            const std::int32_t habit = random.between(0, 99);
+            if (habit >= 20) travel(random, kTravellerGait, mapSize, loopTicks, home, out);
+            else if (habit >= 10) wander(random, kNpcGait, mapSize, loopTicks, home, out);
             break;
+        }
         case EntityKind::Creature: wander(random, kCreatureGait, mapSize, loopTicks, home, out); break;
         case EntityKind::RollingObject: roll(random, mapSize, loopTicks, home, out); break;
         case EntityKind::StaticObject: break;
