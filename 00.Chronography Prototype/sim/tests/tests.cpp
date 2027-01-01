@@ -331,6 +331,24 @@ void incidentsWork() {
         stepTo(left, incident.tick + 1);
         CHECK((left.moodOf(incident.subject) & sim::kGrieving) != 0);
     }
+    // What each one really changed is noted as it is played, and the same after going back.
+    {
+        sim::SimConfig noted{300, 120, 1, 120, 1};
+        noted.events = 1;
+        sim::Simulation played(noted);
+        CHECK(played.affectedBy(0) == nullptr);
+        stepTo(played, played.loopTicks() - 1);
+        std::size_t changed = 0;
+        for (std::size_t n = 0; n < played.incidents().size(); ++n) {
+            CHECK(played.affectedBy(n) != nullptr);
+            if (played.affectedBy(n)) changed += played.affectedBy(n)->size();
+        }
+        CHECK(changed > 0);
+        const std::size_t first = played.affectedBy(0) ? played.affectedBy(0)->size() : 0;
+        played.seekTo(1);
+        stepTo(played, played.loopTicks() - 1);
+        CHECK(played.affectedBy(0) && played.affectedBy(0)->size() == first);
+    }
 }
 
 // Who is on the way to a building: next, or after somewhere else; never both, and the same

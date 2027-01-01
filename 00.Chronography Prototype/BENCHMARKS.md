@@ -128,3 +128,35 @@ viewer 1000, random layout: average frame 4.76 ms, 99th percentile 8.59 ms, wors
 viewer 2000, obstacle course: average frame 6.32 ms, 99th percentile 11.48 ms, worst 44.76 ms, holds
 viewer 2000, random layout: average frame 7.84 ms, 99th percentile 12.28 ms, worst 56.69 ms, holds
 ```
+
+## 0.18, 2027-01-01, AMD Ryzen 5 1600 Six-Core Processor
+```
+core 1000, open ground: build 7 ms, worst tick 1.83 ms (budget 33.3), worst skip 4 ms, mismatches 0, holds
+core 10000, open ground: build 37 ms, worst tick 19.67 ms (budget 33.3), worst skip 44 ms, mismatches 0, holds
+core 1000, Obstacle course: build 1137 ms, worst tick 11.82 ms (budget 33.3), worst skip 22 ms, mismatches 0, holds
+core 2000, Obstacle course: build 1662 ms, worst tick 21.47 ms (budget 33.3), worst skip 52 ms, mismatches 0, holds
+core 1000, Random layout: build 1640 ms, worst tick 14.77 ms (budget 33.3), worst skip 25 ms, mismatches 0, holds
+core 2000, Random layout: build 2580 ms, worst tick 37.14 ms (budget 33.3), worst skip 61 ms, mismatches 0, BUCKLES
+viewer 1000, open ground: average frame 1.87 ms, 99th percentile 4.2 ms, worst 6.11 ms, holds
+viewer 10000, open ground: average frame 13.83 ms, 99th percentile 29.05 ms, worst 95 ms, holds
+viewer 1000, obstacle course: average frame 3.24 ms, 99th percentile 6.93 ms, worst 33.03 ms, holds
+viewer 1000, random layout: average frame 6.13 ms, 99th percentile 20.52 ms, worst 49.41 ms, holds
+viewer 2000, obstacle course: average frame 6.27 ms, 99th percentile 14.95 ms, worst 49.16 ms, holds
+viewer 2000, random layout: average frame 7.53 ms, 99th percentile 13.76 ms, worst 73.66 ms, holds
+```
+
+## 0.18, 2027-01-01, AMD Ryzen 5 1600 Six-Core Processor
+```
+core 1000, open ground: build 7 ms, worst tick 1.93 ms (budget 33.3), worst skip 7 ms, mismatches 0, holds
+core 10000, open ground: build 64 ms, worst tick 20.73 ms (budget 33.3), worst skip 41 ms, mismatches 0, holds
+core 1000, Obstacle course: build 1141 ms, worst tick 12.74 ms (budget 33.3), worst skip 22 ms, mismatches 0, holds
+core 2000, Obstacle course: build 1678 ms, worst tick 22.84 ms (budget 33.3), worst skip 55 ms, mismatches 0, holds
+core 1000, Random layout: build 1687 ms, worst tick 13.79 ms (budget 33.3), worst skip 25 ms, mismatches 0, holds
+core 2000, Random layout: build 2608 ms, worst tick 29.73 ms (budget 33.3), worst skip 55 ms, mismatches 0, holds
+viewer 1000, open ground: average frame 2.15 ms, 99th percentile 3.95 ms, worst 49.72 ms, holds
+viewer 10000, open ground: average frame 14.02 ms, 99th percentile 27.5 ms, worst 35.1 ms, holds
+viewer 1000, obstacle course: average frame 3.63 ms, 99th percentile 6.38 ms, worst 16.04 ms, holds
+viewer 1000, random layout: average frame 4.42 ms, 99th percentile 6.68 ms, worst 29.55 ms, holds
+viewer 2000, obstacle course: average frame 6.08 ms, 99th percentile 10.65 ms, worst 31.81 ms, holds
+viewer 2000, random layout: average frame 8.29 ms, 99th percentile 16.53 ms, worst 64.8 ms, holds
+```

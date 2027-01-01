@@ -266,6 +266,15 @@ int main(int argc, char** argv) {
         for (const std::uint32_t size : sizes) holds = stress(size, map) && holds;
         return holds ? 0 : 1;
     }
+    // Every predefined map at one size.
+    if (argc == 3 && std::string_view(argv[1]) == "--stress-maps") {
+        const auto size = static_cast<std::uint32_t>(std::strtoul(argv[2], nullptr, 10));
+        bool holds = true;
+        for (std::uint32_t map = 1; map <= sim::Taxonomy::builtin()->maps().size(); ++map) {
+            holds = stress(size, map) && holds;
+        }
+        return holds ? 0 : 1;
+    }
     if (argc >= 2 && std::string_view(argv[1]) == "--soak") {
         soak();
         return 0;

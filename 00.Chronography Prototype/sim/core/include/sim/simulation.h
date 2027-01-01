@@ -120,6 +120,11 @@ public:
     std::span<const Place> places() const { return places_; }
     // What is going to happen this loop if nobody interferes, in order of time.
     std::span<const Incident> incidents() const { return incidents_; }
+    // Whom an incident really changed, once it has been played; empty if it was prevented.
+    // Null if this run has not played it (jumped over it from a loaded snapshot).
+    const std::vector<std::uint32_t>* affectedBy(std::size_t incident) const {
+        return incident < outcomes_.size() && outcomes_[incident] ? &*outcomes_[incident] : nullptr;
+    }
     // The inside of each place (empty with the stress routine).
     std::span<const Room> rooms() const { return rooms_; }
     const Taxonomy& types() const { return *types_; }
@@ -205,6 +210,7 @@ private:
     std::vector<std::uint32_t> residents_;
     std::vector<Room> rooms_;            // per place; empty with the stress routine
     std::vector<Incident> incidents_;
+    std::vector<std::optional<std::vector<std::uint32_t>>> outcomes_;  // per incident; not state
     Ground ground() const;
     std::vector<std::shared_ptr<const std::vector<Waypoint>>> ways_;  // null for a straight motion
 

@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <future>
 #include <cstdlib>
 #include <exception>
@@ -70,6 +71,9 @@ struct Options {
     bool debugTab = false;     // keep the panel at the top whatever is selected
     bool hoverList = false;    // as if the first list of entities were hovered
     bool legendEnd = false;    // the legend scrolled to its end
+    int event = -1;            // an event picked in the list
+    int hoverEvent = -1;       // as if its mark on the timeline were hovered
+    bool happened = false;     // everything so far highlighted
     int hoverStop = -1;        // an itinerary row to hover
 };
 
@@ -92,6 +96,9 @@ Options parseOptions(int argc, char** argv) {
         else if (key == "--site") options.site = static_cast<int>(std::strtol(argv[i + 1], nullptr, 10));
         else if (key == "--group") options.group = argv[i + 1];
         else if (key == "--legend-end") options.legendEnd = std::strtol(argv[i + 1], nullptr, 10) != 0;
+        else if (key == "--event") options.event = static_cast<int>(std::strtol(argv[i + 1], nullptr, 10));
+        else if (key == "--hover-event") options.hoverEvent = static_cast<int>(std::strtol(argv[i + 1], nullptr, 10));
+        else if (key == "--happened") options.happened = std::strtol(argv[i + 1], nullptr, 10) != 0;
         else if (key == "--hover-list") options.hoverList = std::strtol(argv[i + 1], nullptr, 10) != 0;
         else if (key == "--debug-tab") options.debugTab = std::strtol(argv[i + 1], nullptr, 10) != 0;
         else if (key == "--hover-stop") options.hoverStop = static_cast<int>(std::strtol(argv[i + 1], nullptr, 10));
@@ -241,6 +248,28 @@ std::string incidentText(const sim::Simulation& sim, const sim::Incident& incide
         case sim::IncidentKind::BadNews: return who() + " gets bad news";
     }
     return "?";
+}
+
+const char* incidentStory(sim::IncidentKind kind) {
+    switch (kind) {
+        case sim::IncidentKind::CarCrash: return "A car hits whoever is near it.";
+        case sim::IncidentKind::GasExplosion: return "Gas goes up in a busy room.";
+        case sim::IncidentKind::FoodPoisoning: return "Those who ate there fall sick and seek care.";
+        case sim::IncidentKind::Collapse: return "They drop; people nearby call an ambulance.";
+        case sim::IncidentKind::BadNews: return "A phone call; they give up the day and go home.";
+    }
+    return "";
+}
+
+bool hasHappened(const sim::Simulation& sim, const sim::Incident& incident) { return sim.tick() > incident.tick; }
+
+// Who an incident is about: whom it really changed once it is past, else whom the plan has in it.
+std::span<const std::uint32_t> incidentPeople(const sim::Simulation& sim, std::size_t n) {
+    const sim::Incident& incident = sim.incidents()[n];
+    if (hasHappened(sim, incident)) {
+        if (const auto* affected = sim.affectedBy(n)) return *affected;
+    }
+    return incident.involved;
 }
 
 // The symbol of a building, by what it is for.
@@ -585,6 +614,7 @@ struct Paths {
     float focusRadius = 6, focusWidth = 5;  // of the one entity looked at
     const viewer::Comers* comers = nullptr;  // who is on the way to the selected place
     bool showNext = true, showLater = false;
+    bool happened = false;  // ring whatever has happened so far
 };
 
 // Who gets to the selected place next, and who only after somewhere else.
@@ -882,6 +912,21 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
             }
         }
     };
+    // Everything that has happened so far: where the events struck, and all who are changed.
+    if (paths.happened) {
+        const SDL_Color orange{255, 170, 40, 255};
+        SDL_SetRenderDrawColor(renderer, orange.r, orange.g, orange.b, 255);
+        for (const sim::Incident& incident : sim.incidents()) {
+            if (!hasHappened(sim, incident)) continue;
+            for (const float size : {9.0f, 14.0f}) drawCircle(renderer, view.toScreen(incident.where), size);
+            if (incident.place >= 0) outline(viewer::siteOfPlace(sim, incident.place), orange);
+        }
+        SDL_SetRenderDrawColor(renderer, orange.r, orange.g, orange.b, 255);
+        for (std::size_t i = 0; paths.affected && i < sim.entities().size(); ++i) {
+            const std::uint32_t since = (*paths.affected)[i];
+            if (since != 0 && since <= sim.tick()) drawCircle(renderer, view.toScreen(sim.positions()[i]), r + 4);
+        }
+    }
     if (paths.crowdSites) {
         for (const int site : *paths.crowdSites) outline(site, {255, 255, 255, 255});
     }
@@ -1000,7 +1045,9 @@ public:
         if (filter.active()) {
             selectionTags(sim, filter);
         } else {
-            ImGui::TextDisabled("Click a row to select. One type at a time, plus statuses.");
+            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+            ImGui::TextWrapped("Click a row to select. One type at a time, plus statuses.");
+            ImGui::PopStyleColor();
         }
         ImGui::Separator();
         ImGui::BeginChild("tree");  // scrolls under the tags
@@ -1155,7 +1202,7 @@ public:
     bool toEnd = false;  // scrolled to the bottom, for screenshots
 };
 
-enum ListColumn { kColumnName, kColumnX, kColumnY, kColumnStatus };
+enum ListColumn { kColumnName, kColumnX, kColumnY, kColumnZ, kColumnStatus };
 
 // What the list remembers between frames. The order is rebuilt a few times a second, not
 // every frame, so that rows can be clicked while entities move.
@@ -1192,6 +1239,7 @@ void sortRows(const sim::Simulation& sim, ListView& view) {
             }
             case kColumnX: key.number = sim.positions()[i].x; break;
             case kColumnY: key.number = sim.positions()[i].y; break;
+            case kColumnZ: key.number = sim.positions()[i].z; break;
             default: key.number = static_cast<int>(e.condition) * 100 + static_cast<int>(e.state); break;
         }
         keys.push_back(std::move(key));
@@ -1255,11 +1303,12 @@ void entityList(const sim::Simulation& sim, ListView& view, const Filter& picked
 
     constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_Sortable | ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg |
                                        ImGuiTableFlags_BordersInnerV;
-    if (ImGui::BeginTable("entities", 4, kFlags)) {
+    if (ImGui::BeginTable("entities", 5, kFlags)) {
         ImGui::TableSetupScrollFreeze(0, 1);
         ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_DefaultSort, 100);
         ImGui::TableSetupColumn("X", ImGuiTableColumnFlags_WidthFixed, 42);
         ImGui::TableSetupColumn("Y", ImGuiTableColumnFlags_WidthFixed, 42);
+        ImGui::TableSetupColumn("Z", ImGuiTableColumnFlags_WidthFixed, 30);
         ImGui::TableSetupColumn("Status", ImGuiTableColumnFlags_WidthStretch);
         ImGui::TableHeadersRow();
 
@@ -1304,6 +1353,8 @@ void entityList(const sim::Simulation& sim, ListView& view, const Filter& picked
                 ImGui::TableNextColumn();
                 ImGui::Text("%.1f", p.y / 1000.0);
                 ImGui::TableNextColumn();
+                ImGui::Text("%.0f", p.z / 1000.0);  // metres up
+                ImGui::TableNextColumn();
                 ImGui::TextUnformatted(statusText(sim, i).c_str());
             }
         }
@@ -1335,6 +1386,11 @@ struct Inspect {
     const sim::Taxonomy& types;
     const viewer::Comers& comers;  // to the selected place
     viewer::Settings& view;        // the draft: what of them is painted
+    int& event;                    // the incident picked in the list, -1 none
+    int& hoveredEvent;             // the one under the mouse in the list, -1 none
+    int litEvent = -1;             // the one under the mouse on the timeline
+    bool& happened;                // everything so far is highlighted
+    const std::vector<std::uint32_t>& affected;  // per entity, the tick something first changed it
     int hoverStop = -1;  // for screenshots
     bool hoverFirst = false;  // likewise: as if the first list were hovered
 
@@ -1391,7 +1447,16 @@ void siteLink(const sim::Simulation& sim, const Inspect& look, int site, const c
 }
 
 // A long list of entities; only the visible rows are built.
+// A long list scrolls by itself, so that the panel under it stays where it is.
+constexpr std::size_t kListRows = 10;
+bool beginList(const char* id, std::size_t rows) {
+    if (rows <= kListRows) return false;
+    ImGui::BeginChild(id, {0, kListRows * ImGui::GetTextLineHeightWithSpacing()}, ImGuiChildFlags_Borders);
+    return true;
+}
+
 void entityLinks(const sim::Simulation& sim, const Inspect& look, const std::vector<std::size_t>& which) {
+    const bool boxed = beginList("##entities", which.size());
     ImGuiListClipper clipper;
     clipper.Begin(static_cast<int>(which.size()));
     while (clipper.Step()) {
@@ -1399,6 +1464,7 @@ void entityLinks(const sim::Simulation& sim, const Inspect& look, const std::vec
             entityLink(sim, look, which[static_cast<std::size_t>(row)]);
         }
     }
+    if (boxed) ImGui::EndChild();
 }
 
 // A button that picks something in the legend, and shows whether it is picked.
@@ -1596,10 +1662,12 @@ void siteProfile(const sim::Simulation& sim, const Inspect& look, SiteRegulars& 
                 for (const viewer::Comer& comer : who) look.crowd.push_back(comer.entity);
             }
             if (open) {
+                const bool boxed = beginList("##comers", who.size());
                 for (const viewer::Comer& comer : who) {
                     const std::string text = (comer.offPlan ? "now, off plan  " : clockText(comer.arrive) + "  ");
                     entityLink(sim, look, comer.entity, text.c_str());
                 }
+                if (boxed) ImGui::EndChild();
                 ImGui::TreePop();
             }
             ImGui::PopID();
@@ -1642,17 +1710,22 @@ void groupList(const sim::Simulation& sim, const Inspect& look) {
     ImGui::Text("%zu selected. Click one to look into it.", sites.size() + members.size());
     ImGui::Selectable("Hover here to mark them all");
     if (ImGui::IsItemHovered() || look.hoverFirst) look.crowd = members, look.crowdSites = sites;
+    const bool boxed = beginList("##group", sites.size() + members.size());
     ImGuiListClipper clipper;
-    clipper.Begin(static_cast<int>(sites.size()));
+    clipper.Begin(static_cast<int>(sites.size() + members.size()));
     while (clipper.Step()) {
         for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
+            if (static_cast<std::size_t>(row) >= sites.size()) {
+                entityLink(sim, look, members[static_cast<std::size_t>(row) - sites.size()]);
+                continue;
+            }
             const int site = sites[static_cast<std::size_t>(row)];
             ImGui::PushID(site);
             siteLink(sim, look, site, "");
             ImGui::PopID();
         }
     }
-    entityLinks(sim, look, members);
+    if (boxed) ImGui::EndChild();
 }
 
 void inspectTab(const sim::Simulation& sim, const Inspect& look, SiteRegulars& regulars) {
@@ -1716,7 +1789,23 @@ bool section(const char* name, viewer::Section which, viewer::Settings& draft) {
 
 // The sections above the inspector.
 void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const viewer::Settings& active,
+                   const viewer::Settings& defaults,
                    const Timings& timings, float zoom, const std::string& sessionNote, PanelResult& result) {
+    if (section("Session", viewer::kSession, draft)) {
+        result.save = ImGui::Button("Save session");
+        ImGui::SameLine();
+        result.load = ImGui::Button("Load session");
+        ImGui::Spacing();
+        result.reset = ImGui::Button("Reset all settings");
+        ImGui::SetItemTooltip("Every section back to its defaults, and the world rebuilt");
+    }
+    if (!sessionNote.empty()) ImGui::TextWrapped("%s", sessionNote.c_str());
+
+    if (section("Controls", viewer::kControls, draft)) {
+        ImGui::TextUnformatted("WASD move, Shift: double speed.\nClick: select; again for what is under it.\n"
+                               "Hold right button: explosion.\nSpace: pause. Page Up / Down: floor.");
+        ImGui::Text("Wheel: zoom (%.1fx). Middle drag: move.", zoom);
+    }
     if (section("Performance and determinism", viewer::kPerformance, draft)) {
         ImGui::Text("Time %s / %s   loop %u   Echoes %zu", clockText(sim.tick()).c_str(),
                     clockText(sim.loopTicks()).c_str(), sim.loopsCompleted() + 1, sim.echoTracks().size());
@@ -1751,8 +1840,19 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
         ImGui::SameLine();
         ImGui::Checkbox("Echoes", &draft.echoPaths);
         if (draft.echoPaths && sim.echoTracks().empty()) ImGui::TextDisabled("No Echoes yet: finish a loop.");
-        ImGui::Checkbox("Fade what you have not affected", &draft.fadeOthers);
         ImGui::Checkbox("VSync", &draft.vsync);
+        if (ImGui::Button("Reset to defaults##visuals")) {
+            draft.dotRadiusPixels = defaults.dotRadiusPixels;
+            draft.pathWidth = defaults.pathWidth;
+            draft.echoPathWidth = defaults.echoPathWidth;
+            draft.focusDotSize = defaults.focusDotSize;
+            draft.focusPathWidth = defaults.focusPathWidth;
+            draft.allPaths = defaults.allPaths;
+            draft.creaturePaths = defaults.creaturePaths;
+            draft.movingPaths = defaults.movingPaths;
+            draft.echoPaths = defaults.echoPaths;
+            draft.vsync = defaults.vsync;
+        }
     }
 
     // Enter in a field does the same as the Apply button, and so does a ready value.
@@ -1787,8 +1887,17 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
             }
             ImGui::EndCombo();
         }
-        ImGui::InputScalar("Seed", ImGuiDataType_U64, &draft.sim.seed);
+        ImGui::PushItemWidth(140);
+        ImGui::InputScalar("##seed", ImGuiDataType_U64, &draft.sim.seed);
         noteEnter();
+        ImGui::PopItemWidth();
+        ImGui::SameLine();
+        if (ImGui::Button("Random")) {
+            draft.sim.seed = 1 + static_cast<std::uint64_t>(SDL_rand(999'999));  // short enough to retype
+            entered = true;  // used at once
+        }
+        ImGui::SameLine();
+        ImGui::TextUnformatted("Seed");
 
         ImGui::TextDisabled("People (restarts the world):");
         if (ImGui::RadioButton("Daily schedule", draft.sim.routine == sim::kDailyRoutine) &&
@@ -1828,7 +1937,12 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
         result.apply = ImGui::Button("Apply");
         ImGui::EndDisabled();
         ImGui::SameLine();
-        result.reset = ImGui::Button("Reset to defaults");
+        if (ImGui::Button("Reset to defaults##world")) {
+            const std::uint32_t events = draft.sim.events;  // set under Events of the day
+            draft.sim = defaults.sim;
+            draft.sim.events = static_cast<decltype(draft.sim.events)>(events);
+            entered = true;
+        }
     }
     result.apply |= entered && !(draft.sim == active.sim);
 
@@ -1839,6 +1953,7 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
             draft.playerSpeed = static_cast<int>(playerSpeed * 10 + 0.5f);
         }
         ImGui::PopItemWidth();
+        if (ImGui::Button("Reset to defaults##templates")) draft.playerSpeed = defaults.playerSpeed;
         ImGui::TextDisabled("Scenarios (restart the world):");
         for (int i = 0; i < viewer::kScenarioCount; ++i) {
             if (i % 2 != 0) ImGui::SameLine();
@@ -1853,22 +1968,9 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
         if (ImGui::Button("Eight in a row")) result.blasts = 8;
     }
 
-    if (section("Session", viewer::kSession, draft)) {
-        result.save = ImGui::Button("Save session");
-        ImGui::SameLine();
-        result.load = ImGui::Button("Load session");
-    }
-    if (!sessionNote.empty()) ImGui::TextWrapped("%s", sessionNote.c_str());
-
-    if (section("Controls", viewer::kControls, draft)) {
-        ImGui::TextUnformatted("WASD move, Shift: double speed.\nClick: select; again for what is under it.\n"
-                               "Hold right button: explosion.\nSpace: pause. Page Up / Down: floor.");
-        ImGui::Text("Wheel: zoom (%.1fx). Middle drag: move.", zoom);
-    }
 }
 
-// What is going to happen by itself. Hovering a row marks where and who; clicking it goes
-// to just before.
+// What happens by itself. Hovering a row marks where and who; clicking it tells about it.
 void eventList(const sim::Simulation& sim, const Inspect& look, viewer::Settings& draft, PanelResult& result) {
     if (!section("Events of the day", viewer::kEvents, draft)) return;
     bool on = draft.sim.events != 0;
@@ -1876,46 +1978,92 @@ void eventList(const sim::Simulation& sim, const Inspect& look, viewer::Settings
         draft.sim.events = on ? 1 : 0;
         result.apply = true;
     }
+    if (look.happened) {
+        std::vector<std::size_t> changed;
+        for (std::size_t i = 0; i < look.affected.size(); ++i) {
+            if (look.affected[i] != 0 && look.affected[i] <= sim.tick()) changed.push_back(i);
+        }
+        if (ImGui::TreeNode("changed", "Changed so far (%zu)", changed.size())) {
+            entityLinks(sim, look, changed);
+            ImGui::TreePop();
+        }
+    }
     if (sim.incidents().empty()) {
         ImGui::TextDisabled(draft.sim.routine == sim::kStressRoutine ? "None in a stress test." : "None.");
     }
     for (std::size_t n = 0; n < sim.incidents().size(); ++n) {
         const sim::Incident& incident = sim.incidents()[n];
-        const std::string text = std::string(sim.tick() >= incident.tick ? "done " : "     ") +
+        const bool past = hasHappened(sim, incident);
+        const auto* affected = sim.affectedBy(n);
+        const std::string text = std::string(!past ? "     " : affected && affected->empty() ? "none " : "done ") +
                                  clockText(incident.tick) + "  " + incidentText(sim, incident);
-        ImGui::PushID(static_cast<int>(n));
-        if (ImGui::Selectable(text.c_str())) {
-            constexpr std::uint32_t kLead = 2 * sim::kTicksPerSecond;
-            result.seek = incident.tick > kLead ? incident.tick - kLead : 0;
-        }
-        if (ImGui::IsItemHovered() || (look.hoverFirst && look.crowd.empty())) {
-            look.spot = incident.where;
-            look.crowd.assign(incident.involved.begin(), incident.involved.end());
-            if (incident.place >= 0) look.hoveredSite = viewer::siteOfPlace(sim, incident.place);
-        }
+        const int number = static_cast<int>(n);
+        ImGui::PushID(number);
+        const bool picked = look.event == number;
+        if (ImGui::Selectable(text.c_str(), picked || look.litEvent == number)) look.event = picked ? -1 : number;
+        if (ImGui::IsItemHovered()) look.hoveredEvent = number;
         ImGui::PopID();
     }
+    if (look.event < 0 || look.event >= static_cast<int>(sim.incidents().size())) return;
+
+    const auto n = static_cast<std::size_t>(look.event);
+    const sim::Incident& incident = sim.incidents()[n];
+    const bool past = hasHappened(sim, incident);
+    ImGui::SeparatorText(incidentText(sim, incident).c_str());
+    ImGui::TextWrapped("%s", incidentStory(incident.kind));
+    const std::uint32_t apart = past ? sim.tick() - incident.tick : incident.tick - sim.tick();
+    ImGui::Text(past ? "When: %s (%s ago)" : "When: %s (in %s)", clockText(incident.tick).c_str(),
+                clockText(apart).c_str());
+    const int site = incident.place < 0 ? -1 : viewer::siteOfPlace(sim, incident.place);
+    if (site >= 0) {
+        ImGui::TextUnformatted("Where:");
+        ImGui::SameLine();
+        if (ImGui::SmallButton(viewer::siteName(sim, site).c_str())) look.chooseSite(site);
+    } else {
+        ImGui::Text("Where: a spot at %.0f, %.0f", incident.where.x / 1000.0, incident.where.y / 1000.0);
+    }
+    if (ImGui::Button("Go to just before")) {
+        constexpr std::uint32_t kLead = 2 * sim::kTicksPerSecond;
+        result.seek = incident.tick > kLead ? incident.tick - kLead : 0;
+    }
+    const auto people = incidentPeople(sim, n);
+    const bool known = past && sim.affectedBy(n);
+    if (known && people.empty()) {
+        ImGui::TextUnformatted("It was prevented: nobody was hurt.");
+        return;
+    }
+    ImGui::Text("%s (%zu)", known ? "Affected" : "The plan has in it", people.size());
+    entityLinks(sim, look, std::vector<std::size_t>(people.begin(), people.end()));
 }
 
 // The right-hand panel, one column: the debug controls, and under them what is looked into.
-// `reveal` opens the inspector and brings it into view.
+// `reveal` opens the inspector; the panel is not scrolled.
 PanelResult sidePanel(const sim::Simulation& sim, viewer::Settings& draft, const viewer::Settings& active,
+                      const viewer::Settings& defaults,
                       const Inspect& look, SiteRegulars& regulars, bool reveal, const Timings& timings,
                       bool recovered, float zoom, const std::string& sessionNote, float x, float height) {
     PanelResult result;
     beginPanel("Panel", x, kPanelWidth, height);
     ImGui::TextColored({0.4f, 1, 0.5f, 1}, "Version %s  -  %s build", CHRONO_VERSION, CHRONO_BUILD);
     if (recovered) ImGui::TextColored({1, 0.6f, 0.3f, 1}, "Last run ended unexpectedly: defaults loaded.");
-    debugSections(sim, draft, active, timings, zoom, sessionNote, result);
+    // Above the sections, so that it is always at hand.
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Highlight changes:");
+    ImGui::SameLine();
+    ImGui::Checkbox("Mine", &draft.fadeOthers);
+    ImGui::SetItemTooltip("Once you have done something, fades everyone you have not affected");
+    ImGui::SameLine();
+    ImGui::Checkbox("All so far", &look.happened);
+    ImGui::SetItemTooltip("Rings every event so far this loop and everyone changed, by it or by you");
+    debugSections(sim, draft, active, defaults, timings, zoom, sessionNote, result);
     eventList(sim, look, draft, result);
     if (reveal) draft.openSections |= 1 << viewer::kInspect;
-    const float top = ImGui::GetCursorPosY();
     if (section("Inspect", viewer::kInspect, draft)) inspectTab(sim, look, regulars);
-    if (reveal) {
-        // Room below, so that the head of the inspector can always be scrolled to the top.
-        ImGui::SetScrollY(top - ImGui::GetFrameHeightWithSpacing());
-    }
-    ImGui::Dummy({0, height * 0.5f});
+    // The panel never scrolls by itself: where the content got shorter than what is in view,
+    // blank space makes up for it.
+    const float keep = ImGui::GetScrollY() + ImGui::GetWindowHeight() - ImGui::GetCursorPosY() -
+                       ImGui::GetStyle().WindowPadding.y;
+    if (keep > 0) ImGui::Dummy({1, keep});
     ImGui::End();
     return result;
 }
@@ -1955,11 +2103,13 @@ bool iconButton(const char* id, Icon icon, const char* tooltip, float width = 34
 struct Transport {
     std::optional<std::uint32_t> seek;
     bool restart = false;
+    int event = -1;  // the incident whose mark is under the mouse
 };
 
 // The player under the map: transport buttons and playback speed, then the loop as a bar
 // with seconds above, ticks below and red marks where a player changed the world.
-Transport timeBar(const sim::Simulation& sim, bool& paused, int& speed, float x, float width, float top) {
+Transport timeBar(const sim::Simulation& sim, bool& paused, int& speed, float x, float width, float top,
+                  int hoverEvent) {
     Transport result;
     std::optional<std::uint32_t>& target = result.seek;
     ImGui::SetNextWindowPos({x, top});
@@ -2039,19 +2189,77 @@ Transport timeBar(const sim::Simulation& sim, bool& paused, int& speed, float x,
     };
     for (const sim::Track& track : sim.echoTracks()) mark(track);
     mark(sim.liveTrack());
-    // Orange: what happens by itself, told when the mouse is on its mark.
-    for (const sim::Incident& incident : sim.incidents()) {
-        const float px = xAt(incident.tick);
+    // Orange: what happens by itself, told and shown when the mouse is on its mark. A click
+    // there moves through time like anywhere else on the bar.
+    float nearest = 7;
+    for (std::size_t n = 0; n < sim.incidents().size(); ++n) {
+        const float px = xAt(sim.incidents()[n].tick);
         draw->AddTriangleFilled({px - 6, barBottom}, {px + 6, barBottom}, {px, barBottom - 10},
                                 IM_COL32(255, 170, 40, 255));
-        if (ImGui::IsMouseHoveringRect({px - 6, barBottom - 10}, {px + 6, barBottom})) {
-            ImGui::SetTooltip("%s", incidentText(sim, incident).c_str());
+        const ImVec2 mouse = ImGui::GetMousePos();
+        if (mouse.y >= barBottom - 12 && mouse.y <= barBottom && std::abs(mouse.x - px) < nearest) {
+            nearest = std::abs(mouse.x - px);
+            result.event = static_cast<int>(n);
         }
+    }
+    if (hoverEvent >= 0 && hoverEvent < static_cast<int>(sim.incidents().size())) result.event = hoverEvent;
+    if (result.event >= 0) {
+        const auto n = static_cast<std::size_t>(result.event);
+        const sim::Incident& incident = sim.incidents()[n];
+        const float px = xAt(incident.tick);
+        draw->AddTriangle({px - 9, barBottom + 2}, {px + 9, barBottom + 2}, {px, barBottom - 14},
+                          IM_COL32(255, 255, 255, 255), 2);
+        const auto* affected = sim.affectedBy(n);
+        const std::string after = !hasHappened(sim, incident) ? "not yet"
+                                  : !affected                 ? "happened"
+                                  : affected->empty()         ? "prevented"
+                                                              : std::to_string(affected->size()) + " affected";
+        ImGui::SetTooltip("%s  %s\n%s", clockText(incident.tick).c_str(), incidentText(sim, incident).c_str(),
+                          after.c_str());
     }
 
     draw->AddLine({xAt(now), barTop - 2}, {xAt(now), barBottom + 2}, IM_COL32(255, 255, 255, 255), 2);
     ImGui::End();
     return result;
+}
+
+// Makes a world on another thread, showing that it is loading: a large one takes many seconds,
+// and a window that answers nothing for that long is marked as not responding.
+std::unique_ptr<sim::Simulation> buildWorld(SDL_Window* window, SDL_Renderer* renderer, const sim::SimConfig& config,
+                                            const std::shared_ptr<const sim::Taxonomy>& types) {
+    auto job = std::async(std::launch::async, [&] { return std::make_unique<sim::Simulation>(config, types); });
+    const Uint64 start = SDL_GetTicks();
+    // A quick one is not worth a flash of a loading screen.
+    auto patience = std::chrono::milliseconds(150);
+    while (job.wait_for(patience) != std::future_status::ready) {
+        patience = std::chrono::milliseconds(30);
+        SDL_PumpEvents();  // what was pressed stays queued for the program
+        // Closing goes away at once; the program ends when the build is through.
+        if (SDL_HasEvent(SDL_EVENT_QUIT)) SDL_HideWindow(window);
+        int width = 0, height = 0;
+        SDL_GetRenderOutputSize(renderer, &width, &height);
+        SDL_SetRenderDrawColor(renderer, 18, 20, 24, 255);
+        SDL_RenderClear(renderer);
+        const float middle = static_cast<float>(width) / 2, line = static_cast<float>(height) / 2;
+        const Uint64 waited = SDL_GetTicks() - start;
+        char text[96];
+        std::snprintf(text, sizeof text, "Building the world: %u entities, %u s", config.entityCount,
+                      static_cast<unsigned>(waited / 1000));
+        SDL_SetRenderScale(renderer, 2, 2);
+        SDL_SetRenderDrawColor(renderer, 220, 225, 235, 255);
+        SDL_RenderDebugText(renderer, (middle - std::strlen(text) * 8.0f) / 2, (line - 30) / 2, text);
+        SDL_SetRenderScale(renderer, 1, 1);
+        // A block going to and fro: still at it.
+        const float sweep = static_cast<float>(waited % 1600) / 800;
+        const SDL_FRect track{middle - 160, line + 10, 320, 6};
+        const SDL_FRect block{track.x + (sweep < 1 ? sweep : 2 - sweep) * 260, track.y, 60, 6};
+        SDL_SetRenderDrawColor(renderer, 50, 56, 68, 255);
+        SDL_RenderFillRect(renderer, &track);
+        SDL_SetRenderDrawColor(renderer, 90, 170, 255, 255);
+        SDL_RenderFillRect(renderer, &block);
+        SDL_RenderPresent(renderer);
+    }
+    return job.get();
 }
 
 // The types file beside the program, if there is a usable one, else the built-in types.
@@ -2100,7 +2308,7 @@ int run(const Options& options) {
 
     std::string typesNote;
     const auto types = loadTypes(fromUtf8(base ? base : "") / "types.json", typesNote);
-    auto simulation = std::make_unique<sim::Simulation>(active.sim, types);
+    auto simulation = buildWorld(window, renderer, active.sim, types);
     active.sim = draft.sim = simulation->config();  // a map brings its own size
     std::optional<std::size_t> selected;
     if (options.select && *options.select < simulation->entities().size()) selected = options.select;
@@ -2129,6 +2337,8 @@ int run(const Options& options) {
     std::string sessionNote = typesNote;
     Legend legend;
     Filter picked;  // in the legend
+    int pickedEvent = options.event;  // in the list of events
+    bool showHappened = options.happened;
     for (std::size_t from = 0; from < options.group.size();) {  // one or more, comma separated
         const std::size_t to = std::min(options.group.find(',', from), options.group.size());
         const std::string name = options.group.substr(from, to - from);
@@ -2152,11 +2362,12 @@ int run(const Options& options) {
     forget();
     const auto rebuild = [&](const sim::SimConfig& config) {
         simulation.reset();  // free the old one first, large runs need the memory
-        simulation = std::make_unique<sim::Simulation>(config, types);
+        simulation = buildWorld(window, renderer, config, types);
         if (selected && *selected >= simulation->entities().size()) selected.reset();
         list.rows.clear();
         list.stale = true;
         forget();
+        pickedEvent = -1;
     };
     // A restart: nothing scripted carries over.
     const auto restart = [&](const sim::SimConfig& config) {
@@ -2384,9 +2595,9 @@ int run(const Options& options) {
                 }
             }
         }
-        const auto [seek, restartClicked] = timeBar(
+        const auto [seek, restartClicked, markedEvent] = timeBar(
             *simulation, paused, draft.speed, kListWidth, static_cast<float>(width) - kListWidth - kPanelWidth,
-            static_cast<float>(height) - kTimeBarHeight);
+            static_cast<float>(height) - kTimeBarHeight, options.hoverEvent);
         const auto listed = selected;
         entityList(*simulation, list, picked, selected, hovered, static_cast<float>(height));
         if (selected != listed) selectedSite = -1;
@@ -2394,7 +2605,9 @@ int run(const Options& options) {
         const Filter before = picked;
         legend.toEnd = options.legendEnd;
         if (legend.draw(*simulation, picked, static_cast<float>(height) - legendHeight(static_cast<float>(height)),
-                        legendHeight(static_cast<float>(height)), selected || selectedSite >= 0)) {
+                        legendHeight(static_cast<float>(height)), selected || selectedSite >= 0 || pickedEvent >= 0 || showHappened)) {
+            pickedEvent = -1;
+            showHappened = false;
             selected.reset();
             selectedSite = -1;
         }
@@ -2425,13 +2638,28 @@ int run(const Options& options) {
         }
         crowd.clear();
         crowdSites.clear();
+        int listedEvent = -1;  // under the mouse in the list
         const Inspect look{selected,  selectedSite, hovered,   hoveredSite, spot,
                            litSite,   picked,       command,   crowd,       crowdSites,
-                           simulation->types(), comers,       draft,      options.hoverStop,
+                           simulation->types(), comers,       draft,      pickedEvent,
+                           listedEvent, markedEvent, showHappened, affected, options.hoverStop,
                            options.hoverList};
-        const PanelResult panel = sidePanel(*simulation, draft, active, look, regulars, reveal, timings, recovered,
+        const PanelResult panel = sidePanel(*simulation, draft, active, defaults, look, regulars, reveal, timings, recovered,
                                             camera.zoom, sessionNote, static_cast<float>(width) - kPanelWidth,
                                             static_cast<float>(height));
+        // The event under the mouse, else the picked one: where, and who. What the panel is
+        // pointing at itself comes first.
+        const int pointed = markedEvent >= 0 ? markedEvent : listedEvent >= 0 ? listedEvent : pickedEvent;
+        if (pointed >= 0 && pointed < static_cast<int>(simulation->incidents().size()) && !spot && crowd.empty()) {
+            const auto n = static_cast<std::size_t>(pointed);
+            const sim::Incident& incident = simulation->incidents()[n];
+            spot = incident.where;
+            const auto people = incidentPeople(*simulation, n);
+            crowd.assign(people.begin(), people.end());
+            if (incident.place >= 0 && hoveredSite < 0) {
+                hoveredSite = viewer::siteOfPlace(*simulation, incident.place);
+            }
+        }
         litSite = hoveredSite;
         ImGui::Render();
 
@@ -2458,10 +2686,11 @@ int run(const Options& options) {
         drawMap(renderer, disc, view, *simulation, active.dotRadiusPixels, selected, hovered,
                 {active.allPaths, active.echoPaths ? &echoPaths : nullptr, static_cast<float>(active.pathWidth),
                  static_cast<float>(active.echoPathWidth),
-                 active.fadeOthers && anyAffected ? &affected : nullptr, picked, active.creaturePaths,
+                 showHappened || (active.fadeOthers && anyAffected) ? &affected : nullptr,
+                 showHappened ? Filter{} : picked, active.creaturePaths,
                  active.movingPaths, selectedSite, hoveredSite, spot, &crowd, &crowdSites,
                  static_cast<float>(active.focusDotSize), static_cast<float>(active.focusPathWidth),
-                 &comers, active.comingNext, active.comingLater});
+                 &comers, active.comingNext, active.comingLater, showHappened});
         if (chargeStart != 0) {
             SDL_SetRenderDrawColor(renderer, 255, 90, 90, 255);
             drawCircle(renderer, view.toScreen(chargeAt), static_cast<float>(charge) * view.pixelsPerMillimetre);
@@ -2540,7 +2769,7 @@ int run(const Options& options) {
                 sim::SimConfig config = simulation->config();
                 if (next.sim.entityCount != old.sim.entityCount) config.entityCount = next.sim.entityCount;
                 if (next.sim.loopSeconds != old.sim.loopSeconds) config.loopSeconds = next.sim.loopSeconds;
-                auto changed = std::make_unique<sim::Simulation>(config, types);
+                auto changed = buildWorld(window, renderer, config, types);
                 const std::uint32_t target = viewer::moveRecords(*simulation, *changed);
                 simulation = std::move(changed);
                 if (selected && *selected >= simulation->entities().size()) selected.reset();

@@ -29,6 +29,8 @@ $buckled += $core | Where-Object { $_ -match 'BUCKLES' }
 $settings = Join-Path ([IO.Path]::GetTempPath()) "chrono-stress-$PID"
 New-Item -ItemType Directory -Force $settings | Out-Null
 $viewer = "$root\builds\v$version\sim_viewer_v$version.exe"
+# The windows open behind what is being worked in, without taking the keyboard.
+$env:SDL_WINDOW_ACTIVATE_WHEN_SHOWN = '0'
 $cases = @($Sizes | ForEach-Object { , @($_, 0) }) + @($MapSizes | ForEach-Object { , @($_, 2); , @($_, 1000) })
 foreach ($case in $cases) {
     $size, $map = $case

@@ -1,6 +1,7 @@
 #include "sim/simulation.h"
 
 #include <algorithm>
+#include <tuple>
 #include <array>
 
 #include "sim/random.h"
@@ -528,8 +529,22 @@ void Simulation::step() {
     }
 
     // What happens by itself comes first, so that a player's doing of the same tick wins.
-    for (const Incident& incident : incidents_) {
-        if (incident.tick == tick_) happen(incident);
+    for (std::size_t n = 0; n < incidents_.size(); ++n) {
+        if (incidents_[n].tick != tick_) continue;
+        // Noted for showing: who is different after it. Nothing in the world reads this.
+        std::vector<std::tuple<Condition, EntityState, std::uint8_t>> before;
+        before.reserve(entities_.size());
+        for (std::size_t i = 0; i < entities_.size(); ++i) {
+            before.emplace_back(entities_[i].condition, entities_[i].state, moods_[i]);
+        }
+        happen(incidents_[n]);
+        outcomes_.resize(incidents_.size());
+        outcomes_[n].emplace();
+        for (std::size_t i = 0; i < entities_.size(); ++i) {
+            if (living(i) && before[i] != std::tuple{entities_[i].condition, entities_[i].state, moods_[i]}) {
+                outcomes_[n]->push_back(static_cast<std::uint32_t>(i));
+            }
+        }
     }
 
     // 2. Every version of the player acts, oldest first, so the latest interaction wins.
