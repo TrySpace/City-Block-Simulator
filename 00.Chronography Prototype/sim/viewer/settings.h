@@ -11,6 +11,7 @@ struct Settings {
     sim::SimConfig sim;
     int dotRadiusPixels = 3;  // 1..12
     bool vsync = true;
+    int playerSpeed = 40;  // tenths of a metre per second, 10..150
     int speed = 1;  // simulation speed multiplier, 1..32
     friend bool operator==(const Settings&, const Settings&) = default;
 };

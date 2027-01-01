@@ -2,6 +2,7 @@
 // player, advanced one fixed tick at a time.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -16,6 +17,9 @@ namespace sim {
 inline constexpr std::uint32_t kSnapshotInterval = 5 * kTicksPerSecond;
 inline constexpr std::uint32_t kKnockTicks = kTicksPerSecond / 2;  // flight after an explosion
 inline constexpr std::uint32_t kStunTicks = 2 * kTicksPerSecond;   // lying still after landing
+inline constexpr std::uint32_t kCallTicks = 5 * kTicksPerSecond;   // on the phone
+inline constexpr std::int32_t kWitnessReach = 15'000;  // how far outside a blast a death is seen, mm
+inline constexpr std::uint32_t kNoFriend = 0xFFFFFFFF;
 
 // Display name of an entity. Derived from the id and kind, so no name storage is needed.
 std::string entityName(std::uint32_t id, EntityKind kind);
@@ -48,6 +52,11 @@ public:
     std::span<const Waypoint> routeOf(std::size_t index) const;
     const Motion& motionOf(std::size_t index) const { return motions_[index]; }
 
+    // Hospitals and clinics.
+    std::span<const Place> places() const { return places_; }
+    // The up to two friends of an NPC (kNoFriend where there is none).
+    const std::array<std::uint32_t, 2>& friendsOf(std::size_t index) const { return friends_[index]; }
+
     // One avatar per past self (same order as pastTracks()), then the live player last.
     std::span<const Avatar> avatars() const { return avatars_; }
     std::span<const Track> pastTracks() const { return past_; }
@@ -68,6 +77,7 @@ private:
     struct Disturbed {
         std::uint32_t id;
         EntityState state;
+        Condition condition;
         Motion motion;
     };
     // The state after a tick. Entities that follow their plan are not stored: their state
@@ -86,6 +96,12 @@ private:
     void apply(const Command&, std::size_t track);
     void startReturn(std::size_t index);  // plan the way back from where it is now
     void explode(const Command&);
+    void makePlaces();               // hospital and clinics, from the seed
+    void makeFriends();              // friend circles of three NPCs, from the seed
+    void seekCare(std::size_t index);
+    // Walks to a target in a straight line; on arrival the entity rests.
+    void walkTo(std::size_t index, const Vec3i& target, std::int64_t speed, EntityState state);
+    void reactToDeaths(const Vec3i& centre, std::int64_t radius, const std::vector<std::size_t>& dead);
     void updateEntity(std::size_t index);
     Vec3i plannedPosition(std::size_t index, std::uint32_t tick) const;
 
@@ -101,6 +117,8 @@ private:
     std::vector<std::uint32_t> cursors_;  // current route segment, only used while Neutral
     std::vector<Vec3i> positions_;
     std::vector<Motion> motions_;         // only meaningful while not Neutral
+    std::vector<std::array<std::uint32_t, 2>> friends_;
+    std::vector<Place> places_;
 
     std::vector<Track> past_;
     Track live_;

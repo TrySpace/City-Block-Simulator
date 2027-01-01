@@ -116,7 +116,7 @@ void knownChecksum() {
     s.step();
     const auto got = s.lastLoopChecksum().value_or(0);
     std::printf("reference loop checksum %016llx\n", static_cast<unsigned long long>(got));
-    CHECK(got == 0x42d5de8392b54883ULL);
+    CHECK(got == 0x74d4266e49baab1bULL);
 }
 
 // What was done in one loop is done again by a past self in every later loop.
@@ -196,9 +196,13 @@ void explosions() {
         const auto kind = s.entities()[i].kind;
         const bool object = kind == sim::EntityKind::StaticObject || kind == sim::EntityKind::RollingObject;
         const auto state = s.entities()[i].state;
-        asExpected = asExpected && (object ? state == sim::EntityState::Displaced
-                                           : state == sim::EntityState::Returning ||
-                                                 state == sim::EntityState::Neutral);
+        const auto condition = s.entities()[i].condition;
+        if (object) asExpected = asExpected && state == sim::EntityState::Displaced &&
+                                 condition == sim::Condition::Healthy;
+        else if (condition == sim::Condition::Dead) asExpected = asExpected && state == sim::EntityState::Displaced;
+        else if (condition == sim::Condition::Injured)
+            asExpected = asExpected && (state == sim::EntityState::SeekingCare || state == sim::EntityState::Resting);
+        else asExpected = asExpected && (state == sim::EntityState::Returning || state == sim::EntityState::Neutral);
     }
     CHECK(asExpected);
 }
@@ -269,6 +273,93 @@ void redoAndSync() {
           sim::avatarPositionAt(config, original, 90).x - 20 * sim::kPlayerStep);
 }
 
+void injuryAndDeath() {
+    sim::Simulation s({3000, 120, 5, 200});
+    stepTo(s, 50);
+    const std::vector<sim::Vec3i> before(s.positions().begin(), s.positions().end());
+    const sim::Vec3i centre{100'000, 100'000, 0};
+    constexpr std::int64_t kRadius = 30'000;
+    act(s, {sim::Command::explode(centre.x, centre.y, kRadius)});
+
+    bool severity = true, reactions = true;
+    int dead = 0, injured = 0, calling = 0, mourning = 0;
+    for (std::size_t i = 0; i < s.entities().size(); ++i) {
+        const auto& e = s.entities()[i];
+        const bool living = e.kind == sim::EntityKind::Npc || e.kind == sim::EntityKind::Creature;
+        const auto away = sim::distance(centre, before[i]);
+        const auto expected = !living || away > kRadius        ? sim::Condition::Healthy
+                              : away * 3 <= kRadius            ? sim::Condition::Dead
+                              : away * 3 <= kRadius * 2        ? sim::Condition::Injured
+                                                               : sim::Condition::Healthy;
+        severity = severity && e.condition == expected;
+        dead += e.condition == sim::Condition::Dead;
+        injured += e.condition == sim::Condition::Injured;
+        const bool phones = e.state == sim::EntityState::CallingAmbulance || e.state == sim::EntityState::CallingFriend;
+        calling += phones;
+        mourning += e.state == sim::EntityState::GoingHome;
+        reactions = reactions && (!phones || (e.kind == sim::EntityKind::Npc && away > kRadius &&
+                                              away <= kRadius + sim::kWitnessReach + 100));
+    }
+    CHECK(severity);
+    CHECK(reactions);
+    CHECK(dead > 10 && injured > 10 && calling > 10 && mourning > 5);
+
+    // Friends know each other.
+    bool mutual = true;
+    for (std::size_t i = 0; i < s.entities().size(); ++i) {
+        for (const auto other : s.friendsOf(i)) {
+            if (other == sim::kNoFriend) continue;
+            const auto& back = s.friendsOf(other);
+            mutual = mutual && (back[0] == i || back[1] == i) && s.entities()[other].kind == sim::EntityKind::Npc;
+        }
+    }
+    CHECK(mutual);
+
+    // Late in the loop the injured have reached home, a clinic or the hospital; the dead
+    // have not moved since landing and cannot be held.
+    stepTo(s, 100);
+    std::size_t body = 0;
+    while (s.entities()[body].condition != sim::Condition::Dead) ++body;
+    const auto lying = s.positions()[body];
+    act(s, {sim::Command::hold(static_cast<std::uint32_t>(body))});
+    CHECK(s.entities()[body].state == sim::EntityState::Displaced);
+    stepTo(s, s.loopTicks() - 1);
+    CHECK(s.positions()[body] == lying);
+    bool arrived = true;
+    int atPlace = 0;
+    for (std::size_t i = 0; i < s.entities().size(); ++i) {
+        const auto& e = s.entities()[i];
+        if (e.condition != sim::Condition::Injured) continue;
+        bool there = s.positions()[i] == s.routeOf(i).front().position;
+        for (const auto& place : s.places()) {
+            if (s.positions()[i] == place.position) there = true, ++atPlace;
+        }
+        arrived = arrived && (e.state != sim::EntityState::Resting || there);
+    }
+    CHECK(arrived);
+    CHECK(atPlace > 0);
+
+    // A new loop starts healthy until the past self's explosion happens again.
+    s.step();
+    for (const auto& e : s.entities()) {
+        if (e.condition != sim::Condition::Healthy) { CHECK(false); break; }
+    }
+    while (s.loopsCompleted() < 3) s.step();
+    CHECK(s.mismatches() == 0);
+}
+
+// A faster player is recorded as such, so the past self walks the same path.
+void playerSpeed() {
+    sim::Simulation s({10, 10, 1, 200});
+    stepTo(s, 10);
+    act(s, {sim::Command::move(1, 0, 200)});
+    stepTo(s, 20);
+    CHECK(s.avatars().back().position.x == sim::spawnPoint(s.config()).x + 10 * 200);
+    while (s.loopsCompleted() < 3) s.step();
+    CHECK(s.mismatches() == 0);
+    CHECK(sim::avatarPositionAt(s.config(), s.pastTracks()[0], 20).x == sim::spawnPoint(s.config()).x + 10 * 200);
+}
+
 void entityCountKeepsRoutes() {
     const sim::Simulation few({10, 60, 9, 200}), many({200, 60, 9, 200});
     bool same = true;
@@ -293,6 +384,7 @@ void settingsAndCrashRecovery() {
     changed.dotRadiusPixels = 5;
     changed.vsync = false;
     changed.speed = 8;
+    changed.playerSpeed = 75;
     CHECK(viewer::saveSettings(file, changed));
     CHECK(viewer::saveSettings(file, changed));  // overwriting an existing file works
     CHECK(viewer::loadSettings(file) == changed);
@@ -335,6 +427,8 @@ int main() {
     holdAndReturn();
     explosions();
     rewindReplays();
+    injuryAndDeath();
+    playerSpeed();
     redoAndSync();
     entityCountKeepsRoutes();
     settingsAndCrashRecovery();

@@ -8,8 +8,8 @@
 
 namespace sim {
 
-inline constexpr std::int32_t kPlayerStep = 83;          // mm per tick along one axis (2.5 m/s)
-inline constexpr std::int32_t kPlayerDiagonalStep = 59;  // mm per tick per axis when moving diagonally
+inline constexpr std::int32_t kPlayerStep = 133;     // default speed, mm per tick (4 m/s)
+inline constexpr std::int32_t kMaxPlayerStep = 500;  // fastest accepted speed (15 m/s)
 
 // The input log of one loop of play: the source of truth for one version of the player.
 // A finished track is never edited, so that a later redo of part of it can always be
@@ -24,11 +24,15 @@ struct Track {
 struct Avatar {
     Vec3i position;
     std::int8_t moveX = 0, moveY = 0;
+    std::uint16_t speed = kPlayerStep;  // mm per tick, set by the Move command
     std::uint64_t pathHash = 0;
 };
 
 // Where every version of the player starts: the middle of the map.
 Vec3i spawnPoint(const SimConfig& config);
+
+// Takes over direction and speed from a Move command.
+void steer(Avatar& avatar, const Command& command);
 
 // Moves an avatar one tick in its current direction, staying on the map.
 void walk(const SimConfig& config, Avatar& avatar);

@@ -42,8 +42,20 @@ enum class EntityState : std::uint8_t {
     Held = 1,       // stopped by an interference until released
     Knocked = 2,    // thrown by an explosion, then stunned
     Returning = 3,  // on a straight line back to where its plan will be
-    Displaced = 4,  // an object left where an explosion threw it
+    Displaced = 4,  // left where an explosion threw it: an object, or someone dead
+    SeekingCare = 5,        // injured, on the way to a hospital, clinic or home
+    Resting = 6,            // arrived there, stays until the loop restarts
+    CallingAmbulance = 7,   // saw a death, stands still phoning for help
+    CallingFriend = 8,      // saw a death, stands still phoning a friend
+    GoingHome = 9,          // heard a friend died, heading home
 };
+
+// The health of a living entity. Kept apart from EntityState, which is what it is doing.
+enum class Condition : std::uint8_t { Healthy = 0, Injured = 1, Dead = 2 };
+
+// A place in the world that entities can go to for help. Homes are not listed here:
+// an entity's home is where its route starts.
+enum class PlaceKind : std::uint8_t { Hospital = 0, Clinic = 1 };
 
 // One simulated entity. Its route is a slice of the simulation's shared waypoint array.
 struct Entity {
@@ -52,8 +64,15 @@ struct Entity {
     std::uint32_t waypointCount = 0;
     EntityState state = EntityState::Neutral;
     EntityKind kind = EntityKind::Npc;
+    Condition condition = Condition::Healthy;
 };
 static_assert(sizeof(Entity) == 16);
+
+struct Place {
+    PlaceKind kind = PlaceKind::Hospital;
+    Vec3i position;
+};
+static_assert(sizeof(Place) == 16);
 
 // The movement that replaces the plan while an entity is not Neutral.
 struct Motion {
@@ -69,10 +88,12 @@ struct Command {
     std::uint32_t tick = 0;  // the tick it takes effect on; set by the simulation
     CommandType type = CommandType::Move;
     std::int8_t moveX = 0, moveY = 0;  // Move: -1, 0 or 1 per axis
-    std::int32_t a = 0, b = 0, c = 0;  // Hold/Release: a = entity id. Explode: x, y, radius (mm)
+    // Move: a = speed in mm per tick (0 = default). Hold/Release: a = entity id.
+    // Explode: x, y, radius (mm).
+    std::int32_t a = 0, b = 0, c = 0;
 
-    static Command move(int x, int y) {
-        return {0, CommandType::Move, static_cast<std::int8_t>(x), static_cast<std::int8_t>(y), 0, 0, 0};
+    static Command move(int x, int y, std::int32_t speed = 0) {
+        return {0, CommandType::Move, static_cast<std::int8_t>(x), static_cast<std::int8_t>(y), speed, 0, 0};
     }
     static Command hold(std::uint32_t id) { return {0, CommandType::Hold, 0, 0, static_cast<std::int32_t>(id), 0, 0}; }
     static Command release(std::uint32_t id) {

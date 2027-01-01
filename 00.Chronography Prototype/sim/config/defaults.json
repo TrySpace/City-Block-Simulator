@@ -5,5 +5,6 @@
   "mapSizeMetres": 200,
   "dotRadiusPixels": 3,
   "vsync": true,
-  "speed": 1
+  "speed": 1,
+  "playerSpeed": 40
 }

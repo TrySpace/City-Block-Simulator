@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 
+#include "sim/random.h"
 #include "sim/routes.h"
 
 namespace sim {
@@ -19,6 +20,11 @@ inline std::uint64_t mix(std::uint64_t hash, const Vec3i& p) {
     hash = mix(hash, static_cast<std::uint32_t>(p.x));
     hash = mix(hash, static_cast<std::uint32_t>(p.y));
     return mix(hash, static_cast<std::uint32_t>(p.z));
+}
+
+// State and condition as one value for hashing.
+inline std::uint32_t statusBits(const Entity& e) {
+    return static_cast<std::uint32_t>(e.state) | static_cast<std::uint32_t>(e.condition) << 8;
 }
 
 // Speed for getting back to the plan, mm per tick.
@@ -58,9 +64,41 @@ Simulation::Simulation(const SimConfig& config)
     for (std::uint32_t id = 0; id < config_.entityCount; ++id) {
         const auto first = static_cast<std::uint32_t>(waypoints_.size());
         const EntityKind kind = appendRoute(config_, id, waypoints_);
-        entities_[id] = {id, first, static_cast<std::uint32_t>(waypoints_.size()) - first, EntityState::Neutral, kind};
+        entities_[id] = {id, first, static_cast<std::uint32_t>(waypoints_.size()) - first, EntityState::Neutral, kind,
+                         Condition::Healthy};
     }
+    makePlaces();
+    makeFriends();
     resetToStart();
+}
+
+void Simulation::makePlaces() {
+    Random random(config_.seed ^ 0x9A1CE5ULL);
+    const std::int32_t edge = config_.mapSizeMetres * 1000;
+    for (const PlaceKind kind : {PlaceKind::Hospital, PlaceKind::Clinic, PlaceKind::Clinic}) {
+        const std::int32_t x = random.between(edge / 10, edge - edge / 10);
+        const std::int32_t y = random.between(edge / 10, edge - edge / 10);
+        places_.push_back({kind, {x, y, 0}});
+    }
+}
+
+void Simulation::makeFriends() {
+    friends_.assign(entities_.size(), {kNoFriend, kNoFriend});
+    std::vector<std::uint32_t> npcs;
+    for (const Entity& e : entities_) {
+        if (e.kind == EntityKind::Npc) npcs.push_back(e.id);
+    }
+    // Shuffle, then every three in a row are each other's friends.
+    Random random(config_.seed ^ 0xF121E9D5ULL);
+    for (std::size_t i = npcs.size(); i > 1; --i) {
+        std::swap(npcs[i - 1], npcs[static_cast<std::size_t>(random.between(0, static_cast<std::int32_t>(i - 1)))]);
+    }
+    for (std::size_t first = 0; first + 1 < npcs.size(); first += 3) {
+        const std::size_t size = std::min<std::size_t>(3, npcs.size() - first);
+        for (std::size_t a = 0; a < size; ++a) {
+            for (std::size_t b = 1; b < size; ++b) friends_[npcs[first + a]][b - 1] = npcs[first + (a + b) % size];
+        }
+    }
 }
 
 std::span<const Waypoint> Simulation::routeOf(std::size_t index) const {
@@ -79,10 +117,11 @@ void Simulation::resetToStart() {
     trace_ = kHashStart;
     for (std::size_t i = 0; i < entities_.size(); ++i) {
         entities_[i].state = EntityState::Neutral;
+        entities_[i].condition = Condition::Healthy;
         cursors_[i] = 0;
         positions_[i] = waypoints_[entities_[i].firstWaypoint].position;
     }
-    avatars_.assign(past_.size() + 1, Avatar{spawnPoint(config_), 0, 0, kHashStart});
+    avatars_.assign(past_.size() + 1, Avatar{spawnPoint(config_), 0, 0, kPlayerStep, kHashStart});
     next_.assign(past_.size() + 1, 0);
 }
 
@@ -92,16 +131,17 @@ void Simulation::apply(const Command& command, std::size_t track) {
     const auto id = static_cast<std::size_t>(command.a);
     switch (command.type) {
         case CommandType::Move:
-            avatars_[track].moveX = command.moveX;
-            avatars_[track].moveY = command.moveY;
+            steer(avatars_[track], command);
             break;
         case CommandType::Hold:
-            if (id >= entities_.size()) break;
+            if (id >= entities_.size() || entities_[id].condition == Condition::Dead) break;
             entities_[id].state = EntityState::Held;
             motions_[id] = {{tick_, positions_[id]}, {tick_, positions_[id]}};
             break;
         case CommandType::Release:
-            if (id < entities_.size() && entities_[id].state == EntityState::Held) startReturn(id);
+            if (id >= entities_.size() || entities_[id].state != EntityState::Held) break;
+            if (entities_[id].condition == Condition::Injured) seekCare(id);
+            else startReturn(id);
             break;
         case CommandType::Explode: explode(command); break;
     }
@@ -111,6 +151,7 @@ void Simulation::explode(const Command& command) {
     const Vec3i centre{command.a, command.b, 0};
     const std::int64_t radius = command.c;
     const std::int32_t edge = config_.mapSizeMetres * 1000;
+    std::vector<std::size_t> dead;  // killed by this blast
     for (std::size_t i = 0; i < entities_.size(); ++i) {
         const Vec3i from = positions_[i];
         const std::int64_t away = distance(centre, from);
@@ -125,7 +166,67 @@ void Simulation::explode(const Command& command) {
                        from.z};
         entities_[i].state = EntityState::Knocked;
         motions_[i] = {{tick_, from}, {tick_ + kKnockTicks, to}};
+
+        // The living are hurt by closeness: the inner third kills, the middle third injures.
+        if (isObject(entities_[i].kind) || entities_[i].condition == Condition::Dead) continue;
+        if (away * 3 <= radius) {
+            entities_[i].condition = Condition::Dead;
+            dead.push_back(i);
+        } else if (away * 3 <= radius * 2) {
+            entities_[i].condition = Condition::Injured;
+        }
     }
+    if (!dead.empty()) reactToDeaths(centre, radius, dead);
+}
+
+// NPCs just outside the blast saw it and phone for an ambulance or a friend. Friends of
+// the dead get the bad news wherever they are and go home. Only NPCs the blast itself
+// left alone react.
+void Simulation::reactToDeaths(const Vec3i& centre, std::int64_t radius, const std::vector<std::size_t>& dead) {
+    const auto free = [&](std::size_t i) {
+        const Entity& e = entities_[i];
+        return e.kind == EntityKind::Npc && e.condition == Condition::Healthy &&
+               (e.state == EntityState::Neutral || e.state == EntityState::Returning);
+    };
+    for (const std::size_t victim : dead) {
+        for (const std::uint32_t other : friends_[victim]) {
+            if (other != kNoFriend && free(other)) {
+                walkTo(other, routeOf(other).front().position, returnSpeed(EntityKind::Npc), EntityState::GoingHome);
+            }
+        }
+    }
+    for (std::size_t i = 0; i < entities_.size(); ++i) {
+        if (!free(i) || distance(centre, positions_[i]) > radius + kWitnessReach) continue;
+        entities_[i].state = i % 3 == 0 ? EntityState::CallingAmbulance : EntityState::CallingFriend;
+        motions_[i] = {{tick_, positions_[i]}, {tick_ + kCallTicks, positions_[i]}};
+    }
+}
+
+void Simulation::walkTo(std::size_t index, const Vec3i& target, std::int64_t speed, EntityState state) {
+    const Vec3i here = positions_[index];
+    const auto needed = static_cast<std::uint32_t>(distance(here, target) / speed + 1);
+    entities_[index].state = state;
+    motions_[index] = {{tick_, here}, {tick_ + needed, target}};
+}
+
+// An injured NPC goes to the hospital, to the nearest clinic, or home for a plaster.
+// Which of the three is fixed per NPC by the seed. Creatures always go home. Limping is
+// half walking speed.
+void Simulation::seekCare(std::size_t index) {
+    Vec3i target = routeOf(index).front().position;
+    const auto choice = Random(config_.seed ^ (index * 0x2545F4914F6CDD1DULL)).next() % 3;
+    if (entities_[index].kind == EntityKind::Npc && choice != 2) {
+        const PlaceKind wanted = choice == 0 ? PlaceKind::Hospital : PlaceKind::Clinic;
+        std::int64_t best = -1;
+        for (const Place& place : places_) {
+            const std::int64_t away = distance(positions_[index], place.position);
+            if (place.kind == wanted && (best < 0 || away < best)) {
+                best = away;
+                target = place.position;
+            }
+        }
+    }
+    walkTo(index, target, returnSpeed(entities_[index].kind) / 2, EntityState::SeekingCare);
 }
 
 // Finds the earliest tick on which the entity can be where its plan says, running in a
@@ -174,14 +275,25 @@ void Simulation::updateEntity(std::size_t i) {
             break;
         case EntityState::Knocked:
             positions_[i] = tick_ < motion.to.tick ? tween(motion.from, motion.to, tick_) : motion.to.position;
-            if (isObject(entity.kind)) {
+            if (isObject(entity.kind) || entity.condition == Condition::Dead) {
                 if (tick_ >= motion.to.tick) entity.state = EntityState::Displaced;
             } else if (tick_ >= motion.to.tick + kStunTicks) {
-                startReturn(i);
+                if (entity.condition == Condition::Injured) seekCare(i);
+                else startReturn(i);
             }
             break;
+        case EntityState::SeekingCare:
+        case EntityState::GoingHome:
+            positions_[i] = tween(motion.from, motion.to, tick_);
+            if (tick_ == motion.to.tick) entity.state = EntityState::Resting;
+            break;
+        case EntityState::CallingAmbulance:
+        case EntityState::CallingFriend:
+            if (tick_ >= motion.to.tick) startReturn(i);
+            break;
         case EntityState::Held:
-        case EntityState::Displaced: break;
+        case EntityState::Displaced:
+        case EntityState::Resting: break;
     }
 }
 
@@ -212,7 +324,7 @@ void Simulation::step() {
     std::uint64_t hash = mix(trace_, tick_);
     for (std::size_t i = 0; i < entities_.size(); ++i) {
         updateEntity(i);
-        hash = mix(mix(hash, positions_[i]), static_cast<std::uint32_t>(entities_[i].state));
+        hash = mix(mix(hash, positions_[i]), statusBits(entities_[i]));
     }
     trace_ = hash;
     for (Avatar& avatar : avatars_) {
@@ -248,8 +360,9 @@ void Simulation::finishLoop() {
 void Simulation::takeSnapshot() {
     Snapshot snapshot{tick_, trace_, {}, avatars_};
     for (std::size_t i = 0; i < entities_.size(); ++i) {
-        if (entities_[i].state != EntityState::Neutral) {
-            snapshot.disturbed.push_back({static_cast<std::uint32_t>(i), entities_[i].state, motions_[i]});
+        if (entities_[i].state != EntityState::Neutral || entities_[i].condition != Condition::Healthy) {
+            snapshot.disturbed.push_back(
+                {static_cast<std::uint32_t>(i), entities_[i].state, entities_[i].condition, motions_[i]});
         }
     }
     snapshots_.push_back(std::move(snapshot));
@@ -267,6 +380,7 @@ void Simulation::restore(const Snapshot& snapshot) {
     }
     for (const Disturbed& d : snapshot.disturbed) {
         entities_[d.id].state = d.state;
+        entities_[d.id].condition = d.condition;
         motions_[d.id] = d.motion;
         const Motion& m = d.motion;
         positions_[d.id] = d.state == EntityState::Held ? m.from.position
@@ -302,7 +416,7 @@ std::size_t Simulation::snapshotBytes() const {
 std::uint64_t Simulation::stateChecksum() const {
     std::uint64_t hash = mix(kHashStart, tick_);
     for (std::size_t i = 0; i < entities_.size(); ++i) {
-        hash = mix(mix(hash, positions_[i]), static_cast<std::uint32_t>(entities_[i].state));
+        hash = mix(mix(hash, positions_[i]), statusBits(entities_[i]));
     }
     for (const Avatar& avatar : avatars_) hash = mix(hash, avatar.position);
     return hash;
