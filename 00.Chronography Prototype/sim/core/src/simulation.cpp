@@ -66,6 +66,7 @@ Simulation::Simulation(const SimConfig& config, std::shared_ptr<const Taxonomy> 
     motions_.resize(config_.entityCount);
     moods_.resize(config_.entityCount);
     ways_.resize(config_.entityCount);
+    trails_.resize(config_.entityCount);
     habits_.resize(config_.entityCount);
     if (map()) layOut();
     else makePlaces();
@@ -359,6 +360,7 @@ void Simulation::load(std::vector<Track> echoes, Track live, std::uint32_t loops
     lastLoop_.reset();
     pending_.clear();
     snapshots_.clear();
+    cutTrails(0);  // a new loop, or other inputs
     resetToStart();
 }
 
@@ -593,6 +595,7 @@ void Simulation::step() {
         next_.back() = std::min(next_.back(), log.size());
         // What was snapshotted from here on belongs to a future that no longer happens.
         while (!snapshots_.empty() && snapshots_.back()->tick >= tick_) snapshots_.pop_back();
+        cutTrails(tick_);
         for (Command command : pending_) {
             command.tick = tick_;
             log.push_back(command);
@@ -635,7 +638,9 @@ void Simulation::step() {
     // 3. The world and the players move.
     std::uint64_t hash = mix(trace_, tick_);
     for (std::size_t i = 0; i < entities_.size(); ++i) {
+        const Vec3i was = positions_[i];
         updateEntity(i);
+        recordTrail(i, was);
         hash = mix(mix(hash, positions_[i]), statusBits(entities_[i], moods_[i]));
     }
     trace_ = hash;
@@ -646,6 +651,43 @@ void Simulation::step() {
 
     if (tick_ == loopTicks_) finishLoop();
     else if (tick_ % kSnapshotInterval == 0) takeSnapshot();
+}
+
+void Simulation::recordTrail(std::size_t index, const Vec3i& was) {
+    const bool off = entities_[index].state != EntityState::Neutral;
+    auto& trail = trails_[index];
+    const bool running = !trail.empty() && trail.back().tick + 1 == tick_ && !trail.back().ends;
+    if (!off && !running) return;
+    if (!trail.empty() && trail.back().tick >= tick_) return;  // played before
+    if (!running) trail.push_back({tick_ - 1, was, true, false});
+    const TrailPoint next{tick_, positions_[index], false, !off};
+    // Straight on, or still standing: the last corner moves along instead of a new one.
+    if (trail.size() >= 2 && !trail.back().starts) {
+        const Vec3i a = trail[trail.size() - 2].at, b = trail.back().at, c = next.at;
+        const std::int64_t abx = b.x - a.x, aby = b.y - a.y, bcx = c.x - b.x, bcy = c.y - b.y;
+        const bool still = a == b && b == c;
+        const bool straight = a.z == b.z && b.z == c.z && abx * bcy == aby * bcx && abx * bcx + aby * bcy > 0;
+        if (still || straight) {
+            trail.back() = next;
+            return;
+        }
+    }
+    trail.push_back(next);
+}
+
+void Simulation::cutTrails(std::uint32_t from) {
+    for (auto& trail : trails_) {
+        while (!trail.empty() && trail.back().tick >= from) {
+            const TrailPoint last = trail.back();
+            trail.pop_back();
+            // A straight stretch that reaches past the cut is kept up to it.
+            if (!last.starts && !trail.empty() && trail.back().tick + 1 < from) {
+                const Waypoint a{trail.back().tick, trail.back().at}, b{last.tick, last.at};
+                trail.push_back({from - 1, tween(a, b, from - 1), false, false});
+                break;
+            }
+        }
+    }
 }
 
 void Simulation::finishLoop() {
@@ -667,6 +709,7 @@ void Simulation::finishLoop() {
     }
     ++loopsCompleted_;
     snapshots_.clear();
+    cutTrails(0);  // a new loop, or other inputs
     resetToStart();
 }
 

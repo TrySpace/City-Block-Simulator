@@ -103,6 +103,18 @@ public:
     const Motion& motionOf(std::size_t index) const { return motions_[index]; }
     // For one that is off its plan and walking: the points still ahead of it, the goal last.
     std::vector<Vec3i> wayAhead(std::size_t index) const;
+    // A corner of the way someone took while off their plan.
+    struct TrailPoint {
+        std::uint32_t tick = 0;
+        Vec3i at;
+        bool starts = false;  // where they left the plan: no line from the point before
+        bool ends = false;    // where they were back on it
+    };
+    // The detours of this loop so far, in tick order. A record for showing: nothing in the
+    // world reads it. After a rewind it still holds what comes later, until new input changes it.
+    std::span<const TrailPoint> trailOf(std::size_t index) const {
+        return index < trails_.size() ? std::span<const TrailPoint>(trails_[index]) : std::span<const TrailPoint>();
+    }
     // What the plan is about from each waypoint of routeOf() to the next.
     std::span<const Activity> planOf(std::size_t index) const {
         return std::span<const Activity>(activities_).subspan(entities_[index].firstWaypoint,
@@ -229,6 +241,9 @@ private:
     std::vector<std::optional<std::vector<std::uint32_t>>> outcomes_;  // per incident; not state
     Ground ground() const;
     std::vector<std::shared_ptr<const std::vector<Waypoint>>> ways_;  // null for a straight motion
+    std::vector<std::vector<TrailPoint>> trails_;  // per entity; not state
+    void recordTrail(std::size_t index, const Vec3i& was);
+    void cutTrails(std::uint32_t from);  // forgets what is at or after a tick
 
     std::vector<Track> echoes_;
     Track live_;

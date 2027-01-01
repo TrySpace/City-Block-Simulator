@@ -20,7 +20,10 @@ Inside an Echo's bubble you drop a big rock in front of that Echo, so it can't m
 1. As soon as you drop it you get spit out of the bubble and rewound, with the question whether you want to resolve the time rift.
 2. If yes, you control the Echo that is being interfered with, and have to get past the obstacle, for example by jumping over the rock.
 3. Then you move on to the future timeline that was already there for that Echo. You might have to sprint a bit to sync up with that future self, especially if you walked around the rock instead of jumping over it.
-4. Once it is resolved you transition to your present self again: time rewinds with the new paths and stops just before the point where you got spit out, so you continue playing as present you.
+4. Once it is resolved you transition to your present self again: time rewinds with the new paths and stops just before the point where you got spit out, so you continue playing as present you. The obstacle is there after resolving: the game replays your interference.
+
+- Anything that changes someone's determined outcome counts, however far from a bubble it is done. The bubble is a visual aid: the closer you are, the likelier you change something.
+- Declining to resolve rewinds you to before you interfered, so an accidental interference can be undone. Rewinding may later be a skill that is not always there.
 
 ### Explosions and possessing Echoes
 Something like an explosion does not affect the ethereal versions of you. An Echo that is possessing something can be hit. So when you cause the explosion and it hits what an Echo is possessing, you get the same rewind as above, and switch to that Echo to resolve their timeline.

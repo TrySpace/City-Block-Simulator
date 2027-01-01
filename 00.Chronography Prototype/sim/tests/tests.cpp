@@ -1253,7 +1253,39 @@ void picking() {
 
 }  // namespace
 
+// Detours are a record of the ways walked off plan: the same however the moment is reached.
+void detoursAreRecorded() {
+    sim::SimConfig config{200, 60, 1, 200};
+    sim::Simulation s(config);
+    while (s.tick() < 60) s.step();
+    for (std::size_t i = 0; i < s.entities().size(); ++i) CHECK(s.trailOf(i).empty());
+    s.queue(sim::Command::explode(100'000, 100'000, 40'000));
+    while (s.tick() + 1 < s.loopTicks()) s.step();
+    const auto all = [&] {
+        std::uint64_t hash = 0;
+        std::size_t points = 0;
+        for (std::size_t i = 0; i < s.entities().size(); ++i) {
+            for (const auto& p : s.trailOf(i)) {
+                ++points;
+                hash = hash * 31 + p.tick + static_cast<std::uint64_t>(p.at.x) * 7 + static_cast<std::uint64_t>(p.at.y);
+            }
+        }
+        return std::pair{points, hash};
+    };
+    const auto played = all();
+    CHECK(played.first > 0);
+    s.seekTo(100);
+    CHECK(all() == played);  // looking back keeps it
+    while (s.tick() + 1 < s.loopTicks()) s.step();
+    CHECK(all() == played);
+    s.seekTo(30);
+    s.queue(sim::Command::explode(1'000, 1'000, 100));  // new input: what came after is gone
+    s.step();
+    CHECK(all().first == 0);
+}
+
 int main() {
+    detoursAreRecorded();
     routesAreWellFormed();
     quietLoopsRepeat();
     knownChecksum();

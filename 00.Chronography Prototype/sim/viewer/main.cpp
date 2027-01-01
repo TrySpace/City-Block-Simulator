@@ -17,6 +17,7 @@
 //   --zoom <factor>        start zoomed in on the middle of the map
 
 #include <algorithm>
+#include <bit>
 #include <cstdio>
 #include <cstring>
 #include <future>
@@ -341,6 +342,7 @@ std::vector<std::pair<int, const char*>> relatedSites(const sim::Simulation& sim
     return related;
 }
 const SDL_Color kRelatedColour{140, 255, 150, 255};
+const SDL_Color kPlanColour{255, 165, 90, 255};  // somewhere they only visit
 
 // How many times their size seen from far off dots and symbols are at this view. Close up a
 // dot of the default size stands for someone 0.8 m across, and grows and shrinks with the map;
@@ -637,52 +639,173 @@ public:
         vertices_.clear();
         indices_.clear();
     }
+    std::size_t size() const { return vertices_.size() / 4; }
 
 private:
     std::vector<SDL_Vertex> vertices_;
     std::vector<int> indices_;
 };
 
-// The points of an entity's route to draw, from the one before tick `from`. Unless the whole
-// of it is wanted: as far as it has been walked, ending where they are now if they keep to it.
-std::vector<sim::Waypoint> shownRoute(const sim::Simulation& sim, std::size_t i, std::uint32_t from, bool whole) {
+// The stretches of an entity's way between two ticks, as they are to be shown: `leg(a, b,
+// detour)`. The plan to its end if the whole is wanted; otherwise only what has been walked of
+// it. Detours, walked while off the plan, come on top of either.
+template <typename Leg>
+void eachLeg(const sim::Simulation& sim, std::size_t i, std::uint32_t from, std::uint32_t to, bool whole, Leg leg, bool planned = true) {
     const auto route = sim.routeOf(i);
-    const auto after = [&](std::uint32_t tick) {
-        return static_cast<std::size_t>(std::upper_bound(route.begin(), route.end(), tick,
-                                                         [](std::uint32_t t, const sim::Waypoint& w) { return t < w.tick; }) -
-                                        route.begin());
-    };
-    const std::size_t first = std::max<std::size_t>(after(from), 1) - 1;
-    const std::size_t end = whole ? route.size() : after(sim.tick());
-    std::vector<sim::Waypoint> shown;
-    if (first >= end) return shown;
-    shown.assign(route.begin() + static_cast<std::ptrdiff_t>(first), route.begin() + static_cast<std::ptrdiff_t>(end));
-    if (!whole && sim.entities()[i].state == sim::EntityState::Neutral) shown.push_back({sim.tick(), sim.positions()[i]});
-    return shown;
+    const auto trail = sim.trailOf(i);
+    const std::uint32_t now = sim.tick();
+    auto first = static_cast<std::size_t>(
+        std::upper_bound(route.begin(), route.end(), from,
+                         [](std::uint32_t t, const sim::Waypoint& w) { return t < w.tick; }) -
+        route.begin());
+    std::size_t next = 0;  // the first trail point that may matter from here on
+    for (std::size_t w = std::max<std::size_t>(first, 1); planned && w < route.size() && route[w - 1].tick < to; ++w) {
+        const sim::Waypoint &a = route[w - 1], &b = route[w];
+        if (whole) {
+            if (!(a.position == b.position)) leg(a.position, b.position, false);
+            continue;
+        }
+        if (a.tick >= now) break;
+        const std::uint32_t end = std::min(b.tick, now);
+        const auto walked = [&](std::uint32_t x, std::uint32_t y) {
+            x = std::max(x, from);  // only what came after `from`
+            if (x >= y || a.position == b.position) return;
+            leg(sim::tween(a, b, x), sim::tween(a, b, y), false);
+        };
+        // Cut out the times they were elsewhere.
+        std::uint32_t at = a.tick;
+        while (next < trail.size() && trail[next].tick <= at && (next + 1 >= trail.size() || trail[next + 1].starts)) ++next;
+        for (std::size_t k = next; k < trail.size() && trail[k].tick < end; ++k) {
+            if (k + 1 >= trail.size() || trail[k + 1].starts) continue;
+            const std::uint32_t off = trail[k].tick, back = trail[k + 1].tick;
+            if (back <= at) continue;
+            walked(at, std::min(off, end));
+            at = std::max(at, back);
+        }
+        walked(at, end);
+    }
+    for (std::size_t k = 1; k < trail.size(); ++k) {
+        const auto &p = trail[k - 1], &q = trail[k];
+        if (q.starts || q.tick <= from) continue;
+        if (p.tick >= std::min(to, now)) break;
+        if (p.at == q.at) continue;
+        const sim::Vec3i end = q.tick > now ? sim::tween({p.tick, p.at}, {q.tick, q.at}, now) : q.at;
+        leg(p.at, end, true);
+    }
 }
 
-// An entity's planned route and, if it is on its way somewhere else, the line there.
+// A detour is drawn dashed; `gone` carries the pattern on from one stretch to the next.
+void addDashed(ThickLines& lines, SDL_FPoint a, SDL_FPoint b, float width, SDL_Color colour, float& gone) {
+    const float dash = mapPx(7), period = mapPx(12);
+    const float length = std::hypot(b.x - a.x, b.y - a.y);
+    if (length <= 0) return;
+    const auto at = [&](float d) { return SDL_FPoint{a.x + (b.x - a.x) * d / length, a.y + (b.y - a.y) * d / length}; };
+    for (float start = -std::fmod(gone, period); start < length; start += period) {
+        const float from = std::max(0.0f, start), to = std::min(length, start + dash);
+        if (to > from) lines.add(at(from), at(to), width, colour);
+    }
+    gone += length;
+}
+
+// An entity's route, its detours dashed, and with the whole of it the line to where one off
+// the plan is heading.
 void drawPath(SDL_Renderer* renderer, const MapView& view, const sim::Simulation& sim, std::size_t index,
               SDL_Color planned, float width, bool whole) {
-    const auto route = shownRoute(sim, index, 0, whole);
     ThickLines lines;
-    for (std::size_t i = 1; i < route.size(); ++i) {
-        lines.add(view.toScreen(route[i - 1].position), view.toScreen(route[i].position), width, planned);
-    }
+    float gone = 0;
+    eachLeg(sim, index, 0, sim.loopTicks(), whole, [&](const sim::Vec3i& a, const sim::Vec3i& b, bool detour) {
+        if (detour) addDashed(lines, view.toScreen(a), view.toScreen(b), width, planned, gone);
+        else lines.add(view.toScreen(a), view.toScreen(b), width, planned);
+    });
     const sim::EntityState state = sim.entities()[index].state;
     if (whole && (state == sim::EntityState::Returning || state == sim::EntityState::SeekingCare ||
                   state == sim::EntityState::GoingHome)) {
-        lines.add(view.toScreen(sim.positions()[index]), view.toScreen(sim.motionOf(index).to.position), width,
-                  styleOf(state).colour);
+        float ahead = 0;
+        addDashed(lines, view.toScreen(sim.positions()[index]), view.toScreen(sim.motionOf(index).to.position), width,
+                  styleOf(state).colour, ahead);
     }
     lines.draw(renderer);
 }
+
+// A picture the size of the window that lines are added to over several frames. Between
+// begin() and end() everything drawn goes into it; end() lays it over what is on screen.
+class PathLayer {
+public:
+    std::uint32_t drawnTo = 0;  // the tick up to which it is drawn
+
+    // True if it is empty and has to be drawn in full: at once for another `key`, but for other
+    // `shades` of the same lines only now and then where drawing takes long, as in
+    // a cascade they change with every frame.
+    bool begin(SDL_Renderer* renderer, std::uint64_t key, std::uint64_t shades, std::uint32_t now) {
+        int width = 0, height = 0;
+        SDL_GetCurrentRenderOutputSize(renderer, &width, &height);
+        bool anew = key != key_ || now < drawnTo || (shades != shades_ && SDL_GetTicksNS() - drawnAt_ >= wait());
+        if (!texture_ || width != width_ || height != height_ || renderer != owner_) {
+            if (texture_ && renderer == owner_) SDL_DestroyTexture(texture_);
+            texture_ = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, width, height);
+            width_ = width, height_ = height, owner_ = renderer;
+            SDL_SetTextureBlendMode(texture_, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
+            anew = true;
+        }
+        key_ = key;
+        if (anew) shades_ = shades;
+        SDL_GetRenderClipRect(renderer, &clip_);
+        before_ = SDL_GetRenderTarget(renderer);
+        SDL_SetRenderTarget(renderer, texture_);
+        SDL_SetRenderClipRect(renderer, nullptr);
+        if (anew) {
+            SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
+            SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0);
+            SDL_RenderClear(renderer);
+        }
+        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+        return anew;
+    }
+    // Nothing for a picture that is quickly drawn; else so long that it is under 1 frame in 100.
+    std::uint64_t wait() const { return cost_ < 8'000'000 ? 0 : 300 * cost_; }
+    void took(std::uint64_t nanoseconds) { cost_ = nanoseconds, drawnAt_ = SDL_GetTicksNS(); }
+    void end(SDL_Renderer* renderer) {
+        SDL_SetRenderTarget(renderer, before_);
+        SDL_SetRenderClipRect(renderer, SDL_RectEmpty(&clip_) ? nullptr : &clip_);
+        SDL_RenderTexture(renderer, texture_, nullptr, nullptr);
+    }
+
+private:
+    SDL_Texture* texture_ = nullptr;
+    SDL_Texture* before_ = nullptr;
+    SDL_Renderer* owner_ = nullptr;
+    SDL_Rect clip_{};
+    std::uint64_t key_ = 0, shades_ = 0, cost_ = 0, drawnAt_ = 0;
+    int width_ = 0, height_ = 0;
+};
 
 // Every blast of the current loop so far, whoever caused it: a bright flash that settles
 // into a faint circle. Read from the input logs, so it is right after any seek.
 void drawBlasts(SDL_Renderer* renderer, const MapView& view, const sim::Simulation& sim, int floor) {
     constexpr std::uint32_t kFlashTicks = sim::kTicksPerSecond;
     constexpr int kSides = 64;
+    // Drawn aside, each circle replacing what is under it, and laid over the map once: so that
+    // many blasts are no darker than one.
+    static SDL_Texture* wash = nullptr;
+    static int washWidth = 0, washHeight = 0;
+    static SDL_Renderer* washOwner = nullptr;
+    int width = 0, height = 0;
+    SDL_GetCurrentRenderOutputSize(renderer, &width, &height);
+    if (!wash || width != washWidth || height != washHeight || renderer != washOwner) {
+        if (wash && renderer == washOwner) SDL_DestroyTexture(wash);
+        wash = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, width, height);
+        washWidth = width, washHeight = height, washOwner = renderer;
+        if (!wash) return;
+        SDL_SetTextureBlendMode(wash, SDL_BLENDMODE_BLEND);
+    }
+    SDL_Rect clip{};
+    SDL_GetRenderClipRect(renderer, &clip);
+    SDL_Texture* before = SDL_GetRenderTarget(renderer);
+    SDL_SetRenderTarget(renderer, wash);
+    SDL_SetRenderClipRect(renderer, nullptr);
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0);
+    SDL_RenderClear(renderer);
     const auto draw = [&](const sim::Track& track) {
         for (const sim::Command& command : track.commands) {
             if (command.type != sim::CommandType::Explode || command.tick > sim.tick() || command.moveX != floor) continue;
@@ -690,7 +813,7 @@ void drawBlasts(SDL_Renderer* renderer, const MapView& view, const sim::Simulati
             const float fresh = 1.0f - static_cast<float>(age) / kFlashTicks;  // 1 at the blast, 0 once faded
             const SDL_FPoint c = view.toScreen({command.a, command.b, 0});
             const float radius = static_cast<float>(command.c) * view.pixelsPerMillimetre;
-            const SDL_FColor fill{1.0f, 0.35f, 0.25f, 0.10f + 0.50f * fresh};
+            const SDL_FColor fill{1.0f, 0.45f, 0.3f, 0.06f + 0.22f * fresh};
             SDL_Vertex vertices[kSides + 1];
             SDL_FPoint rim[kSides + 1];
             int indices[3 * kSides];
@@ -705,11 +828,10 @@ void drawBlasts(SDL_Renderer* renderer, const MapView& view, const sim::Simulati
             }
             rim[kSides] = rim[0];
             SDL_RenderGeometry(renderer, nullptr, vertices, kSides + 1, indices, 3 * kSides);
-            SDL_SetRenderDrawColor(renderer, 255, 90, 70, static_cast<Uint8>(90 + 165 * fresh));
+            SDL_SetRenderDrawColor(renderer, 255, 110, 80, static_cast<Uint8>(55 + 110 * fresh));
             mapLines(renderer, rim, kSides + 1);
         }
     };
-    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
     for (const sim::Track& track : sim.echoTracks()) draw(track);
     draw(sim.liveTrack());
     // And those that go off by themselves. A car that was stopped in time does not.
@@ -726,11 +848,13 @@ void drawBlasts(SDL_Renderer* renderer, const MapView& view, const sim::Simulati
         own.commands.push_back(blast);
     }
     draw(own);
+    SDL_SetRenderTarget(renderer, before);
+    SDL_SetRenderClipRect(renderer, SDL_RectEmpty(&clip) ? nullptr : &clip);
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    SDL_RenderTexture(renderer, wash, nullptr, nullptr);
 }
 
 using Path = std::vector<sim::Vec3i>;
-
-constexpr std::uint32_t kPathWindowTicks = 60 * sim::kTicksPerSecond;
 
 // Drops the points of a walked path that lie on the straight line between their neighbours,
 // so that a long loop costs lines per turn and not per step.
@@ -954,15 +1078,13 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
     if (paths.allNpcs || paths.creatures || paths.moving) {
         // Fainter the more there are, so that they do not fill the map.
         const int alpha = sim.entities().size() > 5000 ? 18 : sim.entities().size() > 200 ? 45 : 110;
-        // Only the minute that is being played: a whole long loop would be millions of lines.
-        const std::uint32_t from = sim.tick() / kPathWindowTicks * kPathWindowTicks, to = from + kPathWindowTicks;
-        for (std::size_t i = 0; i < sim.entities().size(); ++i) {
+        const auto colourOf = [&](std::size_t i) -> std::optional<SDL_Color> {
             const sim::EntityKind kind = sim.entities()[i].kind;
             const bool wanted = kind == sim::EntityKind::Npc            ? paths.allNpcs
                                 : kind == sim::EntityKind::Creature     ? paths.creatures
                                 : kind == sim::EntityKind::MovingObject ? paths.moving
                                                                         : false;
-            if (!wanted) continue;
+            if (!wanted) return std::nullopt;
             // With something to highlight, the affected routes are strong and the rest barely show.
             const int shade = faded(i)                                                  ? alpha / 3
                               : selected                                                  ? alpha
@@ -972,11 +1094,54 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
                                : kind == sim::EntityKind::Creature ? SDL_Color{130, 230, 130, 255}
                                                                    : SDL_Color{240, 170, 90, 255};
             colour.a = static_cast<Uint8>(shade);
-            const auto route = shownRoute(sim, i, from, paths.whole);
-            for (std::size_t w = 1; w < route.size() && route[w - 1].tick < to; ++w) {
-                if (route[w - 1].position == route[w].position) continue;  // standing still
-                lines.add(view.toScreen(route[w - 1].position), view.toScreen(route[w].position), paths.width, colour);
+            return colour;
+        };
+        // A long loop is hundreds of thousands of lines. They are kept as a picture: drawn anew
+        // when the view or what is shown changes or time goes back, otherwise only added to.
+        static PathLayer layer;
+        std::uint64_t key = 1469598103934665603ull;
+        const auto note = [&](std::uint64_t value) { key = (key ^ value) * 1099511628211ull; };
+        const SDL_FPoint origin = view.toScreen({0, 0, 0}), unit = view.toScreen({100'000, 100'000, 0});
+        for (const float value : {origin.x, origin.y, unit.x, unit.y, paths.width}) note(std::bit_cast<std::uint32_t>(value));
+        const sim::SimConfig& config = sim.config();
+        for (const std::uint64_t value : {std::uint64_t{config.seed}, std::uint64_t{config.map}, std::uint64_t{config.entityCount},
+                                          std::uint64_t{config.loopSeconds}, std::uint64_t{config.days},
+                                          std::uint64_t{sim.loopsCompleted()}, std::uint64_t{paths.whole}}) {
+            note(value);
+        }
+        std::uint64_t shades = 1469598103934665603ull;
+        for (std::size_t i = 0; i < sim.entities().size(); ++i) {
+            const auto colour = colourOf(i);
+            shades = (shades ^ (colour ? colour->a + 1u : 0u)) * 1099511628211ull;
+        }
+        const std::uint32_t now = paths.whole ? 0 : sim.tick();
+        const bool anew = layer.begin(renderer, key, shades, now);
+        const std::uint64_t started = SDL_GetTicksNS();
+        if (anew || now > layer.drawnTo) {
+            ThickLines kept;
+            const std::uint32_t from = anew ? 0 : layer.drawnTo;
+            for (std::size_t i = 0; i < sim.entities().size(); ++i) {
+                const auto colour = colourOf(i);
+                if (!colour) continue;
+                eachLeg(sim, i, from, sim.loopTicks(), paths.whole, [&](const sim::Vec3i& a, const sim::Vec3i& b, bool detour) {
+                    if (!detour) kept.add(view.toScreen(a), view.toScreen(b), paths.width, *colour);
+                });
+                if (kept.size() > 60'000) kept.draw(renderer);
             }
+            kept.draw(renderer);
+            layer.drawnTo = now;
+            if (anew) layer.took(SDL_GetTicksNS() - started);
+        }
+        layer.end(renderer);
+        // Detours are few, and drawn over it every time.
+        for (std::size_t i = 0; i < sim.entities().size(); ++i) {
+            if (sim.trailOf(i).empty()) continue;
+            const auto colour = colourOf(i);
+            if (!colour) continue;
+            float gone = 0;
+            eachLeg(sim, i, 0, sim.loopTicks(), paths.whole, [&](const sim::Vec3i& a, const sim::Vec3i& b, bool) {
+                addDashed(lines, view.toScreen(a), view.toScreen(b), paths.width, *colour, gone);
+            }, false);
         }
     }
     if (paths.echoes) {
@@ -1183,35 +1348,55 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
     outline(paths.selectedSite, {255, 230, 90, 255});
     if (selected && (paths.relatedBuildings || paths.relatedLines)) {
         const SDL_FPoint from = view.toScreen(sim.positions()[*selected]);
+        // Home, work and school, and the other places of the day's plan, been to or still to come.
+        struct Link {
+            int site;
+            std::string words;
+            bool own;  // theirs, against one they only visit
+        };
+        std::vector<Link> links;
+        for (const auto& [site, what] : relatedSites(sim, *selected)) links.push_back({site, what, true});
+        if (sim.entities()[*selected].kind == sim::EntityKind::Npc) {
+            const std::uint32_t day = sim.loopTicks() / sim.config().days;
+            const std::uint32_t today = sim.tick() / day;
+            for (const viewer::Stop& stop : viewer::itinerary(sim, *selected)) {
+                if (stop.site < 0 || stop.from / day != today) continue;
+                if (std::any_of(links.begin(), links.end(), [&](const Link& l) { return l.site == stop.site; })) continue;
+                const char* when = stop.to <= sim.tick() ? "was here" : stop.from <= sim.tick() ? "going now" : "goes later";
+                links.push_back({stop.site, when, false});
+            }
+        }
         std::vector<int> labelled;
-        for (const auto& [site, what] : relatedSites(sim, *selected)) {
-            if (paths.relatedBuildings && site != paths.selectedSite) outline(site, kRelatedColour);
+        for (const Link& link : links) {
+            const SDL_Color colour = link.own ? kRelatedColour : kPlanColour;
+            if (paths.relatedBuildings && link.site != paths.selectedSite) outline(link.site, colour);
             if (!paths.relatedLines) continue;
-            const SDL_FPoint to = view.toScreen(viewer::siteCentre(sim, site));
+            const SDL_FPoint to = view.toScreen(viewer::siteCentre(sim, link.site));
             // Dotted, thick, each dot on a dark rim so that it reads on any ground.
             const float grown = std::clamp(std::sqrt(paths.growth), 1.0f, 2.0f);
             const float size1 = mapPx(3.5f) * grown, step = 3 * size1;
             const float dx = to.x - from.x, dy = to.y - from.y, length = std::hypot(dx, dy);
             for (float along = step; along < length; along += step) {
                 const SDL_FPoint at{from.x + dx * along / length, from.y + dy * along / length};
-                for (const auto& [round, colour] : {std::pair{size1 + mapPx(1.5f), SDL_Color{15, 20, 18, 255}},
-                                                     std::pair{size1, kRelatedColour}}) {
+                for (const auto& [round, tint] : {std::pair{size1 + mapPx(1.5f), SDL_Color{15, 20, 18, 255}},
+                                                   std::pair{size1, colour}}) {
                     const SDL_FRect area{at.x - round, at.y - round, 2 * round, 2 * round};
-                    SDL_SetTextureColorMod(disc, colour.r, colour.g, colour.b);
-                    SDL_SetTextureAlphaMod(disc, colour.a);
+                    SDL_SetTextureColorMod(disc, tint.r, tint.g, tint.b);
+                    SDL_SetTextureAlphaMod(disc, tint.a);
                     SDL_RenderTexture(renderer, disc, nullptr, &area);
                 }
             }
             // At the building, one under the other if it is more than one thing to them.
-            // The size of the panels' text, and larger as the map is zoomed in.
-            const float font = ui(15) * std::clamp(std::sqrt(paths.growth), 1.0f, 2.5f);
-            const float below = font * static_cast<float>(std::count(labelled.begin(), labelled.end(), site));
-            labelled.push_back(site);
-            const ImVec2 size = gFonts.text ? gFonts.text->CalcTextSizeA(font, FLT_MAX, 0, what) : ImGui::CalcTextSize(what);
+            // Large from far off, where everything else is small; larger again close up.
+            const float font = ui(20) * std::clamp(std::sqrt(paths.growth), 1.0f, 2.0f);
+            const float below = font * static_cast<float>(std::count(labelled.begin(), labelled.end(), link.site));
+            labelled.push_back(link.site);
+            const char* words = link.words.c_str();
+            const ImVec2 size = gFonts.text ? gFonts.text->CalcTextSizeA(font, FLT_MAX, 0, words) : ImGui::CalcTextSize(words);
             const ImVec2 at{to.x - size.x / 2, to.y + mapPx(8) + below};
             ImDrawList* over = ImGui::GetBackgroundDrawList();
-            over->AddRectFilled({at.x - mapPx(4), at.y}, {at.x + size.x + mapPx(4), at.y + size.y}, IM_COL32(15, 20, 18, 220), mapPx(3));
-            over->AddText(gFonts.text, font, at, IM_COL32(140, 255, 150, 255), what);
+            over->AddRectFilled({at.x - mapPx(4), at.y}, {at.x + size.x + mapPx(4), at.y + size.y}, IM_COL32(15, 20, 18, 230), mapPx(3));
+            over->AddText(gFonts.text, font, at, IM_COL32(colour.r, colour.g, colour.b, 255), words);
         }
     }
     if (paths.object && *paths.object < sim.entities().size()) {
@@ -2229,6 +2414,8 @@ struct PanelResult {
     std::optional<std::uint32_t> seek;  // go to this tick
     bool apply = false;  // settings in `draft` should be used
     bool reset = false;  // go back to defaults
+    bool setDefault = false;  // what is set now is what resets go back to
+    bool factory = false;     // forget that, and reset to what the program came with
     std::optional<int> scenario;
     int blasts = 0;           // random explosions asked for
     bool largeBlasts = false;
@@ -2271,8 +2458,13 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
         ImGui::SameLine();
         result.load = ImGui::Button("Load session");
         ImGui::Spacing();
+        result.setDefault = ImGui::Button("Set as default");
+        ImGui::SetItemTooltip("Keep the settings as they are now: the Reset buttons return to these");
+        ImGui::SameLine();
         result.reset = ImGui::Button("Reset all settings");
         ImGui::SetItemTooltip("Every section back to its defaults, and the world rebuilt");
+        result.factory = ImGui::Button("Restore original defaults");
+        ImGui::SetItemTooltip("Forget your own defaults and reset to those the program came with");
     }
     if (!sessionNote.empty()) ImGui::TextWrapped("%s", sessionNote.c_str());
 
@@ -2845,12 +3037,16 @@ int run(const Options& options) {
     fs::create_directories(options.settingsDir);
     const fs::path saved = options.settingsDir / "settings.json";
     const char* base = SDL_GetBasePath();
-    const viewer::Settings defaults = viewer::loadSettings(fromUtf8(base ? base : "") / "defaults.json");
+    // What the program came with, and over it what was kept with "Set as default". After a
+    // crash the former are loaded, in case the latter caused it.
+    const viewer::Settings factory = viewer::loadSettings(fromUtf8(base ? base : "") / "defaults.json");
+    const fs::path ownDefaults = options.settingsDir / "my-defaults.json";
+    viewer::Settings defaults = viewer::loadSettings(ownDefaults, factory);
 
     // One marker per version: an older viewer that is still open must not look like a crash.
     viewer::RunMarker marker(options.settingsDir / "running-" CHRONO_VERSION ".marker");
     const bool recovered = marker.previousRunCrashed();
-    viewer::Settings active = viewer::startupSettings(saved, defaults, recovered);
+    viewer::Settings active = viewer::startupSettings(saved, recovered ? factory : defaults, recovered);
     viewer::Settings draft = active;
 
     if (!SDL_Init(SDL_INIT_VIDEO)) {
@@ -3279,25 +3475,22 @@ int run(const Options& options) {
                     return true;
                 };
                 const auto route = [&](std::size_t i, std::uint32_t from, std::uint32_t to, float width, bool whole) {
-                    const auto points = shownRoute(*simulation, i, from, whole);
-                    for (std::size_t w = 1; w < points.size() && points[w - 1].tick < to; ++w) {
-                        if (points[w].tick <= from) continue;
-                        if (segment(points[w - 1].position, points[w].position, width)) walker = i, echo.reset();
-                    }
+                    eachLeg(*simulation, i, from, to, whole, [&](const sim::Vec3i& a, const sim::Vec3i& b, bool) {
+                        if (segment(a, b, width)) walker = i, echo.reset();
+                    });
                 };
                 const float thin = mapPx(static_cast<float>(active.pathWidth));
                 if (selected && *selected < simulation->entities().size()) {
                     route(*selected, 0, simulation->loopTicks(), mapPx(static_cast<float>(active.focusPathWidth)), active.wholePaths);
                 }
                 if (active.allPaths || active.creaturePaths || active.movingPaths) {
-                    const std::uint32_t from = simulation->tick() / kPathWindowTicks * kPathWindowTicks;
                     for (std::size_t i = 0; i < simulation->entities().size(); ++i) {
                         const sim::EntityKind kind = simulation->entities()[i].kind;
                         if (kind == sim::EntityKind::Npc            ? active.allPaths
                             : kind == sim::EntityKind::Creature     ? active.creaturePaths
                             : kind == sim::EntityKind::MovingObject ? active.movingPaths
                                                                     : false) {
-                            route(i, from, from + kPathWindowTicks, thin, active.wholePaths);
+                            route(i, 0, simulation->loopTicks(), thin, active.wholePaths);
                         }
                     }
                 }
@@ -3533,14 +3726,23 @@ int run(const Options& options) {
         // so that a crash caused by them is followed by a reset to defaults.
         // Entity count and loop length change under a running world; seed and map restart it.
         bool restarted = false;
-        if (panel.apply || panel.reset) {
-            viewer::Settings next = panel.reset ? defaults : draft;
+        if (panel.setDefault && viewer::saveSettings(ownDefaults, active)) defaults = active;
+        if (panel.factory) {
+            // Kept aside, not deleted: renaming it back restores them.
+            std::error_code ignored;
+            fs::rename(ownDefaults, options.settingsDir / "my-defaults.previous.json", ignored);
+            defaults = factory;
+        }
+        const bool reset = panel.reset || panel.factory;
+        if (panel.apply || reset) {
+            viewer::Settings next = reset ? defaults : draft;
             next.sim = sim::clamped(next.sim);
             const viewer::Settings old = active;
             active = draft = next;
             viewer::saveSettings(saved, active);
             SDL_SetRenderVSync(renderer, active.vsync ? 1 : 0);
-            if (panel.reset || next.sim.seed != old.sim.seed || next.sim.mapSizeMetres != old.sim.mapSizeMetres ||
+            if (next.sim.map != old.sim.map) paused = false;  // a newly picked map starts playing
+            if (reset || next.sim.seed != old.sim.seed || next.sim.mapSizeMetres != old.sim.mapSizeMetres ||
                 next.sim.map != old.sim.map || next.sim.routine != old.sim.routine ||
                 next.sim.events != old.sim.events || next.sim.days != old.sim.days) {
                 if (!(next.sim == old.sim)) {
