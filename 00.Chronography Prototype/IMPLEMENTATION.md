@@ -44,14 +44,18 @@ NPC properties (relationships, home, work, safe spaces and more) will grow into 
 | `Vec3i` | int32 x, y, z in millimetres (z is 0 for now) | 12 |
 | `Waypoint` | uint32 tick, `Vec3i` position | 16 |
 | `EntityKind` (uint8 enum) | `Npc`, `Creature`, `StaticObject`, `RollingObject` | 1 |
-| `EntityState` (uint8 enum) | `Neutral`, `Held`, `Knocked`, `Returning`, `Displaced` | 1 |
-| `Entity` | uint32 id, first waypoint, waypoint count; state, kind (+2 padding) | 16 |
+| `EntityState` (uint8 enum) | `Neutral`, `Held`, `Knocked`, `Returning`, `Displaced`, `SeekingCare`, `Resting`, `CallingAmbulance`, `CallingFriend`, `GoingHome` | 1 |
+| `Condition` (uint8 enum) | `Healthy`, `Injured`, `Dead` | 1 |
+| `PlaceKind` (uint8 enum) | `Hospital`, `Clinic` | 1 |
+| `Place` | kind, position | 16 |
+| `Entity` | uint32 id, first waypoint, waypoint count; state, kind, condition (+1 padding) | 16 |
 | `Motion` | from and to `Waypoint`, replaces the plan while not neutral | 32 |
 | `CommandType` (uint8 enum) | `Move`, `Hold`, `Release`, `Explode` | 1 |
 | `Command` | uint32 tick, type, move x and y, three int32 arguments | 20 |
-| `Avatar` | position, move x and y, uint64 path hash | 24 |
+| `Avatar` | position, move x and y, uint16 speed, uint64 path hash | 24 |
 | `SimConfig` | entity count, loop seconds, seed, map size | 24 |
 
+- Friends: two uint32 ids per entity (8 bytes), in their own table. A disturbed entity costs 40 bytes per snapshot.
 - All waypoints are in one shared array; each entity owns a slice. Per entity there is also a segment cursor (4 bytes), position (12) and `Motion` (32).
 - Names are derived from the id and kind and not stored.
 - A route starts at tick 0, ends on the last tick where it started, and has strictly increasing ticks. Between waypoints the position is an integer linear tween; standing still is two equal waypoints.
@@ -67,28 +71,40 @@ NPC properties (relationships, home, work, safe spaces and more) will grow into 
 - Explosion: everything in the radius is thrown up to 5 m outwards (0.5 s). NPCs and creatures lie stunned for 2 s and then return; objects stay (`Displaced`). Radius: 2 m plus 10 m per second of holding.
 - The last interaction wins: commands on one tick apply oldest version first.
 
+## Injury and death (first, simple example)
+- Explosion radius: NPCs and creatures in the inner third die, in the middle third are injured, in the outer third are only knocked down. Objects have no health.
+- Injured: after the stun an NPC goes to the hospital, the nearest clinic or home (fixed per NPC by the seed); creatures go home. They limp at half speed and then rest there until the loop restarts.
+- Dead: lie where they landed and cannot be held.
+- Witnesses: healthy NPCs up to 15 m outside a blast that killed someone stand for 5 s calling an ambulance (every third) or a friend, then return to their plan.
+- Friends: NPCs form circles of three by the seed. Friends of the dead who were not hit go home at once and stay.
+- Places: one hospital and two clinics, placed by the seed.
+- Not yet: ambulances or visits arriving, healing, healthy NPCs leaving the area, replanned days (stage eight).
+
 ## Players and recording
-- The player moves at 2.5 m/s (WASD) from the middle of the map and is not affected by anything.
-- Everything a player does is a `Command` with its tick. Each loop with input becomes a `Track`, replayed by a past self in all later loops. Finished tracks are never edited.
+- The player moves at 4 m/s by default (slider, 1 to 15 m/s), WASD from the middle of the map, and is not affected by anything. The speed is part of each `Move` command, so Echoes keep theirs.
+- Everything a player does is a `Command` with its tick. Each loop with input becomes a `Track`, replayed as an Echo in all later loops. Finished tracks are never edited.
 - Snapshots every 5 s hold the disturbed entities and the avatars; undisturbed entities follow from their route and the tick, so the full world state is restored from little data.
 - Rewind restores the nearest snapshot and replays. The live log is kept, and plays out again, until you give new input; that drops the live commands from that tick on.
 
 ## Time rifts (not built)
 What the design in `../MECHANICS.md` needs, and what is there:
-- Take over a past self from a tick: its track is copied up to that tick and continued with new input. The original stays, because tracks are never edited. **To build.**
+- Take over an Echo from a tick: its track is copied up to that tick and continued with new input. The original stays, because tracks are never edited. **To build.**
 - Check sync with the recorded future: `avatarPositionAt` gives the position of any track at any tick. **There.**
 - Hand back to the present self: swap the revised track in, replay the loop from tick 0 (old snapshots are invalid) to just before the spit-out tick, and continue the live log. **To build.**
-- Detect that an action changes something for a past self (bubbles). **To build.**
+- Detect that an action changes something for an Echo (bubbles). **To build.**
+
+## Naming still to change
+The code and viewer still say "past selves" / "past tracks". Rename to Echo with the next code change.
 
 ## Checksums
 - State checksum: FNV-style hash of tick, entities and players.
-- Loop checksum: entities hashed on every tick of a loop. A loop without new interference must match the previous one, and every past self must walk its recorded path; the viewer counts mismatches.
+- Loop checksum: entities hashed on every tick of a loop. A loop without new interference must match the previous one, and every Echo must walk its recorded path; the viewer counts mismatches.
 - `sim_tests` holds a reference checksum. Update it only when routes, rules or hashing change on purpose.
 
 ## Viewer
-- Colours: NPC blue, creature green, object grey, tube brown, held white, knocked red, returning orange. Live player a pink diamond, past selves purple.
+- Dot colour says what something is (NPC blue, creature green, object grey, tube brown). Status is a line pattern around it (`symbols.h`); injured has a red plus, dead a red cross. The legend under the entity list shows all of them. Live player a pink diamond, Echoes purple.
 - Left click selects and holds or releases; hold the right button for an explosion; list rows only select. Space pauses.
-- Debug panel: pause, restart (clears past selves), rewind, speed, statistics, settings. "Apply" restarts if entities, loop, seed or map changed.
+- Debug panel: pause, restart (clears Echoes), rewind, speed, statistics, settings. "Apply" restarts if entities, loop, seed or map changed.
 - Limits: 1 to 200,000 entities, map 10 to 10,000 m.
 - Command line: `--settings-dir <dir>`, `--frames <n>`, `--screenshot <file.bmp>`, `--select <index>`, `--demo 1`.
 
@@ -102,12 +118,12 @@ Ryzen 5 1600, RTX 3070, 32 GB, Release build, 60 s loop, 200 m map. A tick has 3
 
 | Entities | Quiet tick | Explosion 40 m, worst tick | Whole map, worst tick | Snapshots per loop, whole map | Rewind, worst | World data |
 |---|---|---|---|---|---|---|
-| 1,000 | 0.015 ms | 0.3 ms | 1.1 ms | 0.12 MB | 2 ms | 0.2 MB |
-| 10,000 | 0.16 ms | 1.4 ms | 10 ms | 1.2 MB | 35 ms | 2 MB |
-| 100,000 | 2.1 ms | 18 ms | 102 ms | 12 MB | 320 ms | 20 MB |
+| 1,000 | 0.016 ms | 0.2 ms | 0.3 ms | 0.44 MB | 2 ms | 0.2 MB |
+| 10,000 | 0.16 ms | 1.6 ms | 1.6 ms | 4.4 MB | 19 ms | 2 MB |
+| 100,000 | 2.6 ms | 17 ms | 16 ms | 44 MB | 170 ms | 20 MB |
 
-- The worst tick is the one where stunned entities all plan their way back. At 100,000 this is a visible hitch: a task for stage 3 (spread it over fixed ticks).
-- Viewer frame with VSync off and the demo script: about 3 ms at 10,000 entities.
+- A whole-map explosion is now cheaper per tick (many die and plan no way back), but snapshots are larger because resting and dead entities all count as disturbed.
+- Viewer frame with VSync off and the demo script: about 6 ms at 10,000 entities (status patterns included).
 - Not yet measured on an older PC.
 
 ## Not checked yet

@@ -19,11 +19,12 @@ Priority now: a playable tutorial section.
 ## Design documents
 - [../README.md](../README.md): the game and its phases.
 - [../MECHANICS.md](../MECHANICS.md): body-snatching, time loops, bubbles, chronography.
-- [../SIMULATOR.md](../SIMULATOR.md): simulator, ghost replays, conflicts between versions of the player.
+- [../SIMULATOR.md](../SIMULATOR.md): simulator, Echo replays, conflicts between you and your Echoes.
 - [../ARCHITECTURE.md](../ARCHITECTURE.md): core components and what gets recorded.
 - [../NPCs.md](../NPCs.md): NPC data, scheduler, state and profile.
 - [../CONSEQUENCES.md](../CONSEQUENCES.md): how NPCs and the environment react to interference.
 - [../LORE.md](../LORE.md): background story.
+- [../TERMINOLOGY.md](../TERMINOLOGY.md): the words used in this project; use them.
 - [../ROADMAP.md](../ROADMAP.md): order and focus of the work toward the prototype.
 
 ## Game mechanics (separate repository)
@@ -37,6 +38,8 @@ Priority now: a playable tutorial section.
 ## Working rules
 - The user makes the high-level decisions. Ask, with a recommendation.
 - Change `PLAN 0.md` only when a stage's details change; don't add sections to it. Implementation details go in `IMPLEMENTATION.md`, questions in `QUESTIONS.md`.
+- When a question in `QUESTIONS.md` is answered, move it out and record the answer in the document it belongs to.
+- Add newly established terms to `../TERMINOLOGY.md`.
 - Keep the simulation core free of UI, graphics and engine dependencies.
 - Record new data types, enums and their byte sizes in `IMPLEMENTATION.md` with each change.
 - Put new stack or environment specifics in `stack/` and link them here.

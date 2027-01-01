@@ -12,6 +12,11 @@ When the trauma is great enough, for example being caught in an explosion, an NP
 - If their home is outside that area, they go there.
 - NPCs will eventually have many different things to fall back on: safe spaces in the area, a personal safe space like home or work, friends, and so on.
 
+## Injury and death
+The aim is that all of this is possible later; the prototype starts simple.
+- **Injured:** they go to the hospital, to a local clinic, or just home to get a band-aid.
+- **Death:** has even more effect on other NPCs. It causes people to call an ambulance, or friends for consolation.
+
 ## Examples
 - Startled or distracted
   - The schedule is slightly delayed, with minimal impact on further actions

@@ -2,7 +2,7 @@
 Game Manager - Manages main simulation loop, schedules deterministic steps
 Replay Manager - Stores initial game state, records & replays inputs for each playthrough
 Input Recorder - Captures player input (frame by frame)
-Ghost Controller - Plays back past inputs as autonomous ghost players
+Echo Controller - Plays back past inputs as autonomous Echoes
 Game State Manager - Applies deterministic updates and enforces immutable past states (bubbles)
 
 # State Recording System

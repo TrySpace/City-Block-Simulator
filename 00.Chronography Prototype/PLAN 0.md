@@ -59,7 +59,7 @@ Each NPC and creature goes certain places each loop. Some objects are just there
 Test simple interference on entities by pausing them by clicking on them, and then letting them go again and have the engine find their path back so they can go back to their normal predetermined schedule. Measure impact on performance.
 Test multiple entity interference at once; right click to make explosion; affect several entities at once; measure performance; the longer you hold click the larger the radius so we can test more affect at once.
 
-We add the player as a controllable (WASD) point with its own special color and shape; your inputs get recorded (see `../ARCHITECTURE.md`), and at the end you respawn at the same starting location and can move around again while seeing your past versions move around.
+We add the player as a controllable (WASD) point with its own special color and shape; your inputs get recorded (see `../ARCHITECTURE.md`), and at the end you respawn at the same starting location and can move around again while seeing your Echoes move around.
 We can speed up time to test multiple loops. The loop length stays configurable.
 We should also test rewind to test determinism is intact.
 
@@ -103,6 +103,7 @@ For example a NPC should be watching a gate or monitor, but then either he gets 
 
 ## Stage Eight - Consequences & Replanning
 Once the deterministic work is in place, we test consequences: when an event is traumatic enough, like an explosion, an NPC replans their whole day. At the very least they leave the affected area, and if their home is outside it they go there. Other places to fall back on are described in `../CONSEQUENCES.md`.
+This includes injury and death: the injured go to a hospital, a clinic or home, and a death affects other NPCs, who call an ambulance or friends (`../CONSEQUENCES.md`).
 A replanned day has to stay deterministic, so that it repeats in every loop. Measure what it costs when many NPCs replan at once.
 
 ## Stage Nine - Optimization

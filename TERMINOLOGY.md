@@ -1,0 +1,24 @@
+# Terminology
+The words used in this project. Add a term here when it becomes established.
+
+## Time
+- **Loop (time loop):** a set stretch of time that starts over when it ends.
+- **Echo (plural Echoes):** a past version of you, replayed from what you did in an earlier loop.
+- **Time bubble:** the protective bubble around an Echo. You can enter its space as long as you change nothing. See [MECHANICS.md](MECHANICS.md#time-bubbles).
+- **Time rift:** what you cause by changing something for an Echo. You get spit out of the bubble by being rewound, and can resolve it by re-playing that Echo. See [MECHANICS.md](MECHANICS.md#time-rifts).
+- **Chronography:** modifying the predetermined timeline. See [LORE.md](LORE.md).
+
+## The player
+- **Ethereal form:** you when not in a body; invisible to the physical world.
+- **Body-snatching:** taking over a body to act in the physical world. See [MECHANICS.md](MECHANICS.md#body-snatching).
+
+## World
+- **Entity:** anything simulated: NPC, creature or object.
+- **NPC:** a humanoid that follows a schedule.
+- **Schedule / route:** what an entity is predetermined to do during a loop.
+- **Interference:** anything that makes an entity depart from its schedule.
+
+## Simulation
+- **Tick:** one simulation step; 30 per second.
+- **Track:** the recorded input log of one loop of play; an Echo replays it.
+- **Snapshot:** the saved world state at a moment, used to jump or rewind quickly.
