@@ -31,6 +31,7 @@ struct Settings {
     bool comingLater = false;  // and who gets there after somewhere else
     bool mapIcons = true;          // symbols instead of dots when zoomed in
     bool relatedBuildings = true;  // of the followed one: mark where they live, work and study
+    int iconShrink = 20;      // percent: how much slower than the map symbols and dots grow when zooming in
     bool wholePaths = false;  // paths to their end, not only as far as they have been walked
     bool relatedLines = false;     // and draw labelled lines to those
     // Which sections of the right panel are open: a bit each, in the order of Section.

@@ -87,15 +87,20 @@ bool readCast(const json& file, const Taxonomy& types, MapData& map, std::string
                 if (found == std::end(kPositions)) return fail("no position \"" + word + "\"");
                 member.position = static_cast<Position>(found - std::begin(kPositions));
             }
-            if (entry.contains("day")) {
+            // "day" is the first; "day2" and "day3" may say how the later ones differ.
+            for (std::uint32_t d = 0; d < kMaxDays; ++d) {
+                const std::string key = d == 0 ? std::string("day") : "day" + std::to_string(d + 1);
+                if (!entry.contains(key)) continue;
+                if (d > 0 && member.later.size() < d) member.later.resize(d);
+                std::vector<ScriptStep>& steps = d == 0 ? member.day : member.later[d - 1];
                 std::uint16_t last = 0;
-                for (const json& step : entry.at("day")) {
+                for (const json& step : entry.at(key)) {
                     ScriptStep leg;
                     leg.leave = share(step.at("at"));
                     if (leg.leave < last) return fail(member.name + ": a day's times go up");
                     last = leg.leave;
                     if (step.at("to").get<std::string>() != "home" && !place(step, "to", leg.thing)) return false;
-                    member.day.push_back(leg);
+                    steps.push_back(leg);
                 }
             }
             map.cast.push_back(std::move(member));
@@ -125,6 +130,7 @@ bool readCast(const json& file, const Taxonomy& types, MapData& map, std::string
             if (found == std::end(kEvents)) return fail("no event \"" + kind + "\"");
             event.kind = static_cast<std::uint8_t>(found - std::begin(kEvents));
             event.at = share(entry.at("at"));
+            event.day = static_cast<std::uint8_t>(std::clamp(entry.value("day", 1u), 1u, kMaxDays) - 1);
             if (entry.contains("who")) {
                 event.who = someone(entry.at("who").get<std::string>());
                 if (event.who < 0) return fail(kind + ": no such one");

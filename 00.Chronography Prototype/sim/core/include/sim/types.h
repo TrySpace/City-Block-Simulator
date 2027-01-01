@@ -11,7 +11,8 @@ inline constexpr std::uint32_t kTicksPerSecond = 30;
 
 // Limits applied to any configuration before a simulation is built from it.
 inline constexpr std::uint32_t kMinEntities = 1, kMaxEntities = 200'000;
-inline constexpr std::uint32_t kMinLoopSeconds = 1, kMaxLoopSeconds = 3600;
+inline constexpr std::uint32_t kMinLoopSeconds = 1, kMaxLoopSeconds = 3600;  // of one in-game day
+inline constexpr std::uint32_t kMaxDays = 3;  // in one loop
 inline constexpr std::int32_t kMinMapMetres = 10, kMaxMapMetres = 10'000;
 
 // A position in millimetres. x and y span the map from 0; z is height and stays 0 for now.
@@ -135,13 +136,14 @@ inline constexpr std::uint32_t kDailyRoutine = 0, kStressRoutine = 1;
 // Everything that decides how the planned world plays out. Equal configs give identical results.
 struct SimConfig {
     std::uint32_t entityCount = 1000;
-    std::uint32_t loopSeconds = 60;
+    std::uint32_t loopSeconds = 60;  // of one in-game day; a loop is `days` of them
     std::uint64_t seed = 1;
     std::int32_t mapSizeMetres = 200;  // a predefined map brings its own
     std::uint32_t map = 0;             // 0: open ground with random places, else Taxonomy::maps()[map - 1]
     std::uint32_t routine = kDailyRoutine;
     std::uint32_t events = 0;          // 1: things happen during a daily routine (incidents.cpp)
     std::int32_t startX = -1, startY = -1;  // where players begin, mm; set from the map, -1: the middle
+    std::uint32_t days = 1;  // in-game days before the loop starts again
     friend bool operator==(const SimConfig&, const SimConfig&) = default;
 };
 

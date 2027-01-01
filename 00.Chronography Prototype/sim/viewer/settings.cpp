@@ -36,6 +36,8 @@ Settings loadSettings(const std::filesystem::path& file, const Settings& fallbac
 
     readNumber(json, "entityCount", settings.sim.entityCount, sim::kMinEntities, sim::kMaxEntities);
     readNumber(json, "loopSeconds", settings.sim.loopSeconds, sim::kMinLoopSeconds, sim::kMaxLoopSeconds);
+    readNumber(json, "days", settings.sim.days, 1u, sim::kMaxDays);
+    readNumber(json, "iconShrink", settings.iconShrink, 0, 60);
     readNumber<std::uint64_t>(json, "seed", settings.sim.seed, 0, UINT64_MAX);
     readNumber(json, "mapSizeMetres", settings.sim.mapSizeMetres, sim::kMinMapMetres, sim::kMaxMapMetres);
     readNumber<std::uint32_t>(json, "map", settings.sim.map, 0, sim::kRandomMap);
@@ -72,6 +74,7 @@ Settings loadSettings(const std::filesystem::path& file, const Settings& fallbac
 bool saveSettings(const std::filesystem::path& file, const Settings& settings) {
     const nlohmann::ordered_json json = {
         {"entityCount", settings.sim.entityCount}, {"loopSeconds", settings.sim.loopSeconds},
+        {"days", settings.sim.days}, {"iconShrink", settings.iconShrink},
         {"seed", settings.sim.seed},               {"mapSizeMetres", settings.sim.mapSizeMetres},
         {"map", settings.sim.map},               {"routine", settings.sim.routine},      {"events", settings.sim.events},
         {"openSections", settings.openSections},

@@ -7,6 +7,8 @@
   "vsync": true,
   "swapMouse": false,
   "wholePaths": false,
+  "iconShrink": 20,
+  "days": 1,
   "uiScale": 100,
   "speed": 1,
   "playerSpeed": 40

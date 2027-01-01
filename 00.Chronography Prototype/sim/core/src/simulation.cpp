@@ -37,13 +37,14 @@ SimConfig clamped(SimConfig config) {
     config.entityCount = std::clamp(config.entityCount, kMinEntities, kMaxEntities);
     config.loopSeconds = std::clamp(config.loopSeconds, kMinLoopSeconds, kMaxLoopSeconds);
     config.routine = std::min(config.routine, kStressRoutine);
+    config.days = std::clamp(config.days, 1u, kMaxDays);
     config.events = std::min(config.events, 1u);
     config.mapSizeMetres = std::clamp(config.mapSizeMetres, kMinMapMetres, kMaxMapMetres);
     return config;
 }
 
 Simulation::Simulation(const SimConfig& config, std::shared_ptr<const Taxonomy> types)
-    : config_(clamped(config)), types_(std::move(types)), loopTicks_(config_.loopSeconds * kTicksPerSecond) {
+    : config_(clamped(config)), types_(std::move(types)), loopTicks_(config_.loopSeconds * config_.days * kTicksPerSecond) {
     if (config_.map == kRandomMap) {
         generated_ = std::make_shared<const MapData>(randomMap(*types_, config_.seed, config_.mapSizeMetres));
     } else if (config_.map > types_->maps().size()) {
@@ -85,6 +86,10 @@ Simulation::Simulation(const SimConfig& config, std::shared_ptr<const Taxonomy> 
             script = Script{written->type, written->at, placeOfThing(written->home), placeOfThing(written->work),
                             placeOfThing(written->school), {}};
             for (const ScriptStep& step : written->day) script->day.push_back({step.leave, placeOfThing(step.thing)});
+            for (const auto& day : written->later) {
+                auto& steps = script->later.emplace_back();
+                for (const ScriptStep& step : day) steps.push_back({step.leave, placeOfThing(step.thing)});
+            }
         }
         const std::uint8_t type =
             appendRoute(config_, *types_, ground, id, waypoints_, activities_, jobs_[id] ? &*jobs_[id] : nullptr,

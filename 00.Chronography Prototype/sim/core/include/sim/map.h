@@ -42,13 +42,15 @@ struct CastMember {
     int home = -1, work = -1, school = -1;  // indices into things
     std::optional<Position> position;       // at work
     std::vector<ScriptStep> day;            // empty: a day drawn from the occupation
+    std::vector<std::vector<ScriptStep>> later;  // the days after it; one not written is like the first
     std::vector<int> friends;               // indices into the cast
 };
 
 // Something a level has happen in its loop.
 struct LevelEvent {
     std::uint8_t kind = 0;    // an IncidentKind
-    std::uint16_t at = 0;     // thousandths of the loop
+    std::uint16_t at = 0;     // thousandths of its day
+    std::uint8_t day = 0;     // 0 the first; one beyond the days played does not happen
     int who = -1;             // index into the cast: a car, or the one it is about
     int thing = -1;           // index into things: where
 };

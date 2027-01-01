@@ -192,11 +192,12 @@ void profile(std::uint32_t count) {
 // The hardest the simulation gets: twenty Echoes that all blast on the same tick, then the
 // same with a blast over the whole map. Returns false if a tick went over its 33 ms.
 bool stress(std::uint32_t count, std::uint32_t map, std::shared_ptr<const sim::Taxonomy> types = nullptr,
-            const char* label = "") {
+            const char* label = "", std::uint32_t days = 1) {
     constexpr double kBudgetMs = 1000.0 / sim::kTicksPerSecond;
     sim::SimConfig config{count, 60, 1, 200};
     config.routine = sim::kStressRoutine;  // everyone on the move: harder than a day
     config.map = map;
+    config.days = days;
     std::unique_ptr<sim::Simulation> built;
     if (!types) types = sim::Taxonomy::builtin();
     const double build = timed([&] { built = std::make_unique<sim::Simulation>(config, types); });
@@ -295,7 +296,8 @@ int main(int argc, char** argv) {
         }
         bool holds = true;
         const auto base = sim::Taxonomy::builtin();
-        const auto run = [&](const std::vector<std::string>& texts, std::uint32_t count, const char* label) {
+        const auto run = [&](const std::vector<std::string>& texts, std::uint32_t count, const char* label,
+                             std::uint32_t days = 1) {
             std::string error;
             const auto types = sim::Taxonomy::withLevels(*base, texts, error);
             if (!error.empty()) {
@@ -303,11 +305,15 @@ int main(int argc, char** argv) {
                 holds = false;
             }
             for (auto map = static_cast<std::uint32_t>(base->maps().size()) + 1; map <= types->maps().size(); ++map) {
-                holds = stress(count, map, types, label) && holds;
+                holds = stress(count, map, types, label, days) && holds;
             }
         };
         run(written, 200, " as written");
         for (int i = 3; i < argc; ++i) run(ground, static_cast<std::uint32_t>(std::strtoul(argv[i], nullptr, 10)), " with a crowd");
+        run(written, 200, " as written, 3 days", sim::kMaxDays);
+        for (int i = 3; i < argc; ++i) {
+            run(ground, static_cast<std::uint32_t>(std::strtoul(argv[i], nullptr, 10)), " with a crowd, 3 days", sim::kMaxDays);
+        }
         return holds ? 0 : 1;
     }
     // Every predefined map at one size.

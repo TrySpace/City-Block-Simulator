@@ -332,7 +332,7 @@ struct Day {
         if (chapter.tick >= until) return;
         // The day starts and ends in the bedroom (`home`): breakfast in the kitchen before
         // going out, the living room for the rest of the time at home.
-        const bool morning = chapter.tick == 0, night = until == chapter.length;
+        const bool morning = chapter.tick == 0, night = until == chapter.length;  // of each day
         if (morning) {
             stay(home, until * 7 / 10, why);
             moveTo(chamber(homePlace, RoomKind::Kitchen, id), why);
@@ -420,7 +420,10 @@ struct Day {
     }
 
     // A day as a level writes it: from place to place at the times given.
-    void follow(const Script& written) {
+    void follow(const Script& written, std::size_t dayNumber) {
+        const auto& steps = dayNumber > 0 && dayNumber - 1 < written.later.size() && !written.later[dayNumber - 1].empty()
+                                ? written.later[dayNumber - 1]
+                                : written.day;
         const auto whatAt = [&](int place) {
             if (place < 0) return Activity::AtHome;
             if (place == written.work) return Activity::Working;
@@ -428,10 +431,10 @@ struct Day {
             const Role role = types[ground.places[static_cast<std::size_t>(place)].type].role;
             return role == Role::Shop ? Activity::Shopping : Activity::FreeTime;
         };
-        stayHome(at(written.day.front().leave), Activity::AtHome);
-        for (std::size_t s = 0; s < written.day.size(); ++s) {
-            const int place = written.day[s].place;
-            const std::uint32_t until = s + 1 < written.day.size() ? at(written.day[s + 1].leave) : chapter.length;
+        stayHome(at(steps.front().leave), Activity::AtHome);
+        for (std::size_t s = 0; s < steps.size(); ++s) {
+            const int place = steps[s].place;
+            const std::uint32_t until = s + 1 < steps.size() ? at(steps[s + 1].leave) : chapter.length;
             if (place < 0 || place == homePlace) {
                 goHome();
                 stayHome(until, Activity::AtHome);
@@ -441,7 +444,7 @@ struct Day {
         }
         goHome();
         stayHome(chapter.length, Activity::AtHome);
-        if (chapter.tick < chapter.length || out().back().tick != chapter.length) chapter.end();
+        if (chapter.tick < chapter.length || out().back().tick != chapter.start + chapter.length) chapter.end();
     }
 
     void live(const TypeInfo& type) {
@@ -472,7 +475,7 @@ struct Day {
         }
         goHome();
         stayHome(chapter.length, Activity::AtHome);
-        if (chapter.tick < chapter.length || out().back().tick != chapter.length) chapter.end();
+        if (chapter.tick < chapter.length || out().back().tick != chapter.start + chapter.length) chapter.end();
     }
     std::vector<Waypoint>& out() { return chapter.out; }
 };
@@ -714,7 +717,8 @@ std::uint8_t appendRoute(const SimConfig& config, const Taxonomy& types, const G
                          const Script* script) {
     Random random = streamOf(config, id);
 
-    const std::uint32_t loopTicks = config.loopSeconds * kTicksPerSecond;
+    const std::uint32_t dayTicks = config.loopSeconds * kTicksPerSecond;
+    const std::uint32_t loopTicks = dayTicks * config.days;
     const std::int32_t mapSize = config.mapSizeMetres * 1000;
     Vec3i home{random.between(0, mapSize), random.between(0, mapSize), 0};
 
@@ -789,11 +793,13 @@ std::uint8_t appendRoute(const SimConfig& config, const Taxonomy& types, const G
     out.push_back({0, home});
     activity.push_back(Activity::AtHome);
     if (person && daily) {
-        Chapter chapter{out, activity, 0, loopTicks, home, speed, &ground, ground.nav, homeAnchor};
-        Day day{chapter, random, types, ground, house, speed, habit, id, job, homePlace, script};
-        if (!script) day.live(type);
-        else if (!script->day.empty()) day.follow(*script);
-        else day.live(type);
+        // Day after day, each from home and back; the draws go on, so no two are quite alike.
+        for (std::uint32_t d = 0; d < config.days; ++d) {
+            Chapter chapter{out, activity, d * dayTicks, dayTicks, home, speed, &ground, ground.nav, homeAnchor};
+            Day day{chapter, random, types, ground, house, speed, habit, id, job, homePlace, script};
+            if (script && !script->day.empty()) day.follow(*script, d);
+            else day.live(type);
+        }
         return number;
     }
     if (person || type.movement == Movement::Wander) {

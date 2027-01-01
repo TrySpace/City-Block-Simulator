@@ -25,11 +25,14 @@ void Simulation::makeIncidents() {
         return;
     }
     Random random(config_.seed ^ 0x1C1DE2754E7A11ULL);
-    // A time, as a share of the loop in permille.
-    const auto at = [&](int low, int high) {
+    // Every day has its own; a time is a share of the day in permille.
+    const std::uint32_t dayTicks = config_.loopSeconds * kTicksPerSecond;
+    std::uint32_t dawn = 0;  // of the day being filled
+    const auto span = [&](int low, int high) {
         const auto permille = static_cast<std::uint64_t>(random.between(low, high));
-        return static_cast<std::uint32_t>(std::max<std::uint64_t>(1, loopTicks_ * permille / 1000));
+        return static_cast<std::uint32_t>(std::max<std::uint64_t>(1, std::uint64_t{dayTicks} * permille / 1000));
     };
+    const auto at = [&](int low, int high) { return dawn + span(low, high); };
     const auto planned = [&](std::size_t i, std::uint32_t tick) { return plannedPosition(i, tick); };
     // Who the plan has within reach of a spot, on its floor.
     const auto around = [&](const Vec3i& where, std::int64_t reach, std::uint32_t tick) {
@@ -59,6 +62,9 @@ void Simulation::makeIncidents() {
         }
         return best;
     };
+
+    for (std::uint32_t day = 0; day < config_.days; ++day) {
+    dawn = day * dayTicks;
 
     // A car runs someone over: the one with the most people near it at the time.
     const std::uint8_t car = types_->find("car");
@@ -91,11 +97,11 @@ void Simulation::makeIncidents() {
         auto eaters = around(room.centre, reach, lunchAt);
         if (eaters.size() > kMostSick) eaters.resize(kMostSick);
         // It shows a while after the meal.
-        incidents_.push_back({std::min(loopTicks_ - 1, lunchAt + at(40, 60)), IncidentKind::FoodPoisoning,
+        incidents_.push_back({std::min(loopTicks_ - 1, lunchAt + span(40, 60)), IncidentKind::FoodPoisoning,
                               room.centre, reach, place, kNobody, std::move(eaters)});
     }
 
-    if (people.empty()) return;
+    if (people.empty()) continue;
     const auto someone = [&] { return people[random.next() % people.size()]; };
 
     // Someone collapses, wherever they are.
@@ -105,6 +111,7 @@ void Simulation::makeIncidents() {
     // Someone gets a phone call they did not want, and goes home.
     const std::uint32_t callAt = at(150, 250), called = someone();
     incidents_.push_back({callAt, IncidentKind::BadNews, planned(called, callAt), 0, -1, called, {called}});
+    }
 
     std::stable_sort(incidents_.begin(), incidents_.end(),
                      [](const Incident& a, const Incident& b) { return a.tick < b.tick; });
@@ -114,8 +121,10 @@ void Simulation::makeIncidents() {
 void Simulation::writtenIncidents() {
     for (const LevelEvent& event : map()->events) {
         const auto kind = static_cast<IncidentKind>(event.kind);
+        if (event.day >= config_.days) continue;
+        const std::uint64_t dayTicks = config_.loopSeconds * kTicksPerSecond;
         const auto tick = static_cast<std::uint32_t>(
-            std::clamp<std::uint64_t>(std::uint64_t{loopTicks_} * event.at / 1000, 1, loopTicks_ - 1));
+            std::clamp<std::uint64_t>(dayTicks * event.day + dayTicks * event.at / 1000, 1, loopTicks_ - 1));
         const int place = placeOfThing(event.thing);
         const std::uint32_t subject = event.who < 0 ? kNobody : static_cast<std::uint32_t>(event.who);
         Incident incident{tick, kind, {}, 0, place, subject, {}};

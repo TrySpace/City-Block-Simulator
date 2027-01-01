@@ -57,11 +57,12 @@ struct Script {
         int place = -1;           // -1: home
     };
     std::vector<Step> day;
+    std::vector<std::vector<Step>> later;  // the second and third day, where written
 };
 
 // Appends the planned route of entity `id` to `out` and returns its type. `activity` gets one
 // entry per waypoint: what the entity is about from there to the next one.
-// The route starts at tick 0, ends at tick loopSeconds * kTicksPerSecond on the same
+// The route starts at tick 0, ends at tick loopSeconds * days * kTicksPerSecond on the same
 // position (so the loop closes without a jump), and has strictly increasing ticks.
 // It depends only on the seed, map, loop length and id, not on how many entities exist.
 std::uint8_t appendRoute(const SimConfig& config, const Taxonomy& types, const Ground& ground,

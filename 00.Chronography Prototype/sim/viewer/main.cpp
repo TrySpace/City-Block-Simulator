@@ -345,7 +345,9 @@ const SDL_Color kRelatedColour{140, 255, 150, 255};
 // How many times their size seen from far off dots and symbols are at this view. Close up a
 // dot of the default size stands for someone 0.8 m across, and grows and shrinks with the map;
 // further out it stays the size set, to be seen at all.
-float growthOf(float pixelsPerMillimetre) { return std::max(1.0f, 400 * pixelsPerMillimetre / mapPx(3)); }
+// gIconShrink holds them back a little the further the map is zoomed in.
+float gIconShrink = 1;
+float growthOf(float pixelsPerMillimetre) { return std::max(1.0f, 400 * pixelsPerMillimetre / mapPx(3) * gIconShrink); }
 // What is written beside the mouse for someone or something on the map.
 std::string entityLabel(const sim::Simulation& sim, std::size_t i) {
     const std::string name = sim.nameOf(i);
@@ -895,7 +897,7 @@ void drawThings(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, 
                 const std::int32_t across = thing.shape == sim::Shape::Box ? 2 * std::min(thing.half.x, thing.half.y)
                                                                            : 2 * thing.radius;
                 const float fits = static_cast<float>(building ? across : std::max(across, 2000)) * view.pixelsPerMillimetre;
-                const float size = symbolSize(std::max(building ? 0.8f * fits : fits, mapPx(14)));
+                const float size = symbolSize(std::max((building ? 0.8f * fits : fits) * gIconShrink, mapPx(14)));
                 // A large one is seen through, so that who is inside stays in sight.
                 float alpha = static_cast<float>(std::min(255, colour.a * 3));
                 if (building) {
@@ -1168,9 +1170,13 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
         for (const int site : *paths.crowdSites) outline(site, {255, 255, 255, 255});
     }
     if (paths.crowd) {
-        SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+        // At full strength and larger, ringed twice: to be found at a glance, also among faded ones.
         for (const std::size_t i : *paths.crowd) {
-            if (i < sim.entities().size()) drawCircle(renderer, view.toScreen(sim.positions()[i]), r + mapPx(4));
+            if (i >= sim.entities().size()) continue;
+            SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+            drawEntity(i, r * 1.5f, kFull);
+            SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+            for (const float grow : {5.0f, 6.0f, 7.0f}) drawCircle(renderer, view.toScreen(sim.positions()[i]), r + mapPx(grow));
         }
     }
     if (paths.hoveredSite != paths.selectedSite) outline(paths.hoveredSite, {255, 255, 255, 255});
@@ -1686,6 +1692,7 @@ struct Inspect {
     const std::vector<std::uint32_t>& affected;  // per entity, the tick something first changed it
     int hoverStop = -1;  // for screenshots
     bool hoverFirst = false;  // likewise: as if the first list were hovered
+    int* coming = nullptr;    // which group on its way is hovered: 1 next, 2 later
 
     void choose(std::size_t entity) const {
         if (followable(sim, entity)) selected = entity;
@@ -2010,8 +2017,9 @@ void siteProfile(const sim::Simulation& sim, const Inspect& look, SiteRegulars& 
             const bool open = ImGui::TreeNodeEx("list", who.size() <= 8 ? ImGuiTreeNodeFlags_DefaultOpen : 0,
                                                 "%s (%zu)", name, who.size());
             ImGui::PopStyleColor();
-            if (ImGui::IsItemHovered()) {
+            if (ImGui::IsItemHovered() || (look.hoverFirst && look.crowd.empty())) {  // all of them, and their ways
                 for (const viewer::Comer& comer : who) look.crowd.push_back(comer.entity);
+                if (look.coming) *look.coming = &who == &look.comers.next ? 1 : 2;
             }
             if (open) {
                 const bool boxed = beginList("##comers", who.size());
@@ -2307,6 +2315,9 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
         ImGui::SliderInt("Focused path width", &draft.focusPathWidth, 1, 12);
         ImGui::PopItemWidth();
         ImGui::Checkbox("Symbols when zoomed in", &draft.mapIcons);
+        ImGui::SetNextItemWidth(ui(170));
+        ImGui::SliderInt("Symbol shrink", &draft.iconShrink, 0, 60, "%d%%", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SetItemTooltip("How much slower than the map dots and symbols grow as you zoom in. 0: in proportion.");
         ImGui::Checkbox("Mark the followed one's buildings", &draft.relatedBuildings);
         ImGui::Checkbox("Labelled dotted lines to them", &draft.relatedLines);
         ImGui::TextDisabled("Planned paths of:");
@@ -2332,6 +2343,7 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
             draft.movingPaths = defaults.movingPaths;
             draft.echoPaths = defaults.echoPaths;
             draft.wholePaths = defaults.wholePaths;
+            draft.iconShrink = defaults.iconShrink;
             draft.vsync = defaults.vsync;
         }
     }
@@ -2406,11 +2418,15 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
         entered |= presets("entities", kCounts, draft.sim.entityCount);
         ImGui::EndDisabled();
 
-        ImGui::InputScalar("Loop (s)", ImGuiDataType_U32, &draft.sim.loopSeconds);
+        ImGui::InputScalar("Day (s)", ImGuiDataType_U32, &draft.sim.loopSeconds);
         noteEnter();
         static constexpr std::pair<const char*, std::uint32_t> kLoops[] = {
             {"10 s", 10}, {"60 s", 60}, {"5 min", 300}, {"15 min", 900}, {"30 min", 1800}};
         entered |= presets("loop", kLoops, draft.sim.loopSeconds);
+        const std::uint32_t one = 1, most = sim::kMaxDays;
+        ImGui::SliderScalar("Days", ImGuiDataType_U32, &draft.sim.days, &one, &most, "%u", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SetItemTooltip("In-game days before the loop starts again, each as long as above. Restarts the world.");
+        entered |= ImGui::IsItemDeactivatedAfterEdit();
 
         ImGui::BeginDisabled(draft.sim.map != 0 && draft.sim.map != sim::kRandomMap);
         ImGui::InputScalar("Size (m)", ImGuiDataType_S32, &draft.sim.mapSizeMetres);
@@ -2624,9 +2640,13 @@ Transport timeBar(const sim::Simulation& sim, bool& paused, int& speed, float x,
     ImGui::SetNextItemWidth(ui(90));
     ImGui::SliderInt("##speed", &speed, 1, 32, "speed %dx", ImGuiSliderFlags_Logarithmic);
     ImGui::SameLine(0, ui(16));
-    ImGui::Text("%.2f / %u s    tick %u / %u    loop %u", static_cast<double>(now) / kSecond,
-                sim.config().loopSeconds, now, total, sim.loopsCompleted() + 1);
-
+    const std::uint32_t days = sim.config().days, allSeconds = sim.config().loopSeconds * days;
+    if (days > 1) {  // first, so that a narrow window does not cut it off
+        ImGui::Text("day %u/%u", now / (total / days) + 1, days);
+        ImGui::SameLine(0, ui(12));
+    }
+    ImGui::Text("%.2f / %u s    tick %u / %u    loop %u", static_cast<double>(now) / kSecond, allSeconds, now, total,
+                sim.loopsCompleted() + 1);
     const ImVec2 at = ImGui::GetCursorScreenPos();
     const ImVec2 size{std::max(ui(50), ImGui::GetContentRegionAvail().x), ui(54)};
     ImGui::InvisibleButton("bar", size);
@@ -2658,7 +2678,7 @@ Transport timeBar(const sim::Simulation& sim, bool& paused, int& speed, float x,
         }
     }
     const bool everySecond = xAt(kSecond) - at.x >= ui(4);
-    for (std::uint32_t second = 0; second <= sim.config().loopSeconds; ++second) {
+    for (std::uint32_t second = 0; second <= allSeconds; ++second) {
         const bool labelled = second % every == 0;
         if (!labelled && !everySecond) continue;
         const float px = xAt(second * kSecond);
@@ -2671,6 +2691,16 @@ Transport timeBar(const sim::Simulation& sim, bool& paused, int& speed, float x,
         draw->AddText({px + ui(2), barBottom + ui(2)}, IM_COL32(140, 140, 150, 255), text);
     }
 
+    // Where each later day begins.
+    for (std::uint32_t day = 1; day < days; ++day) {
+        const float px = xAt(total / days * day);
+        draw->AddLine({px, at.y}, {px, barBottom}, IM_COL32(255, 230, 90, 255), ui(2));
+        char text[16];
+        std::snprintf(text, sizeof text, "Day %u", day + 1);
+        const ImVec2 room = ImGui::CalcTextSize(text);
+        draw->AddRectFilled({px + ui(3), barTop + ui(3)}, {px + ui(7) + room.x, barTop + ui(3) + room.y}, IM_COL32(20, 22, 28, 220));
+        draw->AddText({px + ui(5), barTop + ui(3)}, IM_COL32(255, 230, 90, 255), text);
+    }
     const auto mark = [&](const sim::Track& track) {
         for (const sim::Command& command : track.commands) {
             if (!command.touchesWorld()) continue;
@@ -3204,6 +3234,7 @@ int run(const Options& options) {
             chargeStart = 0;
         }
 
+        gIconShrink = std::pow(camera.zoom, -static_cast<float>(active.iconShrink) / 100);
         // What is under the mouse, on the map or (set by a list) in a list row.
         std::optional<std::size_t> hovered;
         int hoveredSite = -1;
@@ -3354,11 +3385,12 @@ int run(const Options& options) {
         crowd.clear();
         crowdSites.clear();
         int listedEvent = -1;  // under the mouse in the list
+        int hoverComing = 0;
         const Inspect look{*simulation, selected, object, selectedSite, hovered,   hoveredSite, spot,
                            litSite,   picked,       command,   crowd,       crowdSites,
                            simulation->types(), comers,       draft,      pickedEvent,
                            listedEvent, markedEvent, showHappened, affected, options.hoverStop,
-                           options.hoverList};
+                           options.hoverList, &hoverComing};
         const PanelResult panel = sidePanel(*simulation, draft, active, defaults, look, regulars, reveal, timings, recovered,
                                             camera.zoom, sessionNote, static_cast<float>(width) - kPanelWidth,
                                             static_cast<float>(height), icons);
@@ -3429,7 +3461,7 @@ int run(const Options& options) {
                  showHappened ? Filter{} : picked, active.creaturePaths,
                  active.movingPaths, selectedSite, hoveredSite, spot, &crowd, &crowdSites,
                  mapPx(static_cast<float>(active.focusDotSize)) * growth, mapPx(static_cast<float>(active.focusPathWidth)),
-                 &comers, active.comingNext, active.comingLater, showHappened,
+                 &comers, active.comingNext || hoverComing == 1, active.comingLater || hoverComing == 2, showHappened,
                  symbols && camera.zoom > 1.01f && view.pixelsPerMillimetre * 1000 >= mapPx(kIconScale) ? &icons : nullptr,
                  symbols ? &icons : nullptr, growth, object, active.relatedBuildings, active.relatedLines,
                  active.wholePaths});
@@ -3460,6 +3492,7 @@ int run(const Options& options) {
         active.playerSpeed = draft.playerSpeed;
         active.echoPaths = draft.echoPaths;
         active.wholePaths = draft.wholePaths;
+        active.iconShrink = draft.iconShrink;
         active.allPaths = draft.allPaths;
         active.creaturePaths = draft.creaturePaths;
         active.movingPaths = draft.movingPaths;
@@ -3509,7 +3542,7 @@ int run(const Options& options) {
             SDL_SetRenderVSync(renderer, active.vsync ? 1 : 0);
             if (panel.reset || next.sim.seed != old.sim.seed || next.sim.mapSizeMetres != old.sim.mapSizeMetres ||
                 next.sim.map != old.sim.map || next.sim.routine != old.sim.routine ||
-                next.sim.events != old.sim.events) {
+                next.sim.events != old.sim.events || next.sim.days != old.sim.days) {
                 if (!(next.sim == old.sim)) {
                     restart(active.sim);
                     restarted = true;
@@ -3537,6 +3570,7 @@ int run(const Options& options) {
         } else if (panel.scenario) {
             sim::SimConfig config = active.sim;
             config.loopSeconds = viewer::kScenarioSeconds;
+            config.days = 1;
             config.events = 0;  // a scenario shows its own events only
             restart(config);
         }

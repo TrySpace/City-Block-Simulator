@@ -11,7 +11,7 @@ namespace {
 using Bytes = std::vector<std::uint8_t>;
 
 constexpr std::uint32_t kMagic = 0x53524843;  // "CHRS"
-constexpr std::uint32_t kFormat = 7;
+constexpr std::uint32_t kFormat = 8;
 
 // Integers are written little-endian, byte by byte, so the file does not depend on the machine.
 template <typename T>
@@ -249,6 +249,7 @@ std::optional<std::size_t> writeSession(const std::filesystem::path& file, const
     put(out, data.config.map);
     put(out, data.config.routine);
     put(out, data.config.events);
+    put(out, data.config.days);
     put(out, data.loopsCompleted);
     put(out, data.tick);
     const Bytes inputs = encodeInputs(data.echoes, data.live);
@@ -310,6 +311,7 @@ std::optional<Session> loadSession(const std::filesystem::path& file, std::strin
     session.config.map = in.get<std::uint32_t>();
     session.config.routine = in.get<std::uint32_t>();
     session.config.events = in.get<std::uint32_t>();
+    session.config.days = in.get<std::uint32_t>();
     session.loopsCompleted = in.get<std::uint32_t>();
     session.tick = in.get<std::uint32_t>();
     const std::size_t echoes = in.count(16);
@@ -317,7 +319,7 @@ std::optional<Session> loadSession(const std::filesystem::path& file, std::strin
     session.live = getTrack(in);
     const std::size_t baselineSize = in.count(1);
     if (in.failed || !(sim::clamped(session.config) == session.config) ||
-        session.tick >= session.config.loopSeconds * sim::kTicksPerSecond) {
+        session.tick >= session.config.loopSeconds * session.config.days * sim::kTicksPerSecond) {
         error = "the file is damaged";
         return std::nullopt;
     }

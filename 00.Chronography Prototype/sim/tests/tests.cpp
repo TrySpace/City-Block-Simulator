@@ -536,7 +536,8 @@ void levelsWork() {
             CHECK(open);
         }
         CHECK(s.config().seed == level.seed);
-        CHECK(s.incidents().size() == level.events.size());
+        CHECK(s.incidents().size() == static_cast<std::size_t>(std::count_if(level.events.begin(), level.events.end(),
+                                                                     [](const sim::LevelEvent& e) { return e.day == 0; })));
         // Every written event has someone in it, or it would show nothing.
         for (const sim::Incident& incident : s.incidents()) {
             std::printf("  event %d: %zu in it\n", static_cast<int>(incident.kind), incident.involved.size());
@@ -562,6 +563,42 @@ void levelsWork() {
         CHECK(s.mismatches() == 0);
         std::printf("%s: %zu in it, loop checksum %016llx\n", level.name.c_str(), s.entities().size(),
                     static_cast<unsigned long long>(*s.lastLoopChecksum()));
+
+        // Three days: the first is the one-day loop again, the later ones have lives and events of their own.
+        sim::SimConfig longer = config;
+        longer.days = 3;
+        sim::Simulation three(longer, types);
+        const std::uint32_t day = s.loopTicks();
+        CHECK(three.loopTicks() == 3 * day);
+        bool sameFirst = true, differs = false;
+        for (std::size_t i = 0; i < three.entities().size(); ++i) {
+            const auto route = three.routeOf(i), first = s.routeOf(i);
+            CHECK(route.back().tick == 3 * day && route.front().position == route.back().position);
+            if (three.entities()[i].kind != sim::EntityKind::Npc) continue;
+            for (std::size_t w = 0; w < first.size(); ++w) sameFirst = sameFirst && route[w].tick == first[w].tick;
+            differs = differs || route.size() != 3 * first.size() - 2;
+        }
+        CHECK(sameFirst && differs);
+        std::size_t later = 0;
+        for (const sim::Incident& incident : three.incidents()) {
+            if (incident.tick < day) continue;
+            ++later;
+            CHECK(!incident.involved.empty());
+        }
+        CHECK(later >= 2);
+        std::vector<std::uint64_t> then{three.stateChecksum()};
+        while (three.tick() + 1 < three.loopTicks()) {
+            three.step();
+            then.push_back(three.stateChecksum());
+        }
+        for (const std::uint32_t tick : {100u, 7000u, 3700u, 10500u, 3700u}) {
+            three.seekTo(tick);
+            CHECK(three.stateChecksum() == then[tick]);
+        }
+        three.seekTo(three.loopTicks() - 1);
+        do three.step();
+        while (three.tick() != 0);
+        CHECK(three.mismatches() == 0);
     }
 }
 
