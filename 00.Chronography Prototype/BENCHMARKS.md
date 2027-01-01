@@ -78,3 +78,21 @@ viewer 1000, random layout: average frame 4.42 ms, 99th percentile 10.68 ms, wor
 viewer 2000, obstacle course: average frame 5.59 ms, 99th percentile 11.46 ms, worst 29.81 ms, holds
 viewer 2000, random layout: average frame 6.98 ms, 99th percentile 11.2 ms, worst 51.75 ms, holds
 ```
+
+## 0.15, 2027-01-01, AMD Ryzen 5 1600 Six-Core Processor
+```
+core 1000, open ground: build 8 ms, worst tick 1.78 ms (budget 33.3), worst skip 5 ms, mismatches 0, holds
+core 10000, open ground: build 39 ms, worst tick 19.06 ms (budget 33.3), worst skip 40 ms, mismatches 0, holds
+core 1000, Obstacle course: build 1185 ms, worst tick 11.85 ms (budget 33.3), worst skip 22 ms, mismatches 0, holds
+core 2000, Obstacle course: build 1735 ms, worst tick 39.22 ms (budget 33.3), worst skip 76 ms, mismatches 0, BUCKLES
+core 1000, Random layout: build 1971 ms, worst tick 13.94 ms (budget 33.3), worst skip 25 ms, mismatches 0, holds
+core 2000, Random layout: build 2868 ms, worst tick 32.09 ms (budget 33.3), worst skip 57 ms, mismatches 0, holds
+viewer 1000, open ground: average frame 1.89 ms, 99th percentile 3.99 ms, worst 64.82 ms, holds
+viewer 10000, open ground: average frame 13.59 ms, 99th percentile 30.63 ms, worst 50.94 ms, holds
+viewer 1000, obstacle course: average frame 4.57 ms, 99th percentile 21.73 ms, worst 49.39 ms, holds
+viewer 1000, random layout: average frame 4.37 ms, 99th percentile 9.81 ms, worst 26.09 ms, holds
+viewer 2000, obstacle course: average frame 5.72 ms, 99th percentile 8.7 ms, worst 30.17 ms, holds
+viewer 2000, random layout: average frame 7.57 ms, 99th percentile 10.06 ms, worst 51.59 ms, holds
+```
+
+Note on 0.15: the one BUCKLES above (core 2000, obstacle course, 39 ms) did not come back in three more runs (21, 22, 26 ms); the simulation is unchanged from 0.14.

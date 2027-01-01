@@ -218,6 +218,11 @@ constexpr MoodStyle kMoodStyles[] = {{sim::kShaken, "shaken", {255, 225, 90, 255
 constexpr const char* kActivityNames[sim::kActivityCount] = {"at home", "working", "studying", "shopping",
                                                              "free time"};
 
+const char* nameOf(sim::Condition condition) {
+    static constexpr const char* kNames[] = {"healthy", "injured", "dead"};
+    return kNames[static_cast<int>(condition)];
+}
+
 // The symbol of a building, by what it is for.
 const viewer::Pattern& placeMark(sim::Role role) {
     static const viewer::Pattern marks[sim::kRoleCount] = {
@@ -244,17 +249,20 @@ struct Filter {
     friend bool operator==(const Filter&, const Filter&) = default;
     bool active() const { return !picks.empty(); }
     bool has(const Pick& pick) const { return std::find(picks.begin(), picks.end(), pick) != picks.end(); }
-    // Picking again takes it off; another pick of the same group replaces it.
+    // Picking again takes it off. Picks of one kind widen the selection (either), picks of
+    // different kinds narrow it (both).
     void toggle(const Pick& pick) {
-        const bool had = has(pick);
-        std::erase_if(picks, [&](const Pick& p) { return p.group() == pick.group(); });
-        if (!had) picks.push_back(pick);
+        if (std::erase(picks, pick) == 0) picks.push_back(pick);
     }
-    const Pick* what() const {  // the pick that says what is meant, if any
+    // True if the picks speak only of types and one of them takes in this one: then the
+    // buildings and things of that type are part of the selection.
+    bool covers(const sim::Taxonomy& types, std::uint8_t type) const {
+        bool any = false;
         for (const Pick& pick : picks) {
-            if (pick.group() == 0) return &pick;
+            if (pick.by != By::Type) return false;
+            any = any || types.isA(type, static_cast<std::uint8_t>(pick.value));
         }
-        return nullptr;
+        return any;
     }
 };
 
@@ -276,8 +284,60 @@ bool matches(const sim::Simulation& sim, std::size_t i, const Pick& pick) {
     return true;
 }
 bool matches(const sim::Simulation& sim, std::size_t i, const Filter& filter) {
-    return std::all_of(filter.picks.begin(), filter.picks.end(),
-                       [&](const Pick& pick) { return matches(sim, i, pick); });
+    // Every kind that was picked from has to be met by one of its picks.
+    return std::all_of(filter.picks.begin(), filter.picks.end(), [&](const Pick& pick) {
+        return std::any_of(filter.picks.begin(), filter.picks.end(), [&](const Pick& other) {
+            return other.group() == pick.group() && matches(sim, i, other);
+        });
+    });
+}
+
+std::string pickName(const sim::Simulation& sim, const Pick& pick) {
+    switch (pick.by) {
+        case By::Type: return sim.types()[static_cast<std::uint8_t>(pick.value)].name;
+        case By::Variant:
+            return sim.types()[static_cast<std::uint8_t>(pick.value)].variants[static_cast<std::size_t>(pick.variant)];
+        case By::Avatar:
+            return pick.value + 1 == static_cast<int>(sim.avatars().size()) ? "Present you"
+                                                                            : "Echo " + std::to_string(pick.value + 1);
+        case By::Condition: return nameOf(static_cast<sim::Condition>(pick.value));
+        case By::State: return styleOf(static_cast<sim::EntityState>(pick.value)).name;
+        case By::Mood:
+            for (const MoodStyle& style : kMoodStyles) {
+                if (style.mood == pick.value) return style.name;
+            }
+            break;
+        case By::Activity: return kActivityNames[pick.value];
+    }
+    return "?";
+}
+
+// What is picked, as tags that can be taken off one by one: picks of one kind are joined by
+// "or", the kinds by "and".
+void selectionTags(const sim::Simulation& sim, Filter& filter) {
+    std::vector<Pick> picks = filter.picks;
+    std::stable_sort(picks.begin(), picks.end(), [](const Pick& a, const Pick& b) { return a.group() < b.group(); });
+    const float edge = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
+    const float gap = ImGui::GetStyle().ItemSpacing.x;
+    for (std::size_t i = 0; i < picks.size(); ++i) {
+        const std::string text = pickName(sim, picks[i]) + "  x";
+        const char* joint = i == 0 ? nullptr : picks[i].group() == picks[i - 1].group() ? "or" : "and";
+        const float wide = ImGui::CalcTextSize(text.c_str()).x + 2 * ImGui::GetStyle().FramePadding.x +
+                           (joint ? ImGui::CalcTextSize(joint).x + gap : 0);
+        if (i != 0 && ImGui::GetItemRectMax().x + gap + wide < edge) ImGui::SameLine();
+        if (joint) {
+            ImGui::TextDisabled("%s", joint);
+            ImGui::SameLine();
+        }
+        ImGui::PushID(static_cast<int>(i));
+        if (ImGui::SmallButton(text.c_str())) filter.toggle(picks[i]);
+        ImGui::SetItemTooltip("Take this off the selection");
+        ImGui::PopID();
+    }
+    if (picks.size() > 1) {
+        if (ImGui::GetItemRectMax().x + gap + 70 < edge) ImGui::SameLine();
+        if (ImGui::SmallButton("clear all")) filter = {};
+    }
 }
 
 void drawPattern(SDL_Renderer* renderer, const viewer::Pattern& pattern, SDL_FPoint c, float radius, SDL_Color colour) {
@@ -427,13 +487,13 @@ struct Paths {
     std::optional<sim::Vec3i> spot;  // a point looked at in the inspector
     const std::vector<std::size_t>* crowd = nullptr;  // everyone a hovered list stands for
     const std::vector<int>* crowdSites = nullptr;
+    float focusRadius = 6, focusWidth = 5;  // of the one entity looked at
 };
 
 // The ground of a predefined map: parks, roads and water first, then what stands on them.
 void drawThings(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, const sim::Simulation& sim,
                 const Filter& filter) {
     const sim::Taxonomy& types = sim.types();
-    const Pick* what = filter.what();
     static ThickLines lines;
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
     for (int layer = 0; layer < 3; ++layer) {
@@ -452,8 +512,7 @@ void drawThings(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, 
             if (thing.floors) colour.a = 50;
             if (!here) colour.a = static_cast<Uint8>(colour.a / 3);
             if (filter.active()) {
-                const bool picked = filter.picks.size() == 1 && what && what->by == By::Type &&
-                                    types.isA(thing.type, static_cast<std::uint8_t>(what->value));
+                const bool picked = filter.covers(types, thing.type);
                 colour.a = picked ? (thing.floors ? 120 : 255) : static_cast<Uint8>(colour.a / 4);
             }
             if (thing.shape == sim::Shape::Box) {
@@ -544,9 +603,10 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
                                                                         : false;
             if (!wanted) continue;
             // With something to highlight, the affected routes are strong and the rest barely show.
-            const int shade = !paths.affected && !paths.filter.active() ? alpha
-                              : faded(i)                                  ? alpha / 3
-                                                                          : std::min(255, alpha * 4);
+            const int shade = faded(i)                                                  ? alpha / 3
+                              : selected                                                  ? alpha
+                              : !paths.affected && !paths.filter.active()                 ? alpha
+                                                                                          : std::min(255, alpha * 4);
             SDL_Color colour = kind == sim::EntityKind::Npc        ? SDL_Color{120, 200, 255, 255}
                                : kind == sim::EntityKind::Creature ? SDL_Color{130, 230, 130, 255}
                                                                    : SDL_Color{240, 170, 90, 255};
@@ -580,9 +640,7 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
         const sim::TypeInfo& type = sim.types()[place.type];
         const float size = type.role == sim::Role::Hospital ? 11.0f : 7.0f;
         SDL_Color colour = colourOf(type);
-        const Pick* what = paths.filter.what();
-        if (paths.filter.active() && !(paths.filter.picks.size() == 1 && what && what->by == By::Type &&
-                                       sim.types().isA(place.type, static_cast<std::uint8_t>(what->value)))) {
+        if (paths.filter.active() && !paths.filter.covers(sim.types(), place.type)) {
             colour.a = 45;
         }
         drawPattern(renderer, placeMark(type.role), view.toScreen(place.position), size, colour);
@@ -591,23 +649,23 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
         }
     }
     static const viewer::Pattern plus = viewer::plusMark(), cross = viewer::crossMark();
-    const float ring = std::max(r + 3.0f, 5.0f);
-    for (std::size_t i = 0; i < sim.entities().size(); ++i) {
+    // One entity and everything about it, at a size and strength of its own.
+    const auto drawEntity = [&](std::size_t i, float r, Uint8 strength) {
+        const float ring = std::max(r + 3.0f, 5.0f);
         const sim::Entity& entity = sim.entities()[i];
         const sim::Vec3i& position = sim.positions()[i];
         const bool dead = entity.condition == sim::Condition::Dead;
         SDL_Color colour = dead ? kDeadColour : colourOf(sim.types()[entity.type]);
-        const bool dim = faded(i) || elsewhere(position);
-        if (dim) colour.a = elsewhere(position) ? 28 : 45;
+        colour.a = elsewhere(position) ? std::min<Uint8>(strength, 28) : strength;
         // The marks around a faded entity fade with it.
-        const auto shade = [dim](SDL_Color mark) {
-            if (dim) mark.a = 45;
+        const auto shade = [&colour](SDL_Color mark) {
+            mark.a = colour.a;
             return mark;
         };
         dot(position, r, colour);
         if (dead) {
             drawPattern(renderer, cross, view.toScreen(position), ring, shade(kDeadMark));
-            continue;  // a dead body needs no further status
+            return;  // a dead body needs no further status
         }
         if (entity.condition == sim::Condition::Injured) {
             drawPattern(renderer, plus, view.toScreen(position), ring, shade(kInjuredMark));
@@ -629,6 +687,18 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
                 at.x += side + 1;
             }
         }
+    };
+    // Three levels: the one looked at stands out, what else was picked in the legend is a
+    // step back from it, and everything else is faded.
+    constexpr Uint8 kFull = 255, kPicked = 150, kRest = 45;
+    const std::optional<std::size_t> focus =
+        selected && *selected < sim.entities().size() ? selected : std::nullopt;
+    for (std::size_t i = 0; i < sim.entities().size(); ++i) {
+        if (focus == i) continue;
+        Uint8 strength = faded(i) ? kRest : kFull;
+        if (focus && strength == kFull) strength = paths.filter.active() ? kPicked : kRest + 20;
+        if (hovered == i) strength = kFull;
+        drawEntity(i, r, strength);
     }
 
     // The building or thing looked at: an outline, yellow when selected.
@@ -679,9 +749,11 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
         drawCircle(renderer, view.toScreen(sim.positions()[*hovered]), r + 10);
     }
     if (selected) {
-        drawPath(renderer, view, sim, *selected, {230, 205, 60, 255}, paths.width + 1);
+        drawPath(renderer, view, sim, *selected, {230, 205, 60, 255}, paths.focusWidth);
+        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+        drawEntity(*selected, paths.focusRadius, kFull);  // on top of its path and neighbours
         SDL_SetRenderDrawColor(renderer, 255, 230, 90, 255);
-        drawCircle(renderer, view.toScreen(sim.positions()[*selected]), r + 10);
+        drawCircle(renderer, view.toScreen(sim.positions()[*selected]), paths.focusRadius + 8);
     }
 
     // Echoes, then the live player on top.
@@ -764,10 +836,12 @@ public:
         const Counts counts = countAll(sim);
         const sim::Taxonomy& types = sim.types();
         if (filter.active()) {
-            if (ImGui::Button("Show everything")) filter = {};
+            selectionTags(sim, filter);
         } else {
-            ImGui::TextDisabled("One pick per group; groups combine.");
+            ImGui::TextDisabled("Click rows to select; several add up.");
         }
+        ImGui::Separator();
+        ImGui::BeginChild("tree");  // scrolls under the tags
 
         if (branch("You", "You and your Echoes", filter, std::nullopt, true)) {
             const auto avatars = sim.avatars().size();
@@ -820,6 +894,7 @@ public:
             }
             ImGui::TreePop();
         }
+        ImGui::EndChild();
         ImGui::End();
     }
 
@@ -898,37 +973,14 @@ private:
     }
 };
 
-// Which entities the list shows: everything, or the NPCs with one status.
-// Filters 1..10 are the EntityStates, then injured and dead.
-constexpr int kFilterAll = 0;
-constexpr int kStateCount = 10;
-constexpr int kFilterInjured = kStateCount + 1;
-constexpr int kFilterDead = kStateCount + 2;
-constexpr int kFilterCount = kStateCount + 3;
-
-bool passes(const sim::Entity& e, int filter) {
-    if (filter == kFilterAll) return true;
-    if (e.kind != sim::EntityKind::Npc) return false;
-    if (filter == kFilterDead) return e.condition == sim::Condition::Dead;
-    if (e.condition == sim::Condition::Dead) return false;  // the dead only appear under "dead"
-    if (filter == kFilterInjured) return e.condition == sim::Condition::Injured;
-    return static_cast<int>(e.state) == filter - 1;
-}
-
-const char* filterName(int filter) {
-    if (filter == kFilterAll) return "all";
-    if (filter == kFilterInjured) return "injured";
-    if (filter == kFilterDead) return "dead";
-    return statusStyles()[static_cast<std::size_t>(filter - 1)].name;
-}
-
 enum ListColumn { kColumnName, kColumnX, kColumnY, kColumnStatus };
 
 // What the list remembers between frames. The order is rebuilt a few times a second, not
 // every frame, so that rows can be clicked while entities move.
 struct ListView {
-    int filter = kFilterAll;
-    Filter picked;  // in the legend
+    bool selection = false;  // the Selection tab rather than All
+    Filter picked;           // in the legend
+    Filter seen;             // the legend's picks last frame, to notice a new one
     int column = kColumnName;
     bool descending = false;
     bool stale = true;
@@ -992,30 +1044,31 @@ void entityList(const sim::Simulation& sim, ListView& view, const Filter& picked
                 std::optional<std::size_t>& selected, std::optional<std::size_t>& hovered, float height) {
     beginPanel("Entities", 0, kListWidth, height - legendHeight(height));
 
-    // A tab for every status that at least one NPC has right now.
-    int counts[kFilterCount] = {};
-    for (const sim::Entity& e : sim.entities()) {
-        ++counts[kFilterAll];
-        if (e.kind != sim::EntityKind::Npc) continue;
-        if (e.condition == sim::Condition::Dead) {
-            ++counts[kFilterDead];
-            continue;
-        }
-        if (e.condition == sim::Condition::Injured) ++counts[kFilterInjured];
-        ++counts[1 + static_cast<int>(e.state)];
+    // A new pick in the legend brings up the Selection tab; dropping the last goes back.
+    std::optional<bool> show;
+    if (!(picked == view.seen)) show = picked.active();
+    view.seen = picked;
+    int chosen = 0;
+    if (picked.active()) {
+        for (std::size_t i = 0; i < sim.entities().size(); ++i) chosen += matches(sim, i, picked);
     }
-    int filter = kFilterAll;
-    if (ImGui::BeginTabBar("status", ImGuiTabBarFlags_TabListPopupButton | ImGuiTabBarFlags_FittingPolicyScroll)) {
-        for (int f = 0; f < kFilterCount; ++f) {
-            if (counts[f] == 0) continue;
-            char label[64];
-            std::snprintf(label, sizeof label, "%s %d###tab%d", filterName(f), counts[f], f);
-            if (ImGui::BeginTabItem(label)) {
-                filter = f;
-                ImGui::EndTabItem();
-            }
+    bool selection = view.selection;
+    if (ImGui::BeginTabBar("list")) {
+        char label[64];
+        std::snprintf(label, sizeof label, "All %zu###all", sim.entities().size());
+        if (ImGui::BeginTabItem(label, nullptr, show == false ? ImGuiTabItemFlags_SetSelected : 0)) {
+            selection = false;
+            ImGui::EndTabItem();
+        }
+        std::snprintf(label, sizeof label, "Selection %d###selection", chosen);
+        if (ImGui::BeginTabItem(label, nullptr, show == true ? ImGuiTabItemFlags_SetSelected : 0)) {
+            selection = true;
+            ImGui::EndTabItem();
         }
         ImGui::EndTabBar();
+    }
+    if (selection && !picked.active()) {
+        ImGui::TextWrapped("Nothing selected. Click rows in the legend below.");
     }
 
     constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_Sortable | ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg |
@@ -1037,12 +1090,12 @@ void entityList(const sim::Simulation& sim, ListView& view, const Filter& picked
             view.stale = true;
         }
         const Uint64 now = SDL_GetTicks();
-        if (view.stale || filter != view.filter || !(picked == view.picked) || now - view.builtAt > 250) {
+        if (view.stale || selection != view.selection || !(picked == view.picked) || now - view.builtAt > 250) {
             view.picked = picked;
-            view.filter = filter;
+            view.selection = selection;
             view.rows.clear();
             for (std::uint32_t i = 0; i < sim.entities().size(); ++i) {
-                if (passes(sim.entities()[i], filter) && matches(sim, i, picked)) view.rows.push_back(i);
+                if (!selection || (picked.active() && matches(sim, i, picked))) view.rows.push_back(i);
             }
             sortRows(sim, view);
             view.stale = false;
@@ -1060,7 +1113,7 @@ void entityList(const sim::Simulation& sim, ListView& view, const Filter& picked
                 ImGui::PushID(static_cast<int>(i));
                 if (ImGui::Selectable(sim.nameOf(i).c_str(), selected == i,
                                       ImGuiSelectableFlags_SpanAllColumns)) {
-                    selected = i;
+                    selected = selected == i ? std::nullopt : std::optional<std::size_t>(i);
                 }
                 if (ImGui::IsItemHovered()) hovered = i;
                 ImGui::PopID();
@@ -1075,11 +1128,6 @@ void entityList(const sim::Simulation& sim, ListView& view, const Filter& picked
         ImGui::EndTable();
     }
     ImGui::End();
-}
-
-const char* nameOf(sim::Condition condition) {
-    static constexpr const char* kNames[] = {"healthy", "injured", "dead"};
-    return kNames[static_cast<int>(condition)];
 }
 
 struct Timings {
@@ -1354,46 +1402,18 @@ void siteProfile(const sim::Simulation& sim, const Inspect& look, SiteRegulars& 
 
 // Everything the legend's picks stand for: buildings and things first, then entities.
 void groupList(const sim::Simulation& sim, const Inspect& look) {
-    std::string title;
-    for (const Pick& pick : look.picked.picks) {
-        std::string part;
-        switch (pick.by) {
-            case By::Type: part = sim.types()[static_cast<std::uint8_t>(pick.value)].name; break;
-            case By::Variant:
-                part = sim.types()[static_cast<std::uint8_t>(pick.value)].variants[static_cast<std::size_t>(pick.variant)];
-                break;
-            case By::Avatar:
-                part = pick.value + 1 == static_cast<int>(sim.avatars().size()) ? "Present you"
-                                                                                 : "Echo " + std::to_string(pick.value + 1);
-                break;
-            case By::Condition: part = nameOf(static_cast<sim::Condition>(pick.value)); break;
-            case By::State: part = styleOf(static_cast<sim::EntityState>(pick.value)).name; break;
-            case By::Mood:
-                for (const MoodStyle& style : kMoodStyles) {
-                    if (style.mood == pick.value) part = style.name;
-                }
-                break;
-            case By::Activity: part = kActivityNames[pick.value]; break;
-        }
-        title += (title.empty() ? "" : " + ") + part;
-    }
-    ImGui::SeparatorText(title.c_str());
-    if (ImGui::Button("Show everything")) {
-        look.picked = {};
-        return;
-    }
+    ImGui::SeparatorText("Selected");
+    selectionTags(sim, look.picked);
+    if (!look.picked.active()) return;
     std::vector<int> sites;
-    if (look.picked.picks.size() == 1 && look.picked.picks[0].by == By::Type) {
-        const auto wanted = static_cast<std::uint8_t>(look.picked.picks[0].value);
-        for (int s = 0; s < viewer::siteCount(sim); ++s) {
-            if (sim.types().isA(viewer::siteType(sim, s), wanted)) sites.push_back(s);
-        }
+    for (int s = 0; s < viewer::siteCount(sim); ++s) {
+        if (look.picked.covers(sim.types(), viewer::siteType(sim, s))) sites.push_back(s);
     }
     std::vector<std::size_t> members;
     for (std::size_t i = 0; i < sim.entities().size(); ++i) {
         if (matches(sim, i, look.picked)) members.push_back(i);
     }
-    ImGui::Text("%zu in this group. Click one to look into it.", sites.size() + members.size());
+    ImGui::Text("%zu selected. Click one to look into it.", sites.size() + members.size());
     ImGui::Selectable("Hover here to mark them all");
     if (ImGui::IsItemHovered() || look.hoverFirst) look.crowd = members, look.crowdSites = sites;
     ImGuiListClipper clipper;
@@ -1492,6 +1512,8 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
         ImGui::SliderInt("Dot size", &draft.dotRadiusPixels, 1, 12);
         ImGui::SliderInt("Path width", &draft.pathWidth, 1, 8);
         ImGui::SliderInt("Echo path width", &draft.echoPathWidth, 1, 8);
+        ImGui::SliderInt("Focused dot size", &draft.focusDotSize, 1, 16);
+        ImGui::SliderInt("Focused path width", &draft.focusPathWidth, 1, 12);
         ImGui::PopItemWidth();
         ImGui::TextDisabled("Planned paths of:");
         ImGui::Checkbox("NPCs", &draft.allPaths);
@@ -1837,8 +1859,13 @@ int run(const Options& options) {
     std::string sessionNote = typesNote;
     Legend legend;
     Filter picked;  // in the legend
-    if (const std::uint8_t type = simulation->types().find(options.group.c_str()); type != sim::kNoType) {
-        picked.picks.push_back({By::Type, type});
+    for (std::size_t from = 0; from < options.group.size();) {  // one or more, comma separated
+        const std::size_t to = std::min(options.group.find(',', from), options.group.size());
+        const std::string name = options.group.substr(from, to - from);
+        if (const std::uint8_t type = simulation->types().find(name.c_str()); type != sim::kNoType) {
+            picked.picks.push_back({By::Type, type});
+        }
+        from = to + 1;
     }
     const fs::path sessionFile = options.settingsDir / "session.chrono";
     Uint64 chargeStart = 0;  // when the right button went down on the map, 0 = not charging
@@ -2137,7 +2164,8 @@ int run(const Options& options) {
                 {active.allPaths, active.echoPaths ? &echoPaths : nullptr, static_cast<float>(active.pathWidth),
                  static_cast<float>(active.echoPathWidth),
                  active.fadeOthers && anyAffected ? &affected : nullptr, picked, active.creaturePaths,
-                 active.movingPaths, selectedSite, hoveredSite, spot, &crowd, &crowdSites});
+                 active.movingPaths, selectedSite, hoveredSite, spot, &crowd, &crowdSites,
+                 static_cast<float>(active.focusDotSize), static_cast<float>(active.focusPathWidth)});
         if (chargeStart != 0) {
             SDL_SetRenderDrawColor(renderer, 255, 90, 90, 255);
             drawCircle(renderer, view.toScreen(chargeAt), static_cast<float>(charge) * view.pixelsPerMillimetre);
@@ -2168,6 +2196,8 @@ int run(const Options& options) {
         active.fadeOthers = draft.fadeOthers;
         active.pathWidth = draft.pathWidth;
         active.echoPathWidth = draft.echoPathWidth;
+        active.focusDotSize = draft.focusDotSize;
+        active.focusPathWidth = draft.focusPathWidth;
         active.dotRadiusPixels = draft.dotRadiusPixels;
         if (active.vsync != draft.vsync) {
             active.vsync = draft.vsync;
