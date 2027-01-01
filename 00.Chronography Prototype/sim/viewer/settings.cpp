@@ -48,6 +48,8 @@ Settings loadSettings(const std::filesystem::path& file, const Settings& fallbac
     readFlag("vsync", settings.vsync);
     readFlag("echoPaths", settings.echoPaths);
     readFlag("allPaths", settings.allPaths);
+    readFlag("creaturePaths", settings.creaturePaths);
+    readFlag("movingPaths", settings.movingPaths);
     readFlag("fadeOthers", settings.fadeOthers);
     readNumber(json, "pathWidth", settings.pathWidth, 1, 8);
     readNumber(json, "echoPathWidth", settings.echoPathWidth, 1, 8);
@@ -61,6 +63,7 @@ bool saveSettings(const std::filesystem::path& file, const Settings& settings) {
         {"map", settings.sim.map},
         {"dotRadiusPixels", settings.dotRadiusPixels}, {"vsync", settings.vsync}, {"speed", settings.speed}, {"playerSpeed", settings.playerSpeed},
         {"echoPaths", settings.echoPaths},          {"allPaths", settings.allPaths},
+        {"creaturePaths", settings.creaturePaths},  {"movingPaths", settings.movingPaths},
         {"fadeOthers", settings.fadeOthers},        {"pathWidth", settings.pathWidth},
         {"echoPathWidth", settings.echoPathWidth}};
 

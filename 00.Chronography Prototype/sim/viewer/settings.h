@@ -15,6 +15,8 @@ struct Settings {
     int speed = 1;  // simulation speed multiplier, 1..32
     bool echoPaths = false;  // draw where every Echo walks
     bool allPaths = false;   // draw every NPC's planned route
+    bool creaturePaths = false;
+    bool movingPaths = false;  // of moving objects
     bool fadeOthers = true;  // fade what no player has affected, once something is
     int pathWidth = 3;       // of planned routes, pixels, 1..8
     int echoPathWidth = 3;   // of Echo paths, pixels, 1..8

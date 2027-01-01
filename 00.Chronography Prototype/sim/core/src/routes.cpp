@@ -243,16 +243,11 @@ void personChapter(Chapter& chapter, Random& random, const TypeInfo& type, const
     }
     // Work and school are always the same place; shops and outings vary.
     const auto goTo = [&](Role role, bool regular) {
-        std::size_t count = 0;
-        for (const Place& p : ground.places) count += types[p.type].role == role;
-        if (count == 0) return false;
-        std::size_t which = static_cast<std::size_t>((regular ? habit : random.next()) % count);
-        for (std::size_t p = 0; p < ground.places.size(); ++p) {
-            if (types[ground.places[p].type].role != role || which-- != 0) continue;
-            const int anchor = ground.anchors.empty() ? -1 : ground.anchors[p];
-            visit(chapter, random, ground.places[p].position, anchor, mapSize, activity);
-            break;
-        }
+        if (placeWithRole(ground.places, types, role, 0) < 0) return false;
+        const auto p = static_cast<std::size_t>(
+            placeWithRole(ground.places, types, role, regular ? habit : random.next()));
+        const int anchor = ground.anchors.empty() ? -1 : ground.anchors[p];
+        visit(chapter, random, ground.places[p].position, anchor, mapSize, activity);
         return true;
     };
     switch (activity) {
@@ -419,8 +414,19 @@ std::vector<Vec3i> smoothed(const Vec3i& from, std::vector<Vec3i> way, const Nav
     return result;
 }
 
+int placeWithRole(std::span<const Place> places, const Taxonomy& types, Role role, std::uint64_t choice) {
+    std::size_t count = 0;
+    for (const Place& p : places) count += types[p.type].role == role;
+    if (count == 0) return -1;
+    std::size_t which = static_cast<std::size_t>(choice % count);
+    for (std::size_t p = 0; p < places.size(); ++p) {
+        if (types[places[p].type].role == role && which-- == 0) return static_cast<int>(p);
+    }
+    return -1;
+}
+
 std::uint8_t appendRoute(const SimConfig& config, const Taxonomy& types, const Ground& ground, std::uint32_t id,
-                         std::vector<Waypoint>& out, std::vector<Activity>& activity) {
+                         std::vector<Waypoint>& out, std::vector<Activity>& activity, std::uint64_t* habitOut) {
     // Each entity gets its own random stream, so changing the entity count keeps routes.
     Random random(Random(config.seed).next() ^ (static_cast<std::uint64_t>(id) + 1) * 0xD1342543DE82EF95ULL);
 
@@ -433,6 +439,7 @@ std::uint8_t appendRoute(const SimConfig& config, const Taxonomy& types, const G
     const TypeInfo& type = types[number];
     const std::int32_t speed = type.fastest > 0 ? random.between(type.slowest, type.fastest) : 1;
     const std::uint64_t habit = random.next();
+    if (habitOut) *habitOut = habit;
 
     // On a map, people live in its homes, by how many each holds; the rest keep off what is solid.
     const bool person = type.kind == EntityKind::Npc;

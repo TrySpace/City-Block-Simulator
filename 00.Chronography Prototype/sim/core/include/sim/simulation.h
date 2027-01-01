@@ -87,6 +87,13 @@ public:
     std::span<const Vec3i> positions() const { return positions_; }
     std::span<const Waypoint> routeOf(std::size_t index) const;
     const Motion& motionOf(std::size_t index) const { return motions_[index]; }
+    // What the plan is about from each waypoint of routeOf() to the next.
+    std::span<const Activity> planOf(std::size_t index) const {
+        return std::span<const Activity>(activities_).subspan(entities_[index].firstWaypoint,
+                                                              entities_[index].waypointCount);
+    }
+    // The place it always goes to for a role (work, study), as an index into places(); -1 if none.
+    int regularPlaceOf(std::size_t index, Role role) const;
 
     // The predefined map this world is, or null for open ground.
     const MapData* map() const {
@@ -162,6 +169,7 @@ private:
     std::vector<Entity> entities_;
     std::vector<Waypoint> waypoints_;
     std::vector<Activity> activities_;  // one per waypoint
+    std::vector<std::uint64_t> habits_;  // per entity, what picks its regular places
     std::vector<std::uint8_t> moods_;
     std::vector<std::uint32_t> cursors_;  // current route segment, only used while Neutral
     std::vector<Vec3i> positions_;

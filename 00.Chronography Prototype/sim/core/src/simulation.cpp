@@ -53,12 +53,13 @@ Simulation::Simulation(const SimConfig& config, std::shared_ptr<const Taxonomy> 
     motions_.resize(config_.entityCount);
     moods_.resize(config_.entityCount);
     ways_.resize(config_.entityCount);
+    habits_.resize(config_.entityCount);
     if (map()) layOut();
     else makePlaces();
     const Ground ground{places_, nav_.get(), anchors_, homes_, residents_, sights_};
     for (std::uint32_t id = 0; id < config_.entityCount; ++id) {
         const auto first = static_cast<std::uint32_t>(waypoints_.size());
-        const std::uint8_t type = appendRoute(config_, *types_, ground, id, waypoints_, activities_);
+        const std::uint8_t type = appendRoute(config_, *types_, ground, id, waypoints_, activities_, &habits_[id]);
         entities_[id] = {id, first, static_cast<std::uint32_t>(waypoints_.size()) - first, EntityState::Neutral,
                          (*types_)[type].kind, Condition::Healthy, type};
     }
@@ -203,6 +204,10 @@ std::string Simulation::nameOf(std::size_t index) const {
 Activity Simulation::activityOf(std::size_t index) const {
     const auto route = routeOf(index);
     return activities_[entities_[index].firstWaypoint + segmentAt(route, tick_)];
+}
+
+int Simulation::regularPlaceOf(std::size_t index, Role role) const {
+    return placeWithRole(places_, *types_, role, habits_[index]);
 }
 
 void Simulation::makeFriends() {

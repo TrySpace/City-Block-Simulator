@@ -6,6 +6,7 @@
 #include <initializer_list>
 #include <vector>
 
+#include "inspect.h"
 #include "pick.h"
 #include "reshape.h"
 #include "scenarios.h"
@@ -237,6 +238,55 @@ void floorsWork() {
     CHECK(hit > 0);
     CHECK(elsewhere == 0);
     CHECK(fixed == 0);
+}
+
+// Looking into things: a day is a gapless list of destinations that agrees with where
+// someone works, and clicking the same spot goes down through what lies there.
+void inspectionWorks() {
+    const auto types = sim::Taxonomy::builtin();
+    sim::SimConfig config{300, 300, 1, 120};
+    config.map = 1;
+    sim::Simulation s(config);
+    int worked = 0, agreed = 0, housed = 0, npcs = 0, turned = 0;
+    bool gapless = true;
+    for (std::size_t i = 0; i < s.entities().size(); ++i) {
+        if (s.entities()[i].kind != sim::EntityKind::Npc) continue;
+        ++npcs;
+        housed += viewer::homeSiteOf(s, i) >= 0;
+        const auto stops = viewer::itinerary(s, i);
+        CHECK(!stops.empty());
+        if (stops.empty()) continue;
+        gapless = gapless && stops.front().from == 0 && stops.back().to == s.loopTicks();
+        for (std::size_t n = 1; n < stops.size(); ++n) gapless = gapless && stops[n].from == stops[n - 1].to;
+        const int work = viewer::regularSiteOf(s, i, sim::Role::Work);
+        for (const viewer::Stop& stop : stops) {
+            turned += stop.activity == sim::Activity::Working && !stop.reached;
+            if (stop.activity != sim::Activity::Working || stop.home || !stop.reached || stop.site < 0 || work < 0) continue;
+            ++worked;
+            agreed += stop.site == work;
+        }
+    }
+    std::printf("work trips: %d reached, %d turned back\n", worked, turned);
+    CHECK(gapless);
+    CHECK(housed * 10 > npcs * 9);
+    CHECK(worked > 10);
+    CHECK(agreed * 10 >= worked * 9);
+
+    // The middle of a building: the building, after anyone standing there.
+    int office = -1;
+    for (int site = 0; site < viewer::siteCount(s); ++site) {
+        if (office < 0 && (*types)[viewer::siteType(s, site)].id == "office") office = site;
+    }
+    CHECK(office >= 0);
+    if (office < 0) return;
+    const auto under = viewer::pickables(s, viewer::siteCentre(s, office), 1'000, 0);
+    CHECK(!under.empty() && under.back() == (viewer::Pickable{false, office}));
+    const std::vector<viewer::Pickable> pile{{true, 1}, {true, 2}, {false, 3}};
+    CHECK(viewer::nextPick(pile, std::nullopt, false) == pile[0]);
+    CHECK(viewer::nextPick(pile, pile[0], true) == pile[1]);
+    CHECK(viewer::nextPick(pile, pile[2], true) == pile[0]);
+    CHECK(viewer::nextPick(pile, pile[1], false) == pile[0]);
+    CHECK(!viewer::nextPick({}, pile[0], true));
 }
 
 void mapsWork() {
@@ -881,6 +931,7 @@ int main() {
     pathsGoRound();
     mapsWork();
     floorsWork();
+    inspectionWorks();
     interferenceReplays();
     holdAndReturn();
     explosions();

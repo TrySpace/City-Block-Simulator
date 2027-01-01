@@ -1,5 +1,5 @@
 # Implementation: stages 1 to 4
-Status: stages 1 to 3 built and tested on 2027-01-01, stage 4 built (0.10: types and statuses; 0.11: maps and path finding; 0.12: random maps and floors), not yet tried by hand. Build commands are in `stack/LIBRARIES.md`.
+Status: stages 1 to 3 built and tested on 2027-01-01, stage 4 built (0.10: types and statuses; 0.11: maps and path finding; 0.12: random maps and floors; 0.13: inspection), not yet all tried by hand. Build commands are in `stack/LIBRARIES.md`.
 
 ## Decisions
 - C++ simulation library, separate from a small SDL + Dear ImGui viewer. Language rules in `stack/CPP.md`.
@@ -188,29 +188,30 @@ What the design in `../MECHANICS.md` needs, and what is there:
 ## Versions
 - One 0.x per build handed over, for the viewer; 0.x.y for a fix to that build. The number is `VERSION` in `sim/CMakeLists.txt` and shows in the window title. The `Version` line in the plan files is the plan's own.
 - A Release build writes `builds/v<version>/sim_viewer_v<version>.exe`, so earlier versions stay runnable. `builds/` is local and not in git.
-- 0.1 stage 1; 0.2 first stage 2 (title still says stage 1); 0.3 injury, status patterns, legend; 0.4 hover paths, Shift speed, sortable list and tabs; 0.5 Enter applies, zoom; 0.6 time bar, scenarios, path toggles, travelling NPCs; 0.7 sessions on disk, path width, highlight, random blasts; 0.8 player controls on the time bar, live entity count and loop length, blast circles, smaller saves; 0.8.1 snapshots kept and saved, saving in the background; 0.9 stage three: stress benchmark, faster path drawing, separate Echo path width; 0.10 stage four, first part: types in a file, statuses in groups, activities, legend filter; 0.11 predefined maps, path finding, smoother routes; 0.12 random layout, floors with stairs, fixed objects.
+- 0.1 stage 1; 0.2 first stage 2 (title still says stage 1); 0.3 injury, status patterns, legend; 0.4 hover paths, Shift speed, sortable list and tabs; 0.5 Enter applies, zoom; 0.6 time bar, scenarios, path toggles, travelling NPCs; 0.7 sessions on disk, path width, highlight, random blasts; 0.8 player controls on the time bar, live entity count and loop length, blast circles, smaller saves; 0.8.1 snapshots kept and saved, saving in the background; 0.9 stage three: stress benchmark, faster path drawing, separate Echo path width; 0.10 stage four, first part: types in a file, statuses in groups, activities, legend filter; 0.11 predefined maps, path finding, smoother routes; 0.12 random layout, floors with stairs, fixed objects; 0.13 inspection (select anything, profiles, days), regrouped panel, path toggles, ready values.
 - The crash marker is per version from 0.7. Running two viewers of the same version at once (or two before 0.7) makes the second think the first crashed: it loads the defaults and overwrites the saved settings.
 
 ## Viewer
 - Mouse wheel zooms around the pointer (1x to 40x); dragging with the middle button moves the map.
-- "View" settings (speed of the player, dot size, path width, paths, highlight, VSync) apply at once. "World" settings need Apply or Enter.
+- The right panel has two tabs. "Inspect" shows what is selected; "Debug" has "Visuals" (apply at once), "World and map" (map, seed, and entity count, loop length and size with ready values), "Interaction templates" (player speed, scenarios, random blasts), and closed to begin with: "Session", "Controls", "Performance and determinism".
 - Player controls under the map: restart the world, back to the start of the loop, -1 s, play or pause, +1 s, playback speed. Below them the time bar: drag to any tick of the current loop, red marks where a player changed the world. A jump restores the nearest snapshot and replays at most 5 s; past what has been played, it simulates. Earlier loops cannot be scrubbed.
-- "Echo paths" draws where each Echo walks; "All NPC paths" draws every NPC's planned route for the minute being played. "NPC path width" and "Echo path width" set their thickness (1 to 8 pixels).
-- "Highlight affected" (on by default): once a player has affected anything, everything not affected this loop is faded.
+- Planned paths can be drawn for NPCs, creatures and moving objects (the minute being played), each in its colour, and for Echoes. "Path width" and "Echo path width" set their thickness (1 to 8 pixels).
+- "Fade what you have not affected" (on by default): once a player has affected anything, everything else is faded.
 - Stepping or dragging through time pauses.
-- "Release build" or "Debug build" and the version show in the window title and at the top of the Debug panel.
+- "Release build" or "Debug build" and the version show in the window title and at the top of the right panel.
 - Test scenarios (`viewer/scenarios.h`) restart the world with a loop of 60 s and two ready-made Echoes, then give a fixed list of commands: a blast in the middle, seeking care, a friend's bad news, an Echo's blast, and a chain of seven blasts. Restart returns to your settings. `sim_tests` runs each one.
 - Blasts of the current loop are drawn as filled circles that flash and then stay faint until the loop ends.
 - Random blasts: one small, one large, or eight half a second apart, at random places. They are recorded as ordinary commands.
 - Dot colour comes from the type (NPCs blue, creatures green, objects grey, cars red and so on). Behaviour is a line pattern around it (`symbols.h`); injured has a red plus, dead a red cross; feelings are small squares above right (shaken yellow, distressed orange, grieving purple). Live player a pink diamond, Echoes purple.
-- The legend under the entity list is a tree: You (with each Echo, numbered), the types from `types.json` with their counts, then physical status, emotional status, current behaviour and activity. Clicking a row fades everything that does not match and leaves only matches in the list. One pick per group; picks from different groups combine. Clicking again, or "Show everything", undoes it. Buildings are highlighted only when a building type is the one pick.
-- Left click selects and holds or releases; hold the right button for an explosion; list rows only select. Space pauses.
+- The legend under the entity list is a tree: You (with each Echo, numbered), the types from `types.json` with their counts, then physical status, emotional status, current behaviour and activity. Clicking a row fades everything that does not match and leaves only matches in the list. One pick per group; picks from different groups combine. Its top branches start open. Clicking a row also lists the whole group in the Inspect tab. Clicking again, or "Show everything", undoes it. Buildings are highlighted only when a building type is the one pick.
+- Left click selects an entity, building or piece of terrain; clicking the same spot again selects what lies under it. Holding is a button in the profile. Hold the right button for an explosion. Space pauses.
+- Profile (`viewer/inspect.h`): the groups it belongs to and its statuses, both buttons that pick them in the legend; where it lives, works and studies; friends; and its day as a list of destinations with times. Hovering a row marks the target on the map, clicking selects it. Waypoints and ticks are folded away. A building lists who lives, works or studies there and who is there now.
+- A workplace or school too far to walk to and back within a 60 s chapter is only headed towards; the day says "turns back". On the town square most work trips are like that.
 - Hovering an entity, on the map or in the list, shows its planned route and where it is heading. The selected entity keeps showing its own.
 - Entity list: sortable by name, X, Y or status (reordered four times a second). Tabs show the NPCs with one status (neutral, returning, injured, dead and so on); a tab only exists while some NPC has that status.
 - "Returning" is drawn as a circle with an arrow head.
-- Debug panel: statistics, view and world settings, scenarios, random blasts, sessions, the selected entity.
 - Limits: 1 to 200,000 entities, map 10 to 10,000 m.
-- Command line: `--settings-dir <dir>`, `--frames <n>`, `--screenshot <file.bmp>`, `--select <index>`, `--demo 1`, `--hover <index>`, `--zoom <factor>`, `--fixed-step 1` (one frame is one tick, for timings).
+- Command line: `--settings-dir <dir>`, `--frames <n>`, `--screenshot <file.bmp>`, `--select <index>`, `--site <index>`, `--group <type id>`, `--debug-tab 1`, `--hover <index>`, `--hover-stop <row>`, `--floor <n>`, `--demo 1`, `--zoom <factor>`, `--fixed-step 1` (one frame is one tick, for timings).
 
 ## Settings
 - Saved as `settings.json` in `%APPDATA%\Chronography\Prototype` and restored on start.

@@ -30,7 +30,12 @@ std::vector<Vec3i> smoothed(const Vec3i& from, std::vector<Vec3i> way, const Nav
 // position (so the loop closes without a jump), and has strictly increasing ticks.
 // It depends only on the seed, map, loop length and id, not on how many entities exist.
 std::uint8_t appendRoute(const SimConfig& config, const Taxonomy& types, const Ground& ground,
-                         std::uint32_t id, std::vector<Waypoint>& out, std::vector<Activity>& activity);
+                         std::uint32_t id, std::vector<Waypoint>& out, std::vector<Activity>& activity,
+                         std::uint64_t* habit = nullptr);
+
+// Which of the places with a role a choice number stands for, or -1 if there are none. With
+// an entity's habit this is where it always works or studies.
+int placeWithRole(std::span<const Place> places, const Taxonomy& types, Role role, std::uint64_t choice);
 
 // Index of the waypoint that starts the segment containing `tick` (binary search).
 // `route` must be a complete route with at least two waypoints.
