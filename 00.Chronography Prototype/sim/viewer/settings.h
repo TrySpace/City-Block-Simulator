@@ -14,6 +14,7 @@ struct Settings {
     sim::SimConfig sim{.events = 1};  // in the game things happen; tests ask for it
     int dotRadiusPixels = 3;  // 1..12
     bool vsync = true;
+    bool swapMouse = false;  // right drags the map, the middle button makes explosions
     int uiScale = 100;  // of the interface, percent, on top of the monitor's own scale
     int playerSpeed = 40;  // tenths of a metre per second, 10..150
     int speed = 1;  // simulation speed multiplier, 1..32

@@ -49,6 +49,7 @@ Settings loadSettings(const std::filesystem::path& file, const Settings& fallbac
         if (const auto found = json.find(key); found != json.end() && found->is_boolean()) value = found->get<bool>();
     };
     readFlag("vsync", settings.vsync);
+    readFlag("swapMouse", settings.swapMouse);
     readFlag("echoPaths", settings.echoPaths);
     readFlag("allPaths", settings.allPaths);
     readFlag("creaturePaths", settings.creaturePaths);
@@ -73,7 +74,7 @@ bool saveSettings(const std::filesystem::path& file, const Settings& settings) {
         {"seed", settings.sim.seed},               {"mapSizeMetres", settings.sim.mapSizeMetres},
         {"map", settings.sim.map},               {"routine", settings.sim.routine},      {"events", settings.sim.events},
         {"openSections", settings.openSections},
-        {"dotRadiusPixels", settings.dotRadiusPixels}, {"vsync", settings.vsync}, {"speed", settings.speed}, {"playerSpeed", settings.playerSpeed},
+        {"dotRadiusPixels", settings.dotRadiusPixels}, {"vsync", settings.vsync}, {"swapMouse", settings.swapMouse}, {"speed", settings.speed}, {"playerSpeed", settings.playerSpeed},
         {"echoPaths", settings.echoPaths},          {"allPaths", settings.allPaths},
         {"creaturePaths", settings.creaturePaths},  {"movingPaths", settings.movingPaths},
         {"fadeOthers", settings.fadeOthers},        {"pathWidth", settings.pathWidth},
