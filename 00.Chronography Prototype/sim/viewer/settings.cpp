@@ -48,7 +48,9 @@ Settings loadSettings(const std::filesystem::path& file, const Settings& fallbac
     readNumber<std::uint32_t>(json, "events", settings.sim.events, 0, 1);
     readNumber(json, "openSections", settings.openSections, 0, 0xFFFF);
     readNumber(json, "dotRadiusPixels", settings.dotRadiusPixels, 1, 12);
-    readNumber(json, "speed", settings.speed, 1, 32);
+    if (const auto found = json.find("speed"); found != json.end() && found->is_number()) {
+        settings.speed = playbackSpeed(found->get<float>());
+    }
     readNumber(json, "playerSpeed", settings.playerSpeed, 10, 150);
     const auto readFlag = [&](const char* key, bool& value) {
         if (const auto found = json.find(key); found != json.end() && found->is_boolean()) value = found->get<bool>();

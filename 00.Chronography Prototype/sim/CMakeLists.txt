@@ -2,7 +2,7 @@
 # Targets: sim_core (library), sim_settings (JSON settings), sim_tests, sim_bench, sim_viewer.
 cmake_minimum_required(VERSION 3.28)
 # One version per build handed over (see IMPLEMENTATION.md). Raise it before making the next one.
-project(chronography_sim VERSION 0.47 LANGUAGES C CXX)
+project(chronography_sim VERSION 0.48 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -97,6 +97,9 @@ if(SIM_BUILD_VIEWER)
   target_compile_definitions(imgui PUBLIC IMGUI_USE_WCHAR32)  # the symbols lie past 16 bits
 
   add_executable(sim_viewer viewer/main.cpp)
+  if(WIN32)  # the icon of the file, which SDL also gives the window and the taskbar
+    target_sources(sim_viewer PRIVATE data/icon/app.rc)
+  endif()
   target_link_libraries(sim_viewer PRIVATE sim_core sim_settings imgui SDL3::SDL3-static nlohmann_json::nlohmann_json)
   target_compile_options(sim_viewer PRIVATE ${SIM_WARNINGS})
   # The types file goes beside the program, where it can be edited without rebuilding.

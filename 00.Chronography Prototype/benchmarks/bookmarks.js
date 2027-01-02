@@ -34,4 +34,5 @@ window.BOOKMARKS = [
   { v: "0.45", kind: "new feature", text: "Way-finding goes round dropped rocks; a blocked doorway keeps people out." },
   { v: "0.46", kind: "new feature", text: "Your own trail, NPC and creature tabs, body reach and rift tolerance as settings." },
   { v: "0.47", kind: "new feature", text: "Playable tutorials with walls, plates, doors and messages, autoplay, and more interactions." },
+  { v: "0.48", kind: "new feature", text: "An icon of its own, and heights in the cabin: perched birds and a cellar below ground. Slow motion, and the clock keeps running on a time bar click." },
 ];

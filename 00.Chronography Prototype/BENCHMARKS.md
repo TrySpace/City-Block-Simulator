@@ -3418,3 +3418,215 @@ data;compare;with panels;2000;cpu_max_core;48.300
 data;compare;with panels;2000;cpu_avg_all;2.658
 data;compare;with panels;2000;cpu_max_all;4.025
 ```
+
+## 0.48, 2027-01-02 13:48, AMD Ryzen 5 1600 Six-Core Processor
+```
+core 1000, open ground: build 4 ms, worst tick 1.91 ms (budget 33.3), worst skip 6 ms, mismatches 0, skip = play yes, holds
+core 10000, open ground: build 44 ms, worst tick 23.27 ms (budget 33.3), worst skip 70 ms, mismatches 0, skip = play yes, holds
+core 1000, Obstacle course: build 1137 ms, worst tick 2.97 ms (budget 33.3), worst skip 23 ms, mismatches 0, skip = play yes, holds
+core 2000, Obstacle course: build 1689 ms, worst tick 6.26 ms (budget 33.3), worst skip 57 ms, mismatches 0, skip = play yes, holds
+core 1000, Random layout: build 1689 ms, worst tick 3.64 ms (budget 33.3), worst skip 27 ms, mismatches 0, skip = play yes, holds
+core 2000, Random layout: build 2594 ms, worst tick 7.83 ms (budget 33.3), worst skip 61 ms, mismatches 0, skip = play yes, holds
+core 148, Level A - Crossroads as written: build 95 ms, worst tick 2.10 ms (budget 33.3), worst skip 1 ms, mismatches 0, skip = play yes, holds
+core 148, Level B - Courtyard as written: build 115 ms, worst tick 0.36 ms (budget 33.3), worst skip 2 ms, mismatches 0, skip = play yes, holds
+core 155, Level C - River as written: build 97 ms, worst tick 1.36 ms (budget 33.3), worst skip 2 ms, mismatches 0, skip = play yes, holds
+core 2, Tutorial 1 - Meet yourself as written: build 1 ms, worst tick 0.05 ms (budget 33.3), worst skip 2 ms, mismatches 0, skip = play yes, holds
+core 4, Tutorial 2 - Don't touch as written: build 1 ms, worst tick 0.05 ms (budget 33.3), worst skip 2 ms, mismatches 0, skip = play yes, holds
+core 6, Tutorial 3 - Borrow a body as written: build 3 ms, worst tick 0.14 ms (budget 33.3), worst skip 3 ms, mismatches 0, skip = play yes, holds
+core 95, Cabin in the woods as written: build 141 ms, worst tick 0.51 ms (budget 33.3), worst skip 1 ms, mismatches 0, skip = play yes, holds
+level: map "Tutorial 3 - Borrow a body": no one called "Guard"
+core 1000, Level A - Crossroads with a crowd: build 364 ms, worst tick 3.99 ms (budget 33.3), worst skip 7 ms, mismatches 0, skip = play yes, holds
+core 1000, Level B - Courtyard with a crowd: build 420 ms, worst tick 2.50 ms (budget 33.3), worst skip 6 ms, mismatches 0, skip = play yes, holds
+core 1000, Level C - River with a crowd: build 422 ms, worst tick 2.77 ms (budget 33.3), worst skip 12 ms, mismatches 0, skip = play yes, holds
+core 1000, Tutorial 1 - Meet yourself with a crowd: build 583 ms, worst tick 2.16 ms (budget 33.3), worst skip 6 ms, mismatches 0, skip = play yes, holds
+core 1000, Cabin in the woods with a crowd: build 762 ms, worst tick 3.87 ms (budget 33.3), worst skip 7 ms, mismatches 0, skip = play yes, holds
+level: map "Tutorial 3 - Borrow a body": no one called "Guard"
+core 2000, Level A - Crossroads with a crowd: build 712 ms, worst tick 8.25 ms (budget 33.3), worst skip 13 ms, mismatches 0, skip = play yes, holds
+core 2000, Level B - Courtyard with a crowd: build 824 ms, worst tick 4.62 ms (budget 33.3), worst skip 12 ms, mismatches 0, skip = play yes, holds
+core 2000, Level C - River with a crowd: build 847 ms, worst tick 6.62 ms (budget 33.3), worst skip 26 ms, mismatches 0, skip = play yes, holds
+core 2000, Tutorial 1 - Meet yourself with a crowd: build 1142 ms, worst tick 4.15 ms (budget 33.3), worst skip 14 ms, mismatches 0, skip = play yes, holds
+core 2000, Cabin in the woods with a crowd: build 998 ms, worst tick 7.11 ms (budget 33.3), worst skip 14 ms, mismatches 0, skip = play yes, holds
+core 148, Level A - Crossroads as written, 3 days: build 249 ms, worst tick 2.04 ms (budget 33.3), worst skip 1 ms, mismatches 0, skip = play yes, holds
+core 148, Level B - Courtyard as written, 3 days: build 326 ms, worst tick 1.75 ms (budget 33.3), worst skip 6 ms, mismatches 0, skip = play yes, holds
+core 155, Level C - River as written, 3 days: build 249 ms, worst tick 0.81 ms (budget 33.3), worst skip 2 ms, mismatches 0, skip = play yes, holds
+core 2, Tutorial 1 - Meet yourself as written, 3 days: build 2 ms, worst tick 0.10 ms (budget 33.3), worst skip 3 ms, mismatches 0, skip = play yes, holds
+core 4, Tutorial 2 - Don't touch as written, 3 days: build 2 ms, worst tick 0.04 ms (budget 33.3), worst skip 2 ms, mismatches 0, skip = play yes, holds
+core 6, Tutorial 3 - Borrow a body as written, 3 days: build 8 ms, worst tick 0.19 ms (budget 33.3), worst skip 3 ms, mismatches 0, skip = play yes, holds
+core 95, Cabin in the woods as written, 3 days: build 287 ms, worst tick 0.52 ms (budget 33.3), worst skip 1 ms, mismatches 0, skip = play yes, holds
+level: map "Tutorial 3 - Borrow a body": no one called "Guard"
+core 1000, Level A - Crossroads with a crowd, 3 days: build 1055 ms, worst tick 4.07 ms (budget 33.3), worst skip 8 ms, mismatches 0, skip = play yes, holds
+core 1000, Level B - Courtyard with a crowd, 3 days: build 1224 ms, worst tick 2.46 ms (budget 33.3), worst skip 8 ms, mismatches 0, skip = play yes, holds
+core 1000, Level C - River with a crowd, 3 days: build 1184 ms, worst tick 2.81 ms (budget 33.3), worst skip 16 ms, mismatches 0, skip = play yes, holds
+core 1000, Tutorial 1 - Meet yourself with a crowd, 3 days: build 1703 ms, worst tick 2.30 ms (budget 33.3), worst skip 8 ms, mismatches 0, skip = play yes, holds
+core 1000, Cabin in the woods with a crowd, 3 days: build 1270 ms, worst tick 3.74 ms (budget 33.3), worst skip 7 ms, mismatches 0, skip = play yes, holds
+level: map "Tutorial 3 - Borrow a body": no one called "Guard"
+core 2000, Level A - Crossroads with a crowd, 3 days: build 1998 ms, worst tick 8.43 ms (budget 33.3), worst skip 13 ms, mismatches 0, skip = play yes, holds
+core 2000, Level B - Courtyard with a crowd, 3 days: build 2299 ms, worst tick 4.73 ms (budget 33.3), worst skip 14 ms, mismatches 0, skip = play yes, holds
+core 2000, Level C - River with a crowd, 3 days: build 2455 ms, worst tick 4.53 ms (budget 33.3), worst skip 30 ms, mismatches 0, skip = play yes, holds
+core 2000, Tutorial 1 - Meet yourself with a crowd, 3 days: build 3507 ms, worst tick 4.24 ms (budget 33.3), worst skip 11 ms, mismatches 0, skip = play yes, holds
+core 2000, Cabin in the woods with a crowd, 3 days: build 2198 ms, worst tick 7.25 ms (budget 33.3), worst skip 15 ms, mismatches 0, skip = play yes, holds
+data;pathfinding;obstacle course;100;total_ms;216.449
+data;pathfinding;obstacle course;100;worst_ms;8.114
+data;pathfinding;obstacle course;1000;total_ms;1616.347
+data;pathfinding;obstacle course;1000;worst_ms;9.733
+data;pathfinding;random layout;100;total_ms;232.084
+data;pathfinding;random layout;100;worst_ms;7.885
+data;pathfinding;random layout;1000;total_ms;1774.148
+data;pathfinding;random layout;1000;worst_ms;9.159
+data;pathfinding;cabin;100;total_ms;228.984
+data;pathfinding;cabin;100;worst_ms;6.974
+data;pathfinding;cabin;1000;total_ms;2157.484
+data;pathfinding;cabin;1000;worst_ms;11.665
+data;cascade;open ground;1000;blast_ms;0.488
+data;cascade;open ground;1000;worst_ms;0.488
+data;cascade;open ground;1000;total_ms;17.640
+data;replanning;open ground;1000;worst_ms;0.140
+data;replanning;open ground;1000;total_ms;19.440
+data;cascade;open ground;10000;blast_ms;5.916
+data;cascade;open ground;10000;worst_ms;5.916
+data;cascade;open ground;10000;total_ms;236.642
+data;replanning;open ground;10000;worst_ms;2.100
+data;replanning;open ground;10000;total_ms;292.544
+data;cascade with paths;obstacle course;1000;blast_ms;0.659
+data;cascade with paths;obstacle course;1000;worst_ms;8.553
+data;cascade with paths;obstacle course;1000;total_ms;130.585
+data;replanning;obstacle course;1000;worst_ms;6.366
+data;replanning;obstacle course;1000;total_ms;131.379
+data;cascade with paths;obstacle course;2000;blast_ms;1.305
+data;cascade with paths;obstacle course;2000;worst_ms;7.924
+data;cascade with paths;obstacle course;2000;total_ms;240.943
+data;replanning;obstacle course;2000;worst_ms;8.188
+data;replanning;obstacle course;2000;total_ms;257.245
+data;cascade with paths;random layout;1000;blast_ms;0.711
+data;cascade with paths;random layout;1000;worst_ms;13.928
+data;cascade with paths;random layout;1000;total_ms;177.449
+data;replanning;random layout;1000;worst_ms;8.036
+data;replanning;random layout;1000;total_ms;141.298
+data;cascade with paths;random layout;2000;blast_ms;1.282
+data;cascade with paths;random layout;2000;worst_ms;13.173
+data;cascade with paths;random layout;2000;total_ms;292.471
+data;replanning;random layout;2000;worst_ms;9.140
+data;replanning;random layout;2000;total_ms;287.174
+data;cascade with paths;cabin;1000;blast_ms;2.145
+data;cascade with paths;cabin;1000;worst_ms;8.251
+data;cascade with paths;cabin;1000;total_ms;40.633
+data;replanning;cabin;1000;worst_ms;7.154
+data;replanning;cabin;1000;total_ms;32.851
+data;cascade with paths;cabin;2000;blast_ms;4.134
+data;cascade with paths;cabin;2000;worst_ms;7.380
+data;cascade with paths;cabin;2000;total_ms;75.711
+data;replanning;cabin;2000;worst_ms;7.152
+data;replanning;cabin;2000;total_ms;71.688
+data;route cap;obstacle course;4;worst_ms;6.890
+data;route cap;obstacle course;4;last_up_s;13.833
+data;route cap;obstacle course;8;worst_ms;6.959
+data;route cap;obstacle course;8;last_up_s;8.300
+data;route cap;obstacle course;12;worst_ms;8.184
+data;route cap;obstacle course;12;last_up_s;6.400
+data;route cap;obstacle course;24;worst_ms;15.071
+data;route cap;obstacle course;24;last_up_s;4.433
+data;route cap;obstacle course;48;worst_ms;29.667
+data;route cap;obstacle course;48;last_up_s;3.467
+data;route cap;obstacle course;10000;worst_ms;37.379
+data;route cap;obstacle course;10000;last_up_s;3.467
+data;rift check;obstacle course;1000;loop_1min_ms;45.586
+data;rift check;obstacle course;1000;loop_10min_ms;469.962
+data;rocks;obstacle course;1000;worst_ms;10.409
+data;rocks;obstacle course;1000;total_ms;1288.161
+data;route cap;random layout;4;worst_ms;11.766
+data;route cap;random layout;4;last_up_s;12.833
+data;route cap;random layout;8;worst_ms;12.730
+data;route cap;random layout;8;last_up_s;7.733
+data;route cap;random layout;12;worst_ms;13.581
+data;route cap;random layout;12;last_up_s;6.000
+data;route cap;random layout;24;worst_ms;37.074
+data;route cap;random layout;24;last_up_s;4.267
+data;route cap;random layout;48;worst_ms;41.986
+data;route cap;random layout;48;last_up_s;3.467
+data;route cap;random layout;10000;worst_ms;42.832
+data;route cap;random layout;10000;last_up_s;3.467
+data;rift check;random layout;1000;loop_1min_ms;46.364
+data;rift check;random layout;1000;loop_10min_ms;472.582
+data;rocks;random layout;1000;worst_ms;13.579
+data;rocks;random layout;1000;total_ms;1202.337
+data;route cap;cabin;4;worst_ms;7.378
+data;route cap;cabin;4;last_up_s;6.867
+data;route cap;cabin;8;worst_ms;7.960
+data;route cap;cabin;8;last_up_s;4.667
+data;route cap;cabin;12;worst_ms;7.665
+data;route cap;cabin;12;last_up_s;3.933
+data;route cap;cabin;24;worst_ms;8.213
+data;route cap;cabin;24;last_up_s;3.467
+data;route cap;cabin;48;worst_ms;8.508
+data;route cap;cabin;48;last_up_s;3.467
+data;route cap;cabin;10000;worst_ms;9.274
+data;route cap;cabin;10000;last_up_s;3.467
+data;rift check;cabin;1000;loop_1min_ms;46.316
+data;rift check;cabin;1000;loop_10min_ms;463.764
+data;rocks;cabin;1000;worst_ms;15.398
+data;rocks;cabin;1000;total_ms;1537.407
+viewer 1000, open ground: average frame 1.49 ms, 99th percentile 4.11 ms, worst 33.07 ms, holds
+viewer 2000, open ground: average frame 2.21 ms, 99th percentile 3.53 ms, worst 4.81 ms, holds
+viewer 1000, obstacle course: average frame 1.51 ms, 99th percentile 5.52 ms, worst 7 ms, holds
+viewer 1000, random layout: average frame 1.9 ms, 99th percentile 5.56 ms, worst 6.72 ms, holds
+viewer 2000, obstacle course: average frame 2.38 ms, 99th percentile 6.32 ms, worst 7.46 ms, holds
+viewer 2000, random layout: average frame 3.07 ms, 99th percentile 6.15 ms, worst 9.29 ms, holds
+viewer as written, level A: average frame 0.48 ms, 99th percentile 2.85 ms, worst 3.32 ms, holds
+viewer as written, level B: average frame 0.41 ms, 99th percentile 2.87 ms, worst 3.19 ms, holds
+viewer as written, level C: average frame 0.42 ms, 99th percentile 2.96 ms, worst 3.16 ms, holds
+viewer as written, level G: average frame 0.62 ms, 99th percentile 2.88 ms, worst 3.15 ms, holds
+data;big bomb;headless;1000;tick_worst_ms;3.922
+data;big bomb;headless;1000;cpu_avg_core;0.677
+data;big bomb;headless;1000;cpu_max_core;4.534
+data;big bomb;headless;1000;last_up_s;4.367
+data;big bomb;map only;1000;tick_worst_ms;2.446
+data;big bomb;map only;1000;frame_worst_ms;48.400
+data;big bomb;map only;1000;cpu_avg_core;35.200
+data;big bomb;map only;1000;cpu_max_core;53.100
+headless on the map in the settings, 1000 entities
+data;compare;headless;1000;avg_ms;0.075
+data;compare;headless;1000;worst_ms;2.419
+data;compare;headless;1000;x_realtime;446.956
+data;compare;headless;1000;memory_mb;46.965
+data;compare;headless;1000;cpu_avg_core;0.781
+data;compare;headless;1000;cpu_max_core;6.221
+data;compare;headless;1000;cpu_avg_all;0.065
+data;compare;headless;1000;cpu_max_all;0.518
+data;compare;map only;1000;avg_ms;2.620
+data;compare;map only;1000;worst_ms;17.870
+data;compare;map only;1000;memory_mb;137.400
+data;compare;map only;1000;cpu_avg_core;20.900
+data;compare;map only;1000;cpu_max_core;29.700
+data;compare;map only;1000;cpu_avg_all;1.742
+data;compare;map only;1000;cpu_max_all;2.475
+data;compare;with panels;1000;avg_ms;2.010
+data;compare;with panels;1000;worst_ms;8.940
+data;compare;with panels;1000;memory_mb;154.200
+data;compare;with panels;1000;cpu_avg_core;23.500
+data;compare;with panels;1000;cpu_max_core;35.700
+data;compare;with panels;1000;cpu_avg_all;1.958
+data;compare;with panels;1000;cpu_max_all;2.975
+headless on the map in the settings, 2000 entities
+data;compare;headless;2000;avg_ms;0.166
+data;compare;headless;2000;worst_ms;2.760
+data;compare;headless;2000;x_realtime;201.195
+data;compare;headless;2000;memory_mb;77.025
+data;compare;headless;2000;cpu_avg_core;0.937
+data;compare;headless;2000;cpu_max_core;6.119
+data;compare;headless;2000;cpu_avg_all;0.078
+data;compare;headless;2000;cpu_max_all;0.510
+data;compare;map only;2000;avg_ms;2.860
+data;compare;map only;2000;worst_ms;11.300
+data;compare;map only;2000;memory_mb;177.900
+data;compare;map only;2000;cpu_avg_core;29.300
+data;compare;map only;2000;cpu_max_core;44.700
+data;compare;map only;2000;cpu_avg_all;2.442
+data;compare;map only;2000;cpu_max_all;3.725
+data;compare;with panels;2000;avg_ms;3.170
+data;compare;with panels;2000;worst_ms;7.600
+data;compare;with panels;2000;memory_mb;201.000
+data;compare;with panels;2000;cpu_avg_core;28.300
+data;compare;with panels;2000;cpu_max_core;36.900
+data;compare;with panels;2000;cpu_avg_all;2.358
+data;compare;with panels;2000;cpu_max_all;3.075
+```

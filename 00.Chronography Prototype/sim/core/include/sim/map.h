@@ -45,6 +45,7 @@ struct CastMember {
     std::vector<ScriptStep> day;            // empty: a day drawn from the occupation
     std::vector<std::vector<ScriptStep>> later;  // the days after it; one not written is like the first
     std::vector<int> friends;               // indices into the cast
+    std::int32_t low = 0, high = 0;         // how far off the floor it keeps, mm (birds and climbers)
 };
 
 // Something a level has happen in its loop.

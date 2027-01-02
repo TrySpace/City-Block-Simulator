@@ -10,6 +10,12 @@ namespace viewer {
 enum Section { kPerformance, kVisuals, kWorld, kTemplates, kSession, kControls, kInspect, kEvents };
 inline constexpr int kDefaultSections = 1 << kPerformance | 1 << kWorld | 1 << kTemplates | 1 << kInspect | 1 << kEvents;
 
+// The nearest playback speed there is.
+inline float playbackSpeed(float wanted) {
+    if (wanted < 0.75f) return 0.5f;
+    return static_cast<float>(static_cast<int>((wanted < 32 ? wanted : 32) + 0.5f));
+}
+
 struct Settings {
     sim::SimConfig sim{.events = 1};  // in the game things happen; tests ask for it
     int dotRadiusPixels = 3;  // 1..12
@@ -20,7 +26,7 @@ struct Settings {
     bool timeRifts = true;  // say when what you do changes something for an Echo
     bool ownTrail = true;   // draw where your present self has been this loop
     bool autoplay = true;   // a level that is picked, or open at the start, plays itself
-    int speed = 1;  // simulation speed multiplier, 1..32
+    float speed = 1;  // of playback: 0.5 (slow motion), or a whole number up to 32
     bool echoPaths = false;  // draw where every Echo walks
     bool allPaths = false;   // draw every NPC's planned route
     bool creaturePaths = false;

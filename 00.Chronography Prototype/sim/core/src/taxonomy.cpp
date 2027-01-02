@@ -84,6 +84,10 @@ bool readCast(const json& file, const Taxonomy& types, MapData& map, std::string
                 return fail(member.name + " needs a home");
             }
             if (!person && !member.at) return fail("a creature or object needs \"at\"");
+            if (entry.contains("height")) {  // [lowest, highest] in metres
+                member.low = std::clamp(millimetres(entry.at("height").at(0)), 0, 20'000);
+                member.high = std::clamp(millimetres(entry.at("height").at(1)), member.low, 20'000);
+            }
             if (entry.contains("position")) {
                 const std::string word = entry.at("position").get<std::string>();
                 const auto found = std::find(std::begin(kPositions), std::end(kPositions), word);

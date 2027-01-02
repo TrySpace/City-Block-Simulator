@@ -703,7 +703,7 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
         const auto noted = std::min<std::size_t>(track.walked.size(), sim.tick() / sim::kWalkSample);
         Path walked{sim::spawnPoint(sim.config())};
         walked.insert(walked.end(), track.walked.begin(), track.walked.begin() + static_cast<std::ptrdiff_t>(noted));
-        walked.push_back(sim.avatars()[self].position);
+        walked.push_back(view.avatar(sim, self));
         walked = corners(walked);
         const bool dim = paths.filter.active() && !paths.filter.has({By::Avatar, static_cast<int>(self)});
         for (std::size_t p = 1; p < walked.size(); ++p) {
@@ -764,7 +764,7 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
     const auto drawEntity = [&](std::size_t i, float r, Uint8 strength) {
         const float ring = std::max(r + mapPx(3), mapPx(5));
         const sim::Entity& entity = sim.entities()[i];
-        const sim::Vec3i& position = sim.positions()[i];
+        const sim::Vec3i position = view.entity(sim, i);
         const bool dead = entity.condition == sim::Condition::Dead;
         SDL_Color colour = dead ? kDeadColour : colourOf(sim.types()[entity.type]);
         colour.a = elsewhere(position) ? std::min<Uint8>(strength, 28) : strength;
@@ -833,7 +833,7 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
             SDL_SetRenderDrawColor(renderer, colour.r, colour.g, colour.b, 255);
             for (const viewer::Comer& comer : list) {
                 if (comer.entity < sim.entities().size()) {
-                    drawCircle(renderer, view.toScreen(sim.positions()[comer.entity]), r + mapPx(4));
+                    drawCircle(renderer, view.toScreen(view.entity(sim, comer.entity)), r + mapPx(4));
                 }
             }
         };
@@ -884,7 +884,7 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
         SDL_SetRenderDrawColor(renderer, orange.r, orange.g, orange.b, 255);
         for (std::size_t i = 0; paths.affected && i < sim.entities().size(); ++i) {
             const std::uint32_t since = (*paths.affected)[i];
-            if (since != 0 && since <= sim.tick()) drawCircle(renderer, view.toScreen(sim.positions()[i]), r + mapPx(4));
+            if (since != 0 && since <= sim.tick()) drawCircle(renderer, view.toScreen(view.entity(sim, i)), r + mapPx(4));
         }
     }
     if (paths.crowdSites) {
@@ -897,13 +897,13 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
             SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
             drawEntity(i, r * 1.5f, kFull);
             SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-            for (const float grow : {5.0f, 6.0f, 7.0f}) drawCircle(renderer, view.toScreen(sim.positions()[i]), r + mapPx(grow));
+            for (const float grow : {5.0f, 6.0f, 7.0f}) drawCircle(renderer, view.toScreen(view.entity(sim, i)), r + mapPx(grow));
         }
     }
     if (paths.hoveredSite != paths.selectedSite) outline(paths.hoveredSite, {255, 255, 255, 255});
     outline(paths.selectedSite, {255, 230, 90, 255});
     if (selected && (paths.relatedBuildings || paths.relatedLines)) {
-        const SDL_FPoint from = view.toScreen(sim.positions()[*selected]);
+        const SDL_FPoint from = view.toScreen(view.entity(sim, *selected));
         // Home, work and school, and the other places of the day's plan, been to or still to come.
         struct Link {
             int site;
@@ -960,7 +960,7 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
     }
     if (paths.object && *paths.object < sim.entities().size()) {
         SDL_SetRenderDrawColor(renderer, 255, 230, 90, 255);
-        for (const float grow : {6.0f, 8.0f}) drawCircle(renderer, view.toScreen(sim.positions()[*paths.object]), r + mapPx(grow));
+        for (const float grow : {6.0f, 8.0f}) drawCircle(renderer, view.toScreen(view.entity(sim, *paths.object)), r + mapPx(grow));
     }
     if (paths.spot) {
         SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
@@ -971,7 +971,7 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
         drawPath(renderer, view, sim, *hovered, {255, 255, 255, 255}, paths.width + mapPx(1), paths.whole,
                  paths.highlightWhole);
         SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-        drawCircle(renderer, view.toScreen(sim.positions()[*hovered]), r + mapPx(10));
+        drawCircle(renderer, view.toScreen(view.entity(sim, *hovered)), r + mapPx(10));
     }
     if (selected) {
         drawPath(renderer, view, sim, *selected, {230, 205, 60, 255}, paths.focusWidth, paths.whole,
@@ -979,7 +979,7 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
         SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
         drawEntity(*selected, paths.focusRadius, kFull);  // on top of its path and neighbours
         SDL_SetRenderDrawColor(renderer, 255, 230, 90, 255);
-        drawCircle(renderer, view.toScreen(sim.positions()[*selected]), paths.focusRadius + mapPx(8));
+        drawCircle(renderer, view.toScreen(view.entity(sim, *selected)), paths.focusRadius + mapPx(8));
     }
 
     // What has been dropped in the way.
@@ -1003,7 +1003,7 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
         }
         if (elsewhere(avatars[i].position)) colour.a *= 0.3f;
         const float reach = r + mapPx(live ? 6.0f : 4.0f);
-        const SDL_FPoint at = view.toScreen(avatars[i].position);
+        const SDL_FPoint at = view.toScreen(view.avatar(sim, i));
         if (avatars[i].body != sim::kNoBody) {  // in someone: a ring round them
             ImGui::GetBackgroundDrawList()->AddCircle(
                 {at.x, at.y}, reach * 1.6f, ImGui::ColorConvertFloat4ToU32({colour.r, colour.g, colour.b, colour.a}), 0,

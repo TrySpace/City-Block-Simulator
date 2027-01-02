@@ -49,7 +49,7 @@ struct Transport {
 
 // The player under the map: transport buttons and playback speed, then the loop as a bar
 // with seconds above, ticks below and red marks where a player changed the world.
-Transport timeBar(const sim::Simulation& sim, bool& paused, int& speed, float x, float width, float top,
+Transport timeBar(const sim::Simulation& sim, bool& paused, float& speed, float x, float width, float top,
                   int hoverEvent) {
     Transport result;
     std::optional<std::uint32_t>& target = result.seek;
@@ -72,7 +72,8 @@ Transport timeBar(const sim::Simulation& sim, bool& paused, int& speed, float x,
     if (iconButton("##forward", Icon::Forward, "Forward 1 s")) target = std::min(now + kSecond, last);
     ImGui::SameLine(0, ui(16));
     ImGui::SetNextItemWidth(ui(90));
-    ImGui::SliderInt("##speed", &speed, 1, 32, "speed %dx", ImGuiSliderFlags_Logarithmic);
+    ImGui::SliderFloat("##speed", &speed, 0.5f, 32, speed < 1 ? "speed 0.5x" : "speed %.0fx", ImGuiSliderFlags_Logarithmic);
+    speed = viewer::playbackSpeed(speed);
     ImGui::SameLine(0, ui(16));
     const std::uint32_t days = sim.config().days, allSeconds = sim.config().loopSeconds * days;
     if (days > 1) {  // first, so that a narrow window does not cut it off
@@ -106,9 +107,11 @@ Transport timeBar(const sim::Simulation& sim, bool& paused, int& speed, float x,
     const auto xAt = [&](std::uint32_t tick) {
         return at.x + size.x * static_cast<float>(tick) / static_cast<float>(total);
     };
-    if (ImGui::IsItemActive()) target = tickAt(ImGui::GetIO().MousePos.x);
-    if (target) paused = true;  // stepping or dragging through time stops it
-    else if (ImGui::IsItemHovered()) {
+    if (target) paused = true;  // stepping through time stops it
+    // A click or drag on the bar leaves it playing, and held still it plays on from there.
+    if (ImGui::IsItemActivated() || (ImGui::IsItemActive() && ImGui::GetIO().MouseDelta.x != 0)) {
+        target = tickAt(ImGui::GetIO().MousePos.x);
+    } else if (ImGui::IsItemHovered()) {
         const std::uint32_t t = tickAt(ImGui::GetIO().MousePos.x);
         ImGui::SetTooltip("%.2f s, tick %u", static_cast<double>(t) / kSecond, t);
     }

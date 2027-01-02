@@ -98,7 +98,7 @@ PlayChoice playNotice(const sim::Simulation& sim, const PlayProgress& progress, 
         ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove;
     PlayChoice choice = PlayChoice::None;
     if (progress.won) {
-        ImGui::SetNextWindowPos({middle, view.top + view.size / 2}, ImGuiCond_Always, {0.5f, 0.5f});
+        ImGui::SetNextWindowPos({middle, view.top + view.size - ui(14)}, ImGuiCond_Always, {0.5f, 1});
         ImGui::Begin("##won", nullptr, kFlags);
         ImGui::TextColored({0.5f, 0.95f, 0.6f, 1}, "Level complete");
         if (const std::uint32_t next = nextLevel(sim)) {
@@ -134,7 +134,7 @@ PlayChoice playNotice(const sim::Simulation& sim, const PlayProgress& progress, 
     if (!playing && !play->solution.empty()) {
         ImGui::SameLine();
         if (ImGui::Button("Autoplay")) choice = PlayChoice::Autoplay;
-        ImGui::SetItemTooltip("Loads the level from its start and plays it to the end, at 2x. A movement key takes over.");
+        ImGui::SetItemTooltip("Loads the level from its start and plays it to the end, at your speed. A movement key takes over.");
     }
     ImGui::End();
     return choice;

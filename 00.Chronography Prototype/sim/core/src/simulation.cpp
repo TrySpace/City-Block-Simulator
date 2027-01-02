@@ -276,6 +276,29 @@ std::span<const Waypoint> Simulation::routeOf(std::size_t index) const {
     return std::span<const Waypoint>(waypoints_).subspan(entity.firstWaypoint, entity.waypointCount);
 }
 
+std::int32_t Simulation::liftOf(std::size_t index) const {
+    const CastMember* written = castOf(index);
+    const Entity& entity = entities_[index];
+    if (!written || written->high == 0 || entity.condition == Condition::Dead) return 0;
+    if (entity.state == EntityState::Held || entity.state == EntityState::Knocked ||
+        entity.state == EntityState::Displaced) {
+        return 0;
+    }
+    if (entity.state != EntityState::Neutral) return written->low;
+    // A spot has its own perch, the same every time it is there.
+    const auto perch = [&](const Vec3i& at) {
+        const std::uint64_t spot = mix(mix(std::uint64_t{entity.id} + 1, at), 0u);
+        return written->low + static_cast<std::int32_t>(spot % static_cast<std::uint64_t>(written->high - written->low + 1));
+    };
+    const auto route = routeOf(index);
+    const Waypoint& from = route[cursors_[index]];
+    const Waypoint& to = route[cursors_[index] + 1];
+    const std::int32_t a = perch(from.position), b = perch(to.position);
+    if (to.tick <= from.tick) return a;
+    const auto into = static_cast<std::int64_t>(std::clamp(tick_, from.tick, to.tick) - from.tick);
+    return a + static_cast<std::int32_t>((b - a) * into / static_cast<std::int64_t>(to.tick - from.tick));
+}
+
 Vec3i Simulation::plannedPosition(std::size_t index, std::uint32_t tick) const {
     const auto route = routeOf(index);
     const std::uint32_t segment = segmentAt(route, tick);

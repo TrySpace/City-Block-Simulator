@@ -254,7 +254,9 @@ int run(const Options& options) {
     viewer::Autoplay autoplay;  // while it plays one by itself
 
     // Forgets everything collected about the world so far.
+    Glide glide;
     const auto forget = [&] {
+        glide.clear();
         affected.assign(simulation->entities().size(), 0);
         echoPaths.clear();
         echoWalks.clear();
@@ -372,6 +374,8 @@ int run(const Options& options) {
         bool clicked = false, rightDown = false, rightUp = false;
         float clickX = 0, clickY = 0;
         float wheel = 0, wheelX = 0, wheelY = 0, dragX = 0, dragY = 0;
+        bool playAgain = false;  // play pressed on a finished level
+        const auto finished = [&] { return simulation->play() && simulation->playState().completed; };
         while (SDL_PollEvent(&event)) {
             ImGui_ImplSDL3_ProcessEvent(&event);
             if (event.type == SDL_EVENT_QUIT) running = false;
@@ -393,7 +397,16 @@ int run(const Options& options) {
             }
             if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_SPACE && !event.key.repeat &&
                 !ImGui::GetIO().WantTextInput) {
-                paused = !paused;
+                // Playing on from a finished level is playing it again.
+                if (paused && finished()) playAgain = true;
+                else paused = !paused;
+            }
+            // Setting off starts the clock, unless a prompt is waiting for an answer.
+            if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && !ImGui::GetIO().WantTextInput &&
+                (event.key.scancode == SDL_SCANCODE_W || event.key.scancode == SDL_SCANCODE_A ||
+                 event.key.scancode == SDL_SCANCODE_S || event.key.scancode == SDL_SCANCODE_D) &&
+                !finished() && !progress.clash) {
+                paused = false;
             }
             if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE && !event.key.repeat &&
                 !ImGui::GetIO().WantTextInput) {
@@ -463,14 +476,17 @@ int run(const Options& options) {
             autoplay.on = false;
             sentMove.reset();
         }
-        const auto speed = static_cast<Uint64>(autoplay.on ? autoplay.speed : active.speed);
-        if (!paused) owed += options.fixedStep ? kTickNs * speed : (now - previous) * speed;
+        const double speed = active.speed;
+        const Uint64 passed = options.fixedStep ? kTickNs : now - previous;
+        if (!paused) owed += static_cast<Uint64>(static_cast<double>(passed) * speed);
         previous = now;
-        owed = std::min<Uint64>(owed, kTickNs * kMaxTicksPerFrame * speed);
+        owed = std::min(owed, static_cast<Uint64>(static_cast<double>(kTickNs * kMaxTicksPerFrame) * std::max(speed, 1.0)));
+        if (speed >= 1) glide.clear();
         for (; owed >= kTickNs; owed -= kTickNs) {
             const Uint64 start = SDL_GetTicksNS();
             const bool was = simulation->resolving() != nullptr;
             const bool won = progress.won, clashed = progress.clash;
+            if (speed < 1) glide.keep(*simulation);
             advance();
             const double ms = static_cast<double>(SDL_GetTicksNS() - start) / 1e6;
             Timings::smooth(timings.stepMs, ms);
@@ -515,6 +531,8 @@ int run(const Options& options) {
                                           simulation->config().mapSizeMetres, camera);
             fitted.floor = viewFloor;
             fitted.floors = floors;
+            glide.part = static_cast<float>(std::min(1.0, static_cast<double>(owed) / static_cast<double>(kTickNs)));
+            fitted.glide = &glide;
             return fitted;
         };
         MapView view = fit();
@@ -560,7 +578,7 @@ int run(const Options& options) {
         wasInBody = inBody;
         if (follow && selected && *selected < simulation->entities().size()) {
             const float mapMm = static_cast<float>(simulation->config().mapSizeMetres) * 1000.0f;
-            const sim::Vec3i p = simulation->positions()[*selected];
+            const sim::Vec3i p = view.entity(*simulation, *selected);
             // Close enough to have somewhere to go, when it is switched on; the wheel stays free.
             if (!followed && camera.zoom < 3) camera.zoom = 3;
             camera.x = static_cast<float>(p.x) / mapMm;
@@ -574,7 +592,7 @@ int run(const Options& options) {
         if (followPlayer && !simulation->avatars().empty()) {
             const float mapMetres = static_cast<float>(simulation->config().mapSizeMetres);
             const sim::Resolution* redo = simulation->resolving();
-            const sim::Vec3i p = simulation->avatars()[redo ? redo->track : simulation->avatars().size() - 1].position;
+            const sim::Vec3i p = view.avatar(*simulation, redo ? redo->track : simulation->avatars().size() - 1);
             if (!followedPlayer) camera.zoom = std::max(camera.zoom, std::clamp(mapMetres / 30, 2.0f, 20.0f));
             camera.x = static_cast<float>(p.x) / (mapMetres * 1000);
             camera.y = static_cast<float>(p.y) / (mapMetres * 1000);
@@ -759,11 +777,13 @@ int run(const Options& options) {
                 ImGui::SetTooltip("%s", name.c_str());
             }
         }
+        const bool stood = paused;
         auto [seek, restartClicked, markedEvent] =
             options.mapOnly ? Transport{}
-                            : timeBar(*simulation, paused, autoplay.on ? autoplay.speed : draft.speed, kListWidth,
+                            : timeBar(*simulation, paused, draft.speed, kListWidth,
                                       static_cast<float>(width) - kListWidth - kPanelWidth,
                                       static_cast<float>(height) - kTimeBarHeight, options.hoverEvent);
+        if (stood && !paused && finished()) playAgain = true;
         if (!options.mapOnly) {
             entityList(*simulation, list, picked, selected, object, selectedSite, hovered, static_cast<float>(height));
         }
@@ -1027,6 +1047,10 @@ int run(const Options& options) {
 
         if (asked == PlayChoice::Restart) restartClicked = true;
         std::uint32_t loaded = panel.level;  // a level to load from its start
+        if (playAgain || (asked == PlayChoice::Restart && progress.won)) {
+            loaded = simulation->config().map;
+            restartClicked = false;  // loading it restarts it, and autoplays if that is on
+        }
         if (asked == PlayChoice::Autoplay) loaded = simulation->config().map;
         for (const sim::Command& c : panel.commands) simulation->queue(c);
         if (asked == PlayChoice::StopAutoplay) {

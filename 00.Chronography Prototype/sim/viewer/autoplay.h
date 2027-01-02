@@ -13,7 +13,6 @@ struct Autoplay {
     enum class Next : std::uint8_t { Step, EndLoop, Done };
 
     bool on = false;
-    int speed = 2;  // its own, so that yours is as you left it when it ends
     std::size_t step = 0;  // of Play::solution
     std::pair<int, int> sent{0, 0};
     std::uint32_t ticks = 0;  // spent on this step, so that a level gone wrong is given up on

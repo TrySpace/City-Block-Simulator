@@ -37,7 +37,7 @@ NPC properties (relationships, home, work, safe spaces and more) will grow into 
 ## Time
 - Loop length: 60 s by default, 1 to 3600 s. 30 ticks per second (1800 ticks).
 - The loop restarts automatically. Closing it early comes later.
-- The viewer can pause, restart, seek and run at 1x to 32x. An overloaded run slows down instead of freezing.
+- The viewer can pause, restart, seek and run at 0.5x (slow motion, moving things drawn between ticks) and 1x to 32x. A click on the time bar keeps it playing; a movement key starts it. An overloaded run slows down instead of freezing.
 
 ## Data
 | Type | Fields | Bytes |
@@ -349,6 +349,13 @@ Snapshots grow faster than the time played, because hurt and dead entities pile 
 - `sim/stress.ps1` runs everything for a build: all of it at once (the run kept since 0.9), then on their own path finding, a blast that changes everyone's day (open ground, then where ways must go round things) and the morning after (`sim_bench --suite`), then the window. It adds the run to `BENCHMARKS.md`.
 - `sim/report.ps1` reads every run in `BENCHMARKS.md` into `benchmarks/history.csv` and `history.js` and opens `benchmarks/report.html`: maxes, what moved since the last run, and each case over the versions.
 
+## Heights in the cabin (0.48)
+- A cast entry may say `"height": [lowest, highest]` in metres: birds and squirrels. `Simulation::liftOf` picks a perch from the spot it is at, and goes from one to the next as it moves; 0 when thrown, held or dead. Positions stay those of the floor, so floors, paths and blasts are unchanged. The Z column shows floor plus lift.
+- The cellar is floor -1 (3 m down): Barnaby, his things, the coil, crystal and notebook. Tutorials are all on one floor, and nothing jumps.
+
+## The icon (0.48)
+- `sim/data/icon/make_icon.py` draws it (needs Pillow) into `app.ico`, 16 to 256 px, each size drawn for itself; `app.rc` puts it in the program, and SDL gives it to the window and the taskbar.
+
 ## Levels you play (0.47)
 - A level file may have `play`: `doors` (opened by `plates` all pressed at once, with `stays`, or by `body`: while someone is in that one and within 3 m), `carry` (an object picked up by walking within 1.2 m and the socket it belongs in), `exit` (finishes the level; dead until what is carried is in its socket), `hints` and `solution`. `button` gives it a button under the map list.
 - In such a level walls, water away from a bridge and closed doors stop you (`core/src/play.cpp`): the distance to a line's centre against half its width plus 0.4 m, in integers, taken in pieces so nothing is jumped over. Other maps are as before.
@@ -357,5 +364,5 @@ Snapshots grow faster than the time played, because hurt and dead entities pile 
 - A hint stays until its goal, or a later one's, is reached, however that happens.
 - Taking what an Echo was going to pick up later is a rift of its own kind: rewind 3 s or reset the level. It cannot be resolved by being the Echo.
 - Keys: Q ends the loop (you stand still to its end), F5 resets the level, Enter goes on from a finished one.
-- Autoplay (`viewer/autoplay.h`) plays the `solution` steps (go, loop, take) by ordinary commands; the tests use it too. It starts when a level is picked or open at the start (a setting), at 2x with its own speed. Any doing of yours (a movement key, E, R, a click that acts, an interaction button, dragging time) takes over from where it is.
+- Autoplay (`viewer/autoplay.h`) plays the `solution` steps (go, loop, take) by ordinary commands; the tests use it too. It starts when a level is picked or open at the start (a setting), at your playback speed. Playing a finished level again loads it from the start, and autoplays if the setting is on. Any doing of yours (a movement key, E, R, a click that acts, an interaction button, dragging time) takes over from where it is.
 - Interactions (their own section): scenarios, random blasts, and blasts at you or at the busiest spot, rocks, holding and releasing, going into someone. Player speed, body reach, same spot and time rifts are under Controls.

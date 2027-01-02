@@ -1096,6 +1096,44 @@ void tutorialsCanBeFinished() {
     CHECK(!walkTo(three, 34, 20) && three.avatars().back().position.x < 28'000);  // staff only
 }
 
+// The cabin has heights: birds off the ground, and whoever is in the cellar under it.
+void cabinHasHeights() {
+    std::vector<std::string> texts;
+    for (const auto& entry : std::filesystem::directory_iterator(LEVELS_DIR)) {
+        std::ifstream in(entry.path(), std::ios::binary);
+        texts.emplace_back(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    std::string error;
+    const auto types = sim::Taxonomy::withLevels(*sim::Taxonomy::builtin(), texts, error);
+    std::uint32_t map = 1;
+    while (map < types->maps().size() && types->maps()[map - 1].button != "Cabin") ++map;
+    const sim::MapData& level = types->maps()[map - 1];
+    sim::SimConfig config;
+    config.map = map;
+    config.mapSizeMetres = level.sizeMetres;
+    config.entityCount = level.entities;
+    config.loopSeconds = level.daySeconds;
+    sim::Simulation s(config, types);
+    const auto find = [&](const std::string& name) {
+        std::size_t i = 0;
+        while (i + 1 < level.cast.size() && level.cast[i].name != name) ++i;
+        return i;
+    };
+    CHECK(sim::floorOf(s.positions()[find("Uncle Barnaby")]) == -1);
+    CHECK(sim::floorOf(s.positions()[find("The coil")]) == -1);
+    const std::size_t owl = find("Old Owl");
+    CHECK(s.liftOf(owl) >= 5'000 && s.liftOf(owl) <= 9'000 && s.positions()[owl].z == 0);
+    CHECK(s.liftOf(find("Bandit")) == 0);
+    int different = 0;
+    std::set<std::int32_t> seen;
+    for (std::size_t i = 0; i < level.cast.size(); ++i) different += seen.insert(s.liftOf(i)).second;
+    CHECK(different > 10);
+    const std::int32_t was = s.liftOf(owl);
+    for (int n = 0; n < 600; ++n) s.step();
+    s.seekTo(0);
+    CHECK(s.liftOf(owl) == was);
+}
+
 void knownChecksum() {
     sim::Simulation s({100, 10, 1, 200});
     stepTo(s, 30);
@@ -1777,6 +1815,7 @@ int main() {
     obstaclesWork();
     possessionWorks();
     tutorialsCanBeFinished();
+    cabinHasHeights();
     rocksAreWalkedRound();
     for (const std::uint32_t map : {0u, 5u, 7u, 11u}) nobodyWalksIntoRocks(map);
     inspectionWorks();

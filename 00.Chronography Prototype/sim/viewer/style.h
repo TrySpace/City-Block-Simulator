@@ -99,6 +99,29 @@ struct Camera {
     }
 };
 
+// Where things were a tick ago: with fewer ticks than frames (slow motion), they are drawn
+// part of the way from there to where they are.
+struct Glide {
+    std::vector<sim::Vec3i> entities, avatars;
+    float part = 1;  // of the tick that has gone by
+
+    void clear() { entities.clear(), avatars.clear(); }
+    void keep(const sim::Simulation& sim) {
+        entities.assign(sim.positions().begin(), sim.positions().end());
+        avatars.clear();
+        for (const sim::Avatar& avatar : sim.avatars()) avatars.push_back(avatar.position);
+    }
+    // A jump (a new floor, a loop come round) is not glided over.
+    sim::Vec3i between(const std::vector<sim::Vec3i>& was, std::size_t i, const sim::Vec3i& now) const {
+        if (i >= was.size() || was[i].z != now.z || std::abs(now.x - was[i].x) > 3000 ||
+            std::abs(now.y - was[i].y) > 3000) {
+            return now;
+        }
+        const auto at = [this](int a, int b) { return a + static_cast<int>(static_cast<float>(b - a) * part); };
+        return {at(was[i].x, now.x), at(was[i].y, now.y), now.z};
+    }
+};
+
 // The square area of the window that shows the map, between the two side panels.
 struct MapView {
     float left = 0, top = 0, size = 1;
@@ -106,6 +129,17 @@ struct MapView {
     float originX = 0, originY = 0;  // the map position at the top left corner, mm
     int floor = 0;    // the one looked at
     int floors = 1;   // how many the map has; with one, everything is shown
+    const Glide* glide = nullptr;
+
+    // Where to draw someone.
+    sim::Vec3i entity(const sim::Simulation& sim, std::size_t i) const {
+        const sim::Vec3i now = sim.positions()[i];
+        return glide ? glide->between(glide->entities, i, now) : now;
+    }
+    sim::Vec3i avatar(const sim::Simulation& sim, std::size_t i) const {
+        const sim::Vec3i now = sim.avatars()[i].position;
+        return glide ? glide->between(glide->avatars, i, now) : now;
+    }
 
     static MapView fit(float width, float height, std::int32_t mapSizeMetres, const Camera& camera) {
         constexpr float kMargin = 12.0f;
@@ -280,7 +314,14 @@ float growthOf(float pixelsPerMillimetre) { return std::max(1.0f, 400 * pixelsPe
 std::string entityLabel(const sim::Simulation& sim, std::size_t i) {
     const std::string name = sim.nameOf(i);
     const std::string& type = sim.types()[sim.entities()[i].type].name;
-    return name.rfind(type + " ", 0) == 0 ? name : name + " (" + type + ")";
+    std::string label = name.rfind(type + " ", 0) == 0 ? name : name + " (" + type + ")";
+    const std::int32_t height = sim.positions()[i].z + sim.liftOf(i);
+    if (height != 0) {
+        char text[24];
+        std::snprintf(text, sizeof text, ", %.1f m %s", std::abs(height) / 1000.0, height > 0 ? "up" : "down");
+        label += text;
+    }
+    return label;
 }
 std::string siteLabel(const sim::Simulation& sim, int site) {
     std::string label = viewer::siteName(sim, site);

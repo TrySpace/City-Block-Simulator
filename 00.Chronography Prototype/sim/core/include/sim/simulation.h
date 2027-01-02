@@ -144,6 +144,9 @@ public:
     // Current positions, same order as entities().
     std::span<const Vec3i> positions() const { return positions_; }
     std::span<const Waypoint> routeOf(std::size_t index) const;
+    // How far above its floor it is, mm: a bird on its perch. Follows from where it is and what it
+    // is doing, so it is no state of its own; the positions stay those of the floor.
+    std::int32_t liftOf(std::size_t index) const;
     // Where it starts and ends every loop: home, for those who have one.
     Vec3i homeOf(std::size_t index) const { return routeOf(index).front().position; }
     const Motion& motionOf(std::size_t index) const { return motions_[index]; }

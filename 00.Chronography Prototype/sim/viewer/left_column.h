@@ -331,7 +331,7 @@ void sortRows(const sim::Simulation& sim, ListView& view) {
             }
             case kColumnX: key.number = sim.positions()[i].x; break;
             case kColumnY: key.number = sim.positions()[i].y; break;
-            case kColumnZ: key.number = sim.positions()[i].z; break;
+            case kColumnZ: key.number = sim.positions()[i].z + sim.liftOf(i); break;
             default: key.number = static_cast<int>(e.condition) * 100 + static_cast<int>(e.state); break;
         }
         keys.push_back(std::move(key));
@@ -462,7 +462,7 @@ void entityList(const sim::Simulation& sim, ListView& view, const Filter& picked
                 ImGui::TableNextColumn();
                 ImGui::Text("%.1f", p.y / 1000.0);
                 ImGui::TableNextColumn();
-                ImGui::Text("%.0f", p.z / 1000.0);  // metres up
+                ImGui::Text("%.1f", (p.z + sim.liftOf(i)) / 1000.0);  // metres up
                 ImGui::TableNextColumn();
                 ImGui::TextUnformatted(statusText(sim, i).c_str());
             }
