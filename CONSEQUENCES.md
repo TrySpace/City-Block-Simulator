@@ -1,6 +1,7 @@
 
 # NPC
 Several basic types of interference and redirections of NPCs.
+Reactions and communication take time: noticing something, or passing it on, can be delayed, whether that is a phone call waiting to be answered or a warning call that takes a moment to register with its own kind.
 Generally most light interference results in a delay in their normal schedule, which may or may not have cascading consequences on other things, events or NPCs. From there, a gradation of severity or impact is registered that determines what the exact consequence will be:
 - Delay
 - Detour
