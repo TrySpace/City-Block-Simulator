@@ -19,6 +19,14 @@ Player state recording is precise, while the general NPC schedule is predetermin
 # NPC response to interference
 Each interference is recorded and overwrites the predetermined schedule. How severe responses are, with examples, is in [CONSEQUENCES.md](CONSEQUENCES.md).
 
+# The simulation and the engine
+Decided 2027-01-02, for the step to Unreal.
+- **The simulation decides everything that can change how a loop turns out:** positions, routes, who can walk where, what blocks, what a blast or a thrown thing does to anyone. It does so from its own data, in whole millimetres and fixed ticks.
+- **The engine draws it** and plays what is only for show: animation, particles, debris, cloth, ragdolls that nobody's loop depends on. Nothing it computes goes back into the simulation.
+- So the engine's own navigation, character movement and physics do not move anything the simulation owns. Two answers to "where is it" would drift apart, and a loop would not replay.
+- One source for the shapes: the engine's level is built from the level data the simulation reads (walls, doors, floors, heights), not modelled a second time by hand.
+- The price: how moving feels (slopes, stairs, jumping, bumping into things) has to be made in the simulation, not taken from the engine.
+
 # Optimization
 What to reach for when there is a hitch. Version numbers say where something was tried in the prototype.
 

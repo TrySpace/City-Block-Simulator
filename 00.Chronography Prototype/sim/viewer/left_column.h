@@ -297,8 +297,9 @@ enum ListColumn { kColumnName, kColumnX, kColumnY, kColumnZ, kColumnStatus };
 
 // What the list remembers between frames. The order is rebuilt a few times a second, not
 // every frame, so that rows can be clicked while entities move.
+enum class ListTab : std::uint8_t { All, Npcs, Creatures, Selection };
 struct ListView {
-    bool selection = false;  // the Selection tab rather than All
+    ListTab tab = ListTab::All;
     Filter picked;           // in the legend
     Filter seen;             // the legend's picks last frame, to notice a new one
     int column = kColumnName;
@@ -374,22 +375,28 @@ void entityList(const sim::Simulation& sim, ListView& view, const Filter& picked
     if (picked.active()) {
         for (std::size_t i = 0; i < sim.entities().size(); ++i) chosen += matches(sim, i, picked);
     }
-    bool selection = view.selection;
+    std::size_t npcs = 0, creatures = 0;
+    for (const sim::Entity& e : sim.entities()) {
+        npcs += e.kind == sim::EntityKind::Npc;
+        creatures += e.kind == sim::EntityKind::Creature;
+    }
+    ListTab tab = view.tab;
     if (ImGui::BeginTabBar("list")) {
-        char label[64];
-        std::snprintf(label, sizeof label, "All %zu###all", sim.entities().size());
-        if (ImGui::BeginTabItem(label, nullptr, show == false ? ImGuiTabItemFlags_SetSelected : 0)) {
-            selection = false;
-            ImGui::EndTabItem();
-        }
-        std::snprintf(label, sizeof label, "Selection %d###selection", chosen);
-        if (ImGui::BeginTabItem(label, nullptr, show == true ? ImGuiTabItemFlags_SetSelected : 0)) {
-            selection = true;
-            ImGui::EndTabItem();
-        }
+        const auto item = [&](const char* name, std::size_t count, ListTab which, bool bring) {
+            char label[64];
+            std::snprintf(label, sizeof label, "%s %zu###%s", name, count, name);
+            if (ImGui::BeginTabItem(label, nullptr, bring ? ImGuiTabItemFlags_SetSelected : 0)) {
+                tab = which;
+                ImGui::EndTabItem();
+            }
+        };
+        item("All", sim.entities().size(), ListTab::All, show == false);
+        item("NPCs", npcs, ListTab::Npcs, false);
+        item("Creatures", creatures, ListTab::Creatures, false);
+        item("Selection", static_cast<std::size_t>(chosen), ListTab::Selection, show == true);
         ImGui::EndTabBar();
     }
-    if (selection && !picked.active()) {
+    if (tab == ListTab::Selection && !picked.active()) {
         ImGui::TextWrapped("Nothing selected. Click rows in the legend above.");
     }
 
@@ -413,12 +420,17 @@ void entityList(const sim::Simulation& sim, ListView& view, const Filter& picked
             view.stale = true;
         }
         const Uint64 now = SDL_GetTicks();
-        if (view.stale || selection != view.selection || !(picked == view.picked) || now - view.builtAt > 250) {
+        if (view.stale || tab != view.tab || !(picked == view.picked) || now - view.builtAt > 250) {
             view.picked = picked;
-            view.selection = selection;
+            view.tab = tab;
             view.rows.clear();
             for (std::uint32_t i = 0; i < sim.entities().size(); ++i) {
-                if (!selection || (picked.active() && matches(sim, i, picked))) view.rows.push_back(i);
+                const sim::EntityKind kind = sim.entities()[i].kind;
+                const bool listed = tab == ListTab::All ||
+                                    (tab == ListTab::Npcs && kind == sim::EntityKind::Npc) ||
+                                    (tab == ListTab::Creatures && kind == sim::EntityKind::Creature) ||
+                                    (tab == ListTab::Selection && picked.active() && matches(sim, i, picked));
+                if (listed) view.rows.push_back(i);
             }
             sortRows(sim, view);
             view.stale = false;

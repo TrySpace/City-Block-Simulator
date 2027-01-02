@@ -489,6 +489,19 @@ void possessionWorks() {
     const auto coming = s.foresee();
     CHECK(s.avatars().back().body == sim::kNoBody || !coming.empty());
 
+    // Reach is a rule of play, and a running world takes a new one.
+    sim::Simulation far(config);
+    const sim::Vec3i stand = far.positions()[npc];
+    far.queue(sim::Command::place(stand.x + 2'000, stand.y));
+    far.setRules(config.sameSpot, 1'000);
+    far.queue(sim::Command::possess(npc));
+    far.step();
+    CHECK(far.avatars().back().body == sim::kNoBody);
+    far.setRules(config.sameSpot, 5'000);
+    far.queue(sim::Command::possess(npc));
+    far.step();
+    CHECK(far.avatars().back().body == npc);
+
     // A blast throws you out of what you are in.
     sim::Simulation hit(config);
     take(hit);

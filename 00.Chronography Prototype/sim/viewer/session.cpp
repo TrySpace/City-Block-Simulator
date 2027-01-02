@@ -11,7 +11,7 @@ namespace {
 using Bytes = std::vector<std::uint8_t>;
 
 constexpr std::uint32_t kMagic = 0x53524843;  // "CHRS"
-constexpr std::uint32_t kFormat = 14;
+constexpr std::uint32_t kFormat = 15;
 
 // Integers are written little-endian, byte by byte, so the file does not depend on the machine.
 template <typename T>
@@ -304,6 +304,8 @@ std::optional<std::size_t> writeSession(const std::filesystem::path& file, const
     put(out, data.config.events);
     put(out, data.config.days);
     put(out, data.config.searchesPerTick);
+    put(out, data.config.sameSpot);
+    put(out, data.config.possessReach);
     put(out, data.loopsCompleted);
     put(out, data.tick);
     const Bytes inputs = encodeInputs(data.echoes, data.live);
@@ -367,6 +369,8 @@ std::optional<Session> loadSession(const std::filesystem::path& file, std::strin
     session.config.events = in.get<std::uint32_t>();
     session.config.days = in.get<std::uint32_t>();
     session.config.searchesPerTick = in.get<std::uint32_t>();
+    session.config.sameSpot = in.get<std::int32_t>();
+    session.config.possessReach = in.get<std::int32_t>();
     session.loopsCompleted = in.get<std::uint32_t>();
     session.tick = in.get<std::uint32_t>();
     const std::size_t echoes = in.count(16);

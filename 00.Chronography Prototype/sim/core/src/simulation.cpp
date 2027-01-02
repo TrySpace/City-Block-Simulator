@@ -26,6 +26,8 @@ SimConfig clamped(SimConfig config) {
     config.days = std::clamp(config.days, 1u, kMaxDays);
     config.events = std::min(config.events, 1u);
     config.searchesPerTick = std::clamp(config.searchesPerTick, 1u, kMaxSearchesPerTick);
+    config.sameSpot = std::clamp(config.sameSpot, kMinSameSpot, kMaxSameSpot);
+    config.possessReach = std::clamp(config.possessReach, kMinPossessReach, kMaxPossessReach);
     config.mapSizeMetres = std::clamp(config.mapSizeMetres, kMinMapMetres, kMaxMapMetres);
     return config;
 }

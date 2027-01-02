@@ -119,6 +119,9 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
         ImGui::SameLine();
         ImGui::Checkbox("Objects", &draft.movingPaths);
         ImGui::SameLine();
+        ImGui::Checkbox("Your trail", &draft.ownTrail);
+        ImGui::SetItemTooltip("Where your present self has been this loop, as wide as the focused path");
+        ImGui::SameLine();
         ImGui::Checkbox("Echoes", &draft.echoPaths);
         ImGui::Checkbox("Whole paths, not only as far as walked", &draft.wholePaths);
         ImGui::Checkbox("Highlight a path under the pointer", &draft.pathHover);
@@ -137,6 +140,7 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
             draft.creaturePaths = defaults.creaturePaths;
             draft.movingPaths = defaults.movingPaths;
             draft.echoPaths = defaults.echoPaths;
+            draft.ownTrail = defaults.ownTrail;
             draft.wholePaths = defaults.wholePaths;
             draft.pathHover = defaults.pathHover;
             draft.highlightWhole = defaults.highlightWhole;
@@ -265,12 +269,25 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
         if (ImGui::SliderFloat("Player m/s", &playerSpeed, 1, 15, "%.1f")) {
             draft.playerSpeed = static_cast<int>(playerSpeed * 10 + 0.5f);
         }
+        const auto metres = [](const char* label, std::int32_t& mm, std::int32_t low, std::int32_t high) {
+            float value = static_cast<float>(mm) / 1000;
+            if (ImGui::SliderFloat(label, &value, static_cast<float>(low) / 1000, static_cast<float>(high) / 1000, "%.1f m",
+                                   ImGuiSliderFlags_AlwaysClamp)) {
+                mm = static_cast<std::int32_t>(value * 10 + 0.5f) * 100;
+            }
+        };
+        metres("Body reach", draft.sim.possessReach, sim::kMinPossessReach, sim::kMaxPossessReach);
+        ImGui::SetItemTooltip("How close you have to be to someone to take them over");
+        metres("Same spot", draft.sim.sameSpot, sim::kMinSameSpot, sim::kMaxSameSpot);
+        ImGui::SetItemTooltip("How far off what an Echo does may be and still be the same, before it is a time rift");
         ImGui::PopItemWidth();
         ImGui::Checkbox("Time rifts", &draft.timeRifts);
         ImGui::SetItemTooltip("Says when what you do changes what an Echo did, and stops the clock for a rift.");
         if (ImGui::Button("Reset to defaults##templates")) {
             draft.playerSpeed = defaults.playerSpeed;
             draft.timeRifts = defaults.timeRifts;
+            draft.sim.possessReach = defaults.sim.possessReach;
+            draft.sim.sameSpot = defaults.sim.sameSpot;
         }
         ImGui::TextDisabled("Scenarios (restart the world):");
         for (int i = 0; i < viewer::kScenarioCount; ++i) {

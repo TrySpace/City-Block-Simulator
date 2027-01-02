@@ -166,7 +166,7 @@ void Simulation::noteWalk(std::size_t track) {
         walked.push_back(here);
     } else if (!echo) {
         walked[sample] = here;
-    } else if (distance(walked[sample], here) > kSameSpot) {
+    } else if (distance(walked[sample], here) > config_.sameSpot) {
         const auto same = [&](const Rift& r) { return r.track == track && r.why == RiftWhy::Blocked; };
         if (std::none_of(rifts_.begin(), rifts_.end(), same)) {
             rifts_.push_back({static_cast<std::uint32_t>(track), kNoCommand, tick_, RiftWhy::Blocked, kNobody});

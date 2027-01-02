@@ -370,6 +370,7 @@ struct Paths {
     bool relatedBuildings = false, relatedLines = false;  // of the selected entity
     bool whole = false;  // paths to their end, not only as far as walked
     bool highlightWhole = false;  // those of what stands out to their end, the rest of the way fainter
+    float trail = 0;  // width of the way your present self has walked this loop; 0: not drawn
 };
 
 // Who gets to the selected place next, and who only after somewhere else.
@@ -691,6 +692,23 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
             for (std::size_t p = 1; p < path.size(); ++p) {
                 lines.add(view.toScreen(path[p - 1]), view.toScreen(path[p]), paths.echoWidth, colour);
             }
+        }
+    }
+    // Where your present self has been this loop, in your own colour. Doing an Echo again, that
+    // is who you are.
+    if (paths.trail > 0 && !sim.avatars().empty()) {
+        const sim::Resolution* redo = sim.resolving();
+        const std::size_t self = redo ? redo->track : sim.avatars().size() - 1;
+        const sim::Track& track = redo ? sim.echoTracks()[redo->track] : sim.liveTrack();
+        const auto noted = std::min<std::size_t>(track.walked.size(), sim.tick() / sim::kWalkSample);
+        Path walked{sim::spawnPoint(sim.config())};
+        walked.insert(walked.end(), track.walked.begin(), track.walked.begin() + static_cast<std::ptrdiff_t>(noted));
+        walked.push_back(sim.avatars()[self].position);
+        walked = corners(walked);
+        const bool dim = paths.filter.active() && !paths.filter.has({By::Avatar, static_cast<int>(self)});
+        for (std::size_t p = 1; p < walked.size(); ++p) {
+            const SDL_Color colour{255, 77, 230, static_cast<Uint8>(dim || elsewhere(walked[p]) ? 60 : 230)};
+            lines.add(view.toScreen(walked[p - 1]), view.toScreen(walked[p]), paths.trail, colour);
         }
     }
     // The legs that lead to the selected place: from where they are, or where they will set

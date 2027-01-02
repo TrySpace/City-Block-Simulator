@@ -16,6 +16,10 @@ inline constexpr std::uint32_t kMaxDays = 3;  // in one loop
 inline constexpr std::int32_t kMinMapMetres = 10, kMaxMapMetres = 10'000;
 // Paths searched on one tick before whoever else is getting going waits for a later one.
 inline constexpr std::uint32_t kDefaultSearchesPerTick = 12, kMaxSearchesPerTick = 10'000;
+// How far off an Echo's action or walk may be and still count as the same, mm.
+inline constexpr std::int32_t kDefaultSameSpot = 2'000, kMinSameSpot = 500, kMaxSameSpot = 10'000;
+// How close a player has to be to someone to take them over, mm.
+inline constexpr std::int32_t kDefaultPossessReach = 3'000, kMinPossessReach = 500, kMaxPossessReach = 20'000;
 
 // A position in millimetres. x and y span the map from 0; z is height and stays 0 for now.
 struct Vec3i {
@@ -170,6 +174,9 @@ struct SimConfig {
     std::uint32_t days = 1;  // in-game days before the loop starts again
     // A count and not a time, so that every run and every machine waits the same.
     std::uint32_t searchesPerTick = kDefaultSearchesPerTick;
+    // Rules of play. They leave the planned world as it is, so a running one takes new values.
+    std::int32_t sameSpot = kDefaultSameSpot;
+    std::int32_t possessReach = kDefaultPossessReach;
     friend bool operator==(const SimConfig&, const SimConfig&) = default;
 };
 

@@ -193,7 +193,7 @@ Measured for one 30-minute loop (a move command every 2 s, one blast a minute; `
 The rules are in `../MECHANICS.md`. Built: spotting a rift, taking back what caused it, and resolving it (`core/src/rifts.cpp`, `viewer/rift_notice.h`).
 
 - Every action of yours on the world (hold, release, blast) notes what it came to when first played: whether it did anything, where the one concerned was and how they were, or who a blast caught and how badly. In later loops the Echo's action is held to that.
-- It is a rift when the Echo can no longer do it, or it comes out differently. A spot within 2 m counts as the same (`kSameSpot`).
+- It is a rift when the Echo can no longer do it, or it comes out differently. A spot within 2 m counts as the same ("Same spot", a rule of play that can be set while running).
 - After each thing you do, a copy of the world plays ahead to the last action of any Echo (`Simulation::foresee`). A hold or release, which you can still undo, warns how long there is; anything else opens the rift at once. An open rift stops the clock.
 - "Take it back" drops what you did from that moment on and returns to just before it (`Simulation::takeBack`). The "Time rifts" box turns all this off; test scenarios do not use it.
 - A check costs about 45 ms for each minute of loop still ahead, at 1,000 entities (`sim_bench --suite`, "rift check"): under the 1 s aimed for up to about 20 minutes. Starting from what was recorded, not playing all of it again, is the likely way to shorten it.
@@ -202,7 +202,7 @@ The rules are in `../MECHANICS.md`. Built: spotting a rift, taking back what cau
 Resolving (`Simulation::startResolving`, `tryReturn`, `giveUp`):
 - "Resolve it" makes you the Echo from 3 s before the trouble: what you do goes into its track, and your present self waits where it did the thing. Your doing still happens, as recorded.
 - Every action the Echo had after that point has to be done again with the same result, the one the rift is about before you can leave, the others by the time they were first done.
-- Then meet its old way again (within 2 m). You are put exactly back on it, the redone start is joined to the old rest of the track, and the loop is replayed with it to the moment you were spat out.
+- Then meet its old way again (within the "Same spot" distance). You are put exactly back on it, the redone start is joined to the old rest of the track, and the loop is replayed with it to the moment you were spat out.
 - The old track is kept until then: giving up, or reaching the end of the loop, restores it and takes back what you did.
 - A redone action is still held to what the first one came to, so results do not drift by 2 m each time.
 - A further rift opens in the same way once the first is resolved, the earliest first.
@@ -220,12 +220,17 @@ Rocks (`core/src/obstacles.cpp`):
 ## Possession
 First version (`core/src/possession.cpp`), following stage seven of `PLAN 0.md`.
 
-- Click someone within 3 m of you, or press E for the nearest, to possess them; E again leaves. Possessing and leaving are recorded like any doing, so Echoes do them again, they can open a rift, and they are resolved the same way.
+- Click someone within reach of you (3 m; "Body reach", a rule of play), or press E for the nearest, to possess them; E again leaves. Possessing and leaving are recorded like any doing, so Echoes do them again, they can open a rift, and they are resolved the same way.
 - Which types can be taken over is `possessable` in `types.json`: people, and dogs, deer and bears. Small creatures come later.
 - A body walks at its own type's pace, Shift for its quickest, and not into water or through the walls of buildings you walk into. Houses that are solid to the way-finding can be walked in and out of anywhere.
 - Left, it stands confused for 3 s, then goes back to its day, running to catch up.
 - A blast that knocks it down throws you out. The camera comes close and follows you on possessing.
 - Not yet: your ethereal self still passes through walls; no stairs while in a body; objects and haunting; areas where you are not allowed to be, and people noticing; energy cost and unlocking.
+
+## The present self, and what can be set
+- "Your trail" (Visuals, on by default) draws where your present self has been this loop, in your own colour and as wide as the focused path. Doing an Echo again, it is that Echo's.
+- "Body reach" and "Same spot" are part of the world's settings (`SimConfig`), so a saved session keeps them (session format 15). They change nothing in the planned world and apply to a running one.
+- The entity list has tabs for all, NPCs, creatures and the selection.
 
 ## Checksums
 - State checksum: FNV-style hash of tick, entities and players.

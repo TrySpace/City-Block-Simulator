@@ -861,7 +861,8 @@ int run(const Options& options) {
                  &comers, active.comingNext || hoverComing == 1, active.comingLater || hoverComing == 2, showHappened,
                  symbols && camera.zoom > 1.01f && view.pixelsPerMillimetre * 1000 >= mapPx(kIconScale) ? &icons : nullptr,
                  symbols ? &icons : nullptr, growth, object, active.relatedBuildings, active.relatedLines,
-                 active.wholePaths, active.highlightWhole});
+                 active.wholePaths, active.highlightWhole,
+                 active.ownTrail ? mapPx(static_cast<float>(active.focusPathWidth)) : 0.0f});
         if (chargeStart != 0) {
             SDL_SetRenderDrawColor(renderer, 255, 90, 90, 255);
             drawCircle(renderer, view.toScreen(chargeAt), static_cast<float>(charge) * view.pixelsPerMillimetre);
@@ -905,6 +906,14 @@ int run(const Options& options) {
         active.swapMouse = draft.swapMouse;
         active.playerSpeed = draft.playerSpeed;
         active.timeRifts = draft.timeRifts;
+        active.ownTrail = draft.ownTrail;
+        // Rules of play apply to the running world; nothing of it has to be built again.
+        if (active.sim.sameSpot != draft.sim.sameSpot || active.sim.possessReach != draft.sim.possessReach) {
+            active.sim.sameSpot = draft.sim.sameSpot;
+            active.sim.possessReach = draft.sim.possessReach;
+            simulation->setRules(active.sim.sameSpot, active.sim.possessReach);
+            rifts.reset();
+        }
         active.echoPaths = draft.echoPaths;
         active.wholePaths = draft.wholePaths;
         active.iconShrink = draft.iconShrink;

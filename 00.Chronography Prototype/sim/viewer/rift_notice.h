@@ -19,12 +19,12 @@ bool canPossess(const sim::Simulation& sim, std::size_t index) {
     return sim.types()[entity.type].possessable && entity.condition != sim::Condition::Dead &&
            entity.state != sim::EntityState::Possessed && entity.state != sim::EntityState::Held &&
            entity.state != sim::EntityState::Knocked && sim::floorOf(at) == sim::floorOf(from) &&
-           sim::distance(at, {from.x, from.y, at.z}) <= sim::kPossessReach;
+           sim::distance(at, {from.x, from.y, at.z}) <= sim.config().possessReach;
 }
 
 std::optional<std::size_t> nearestBody(const sim::Simulation& sim) {
     std::optional<std::size_t> best;
-    std::int64_t nearest = sim::kPossessReach;
+    std::int64_t nearest = sim.config().possessReach;
     for (std::size_t i = 0; i < sim.entities().size(); ++i) {
         if (!canPossess(sim, i)) continue;
         const std::int64_t away = sim::distance(sim.positions()[i], you(sim).position);
@@ -83,7 +83,7 @@ RiftChoice resolvingNotice(const sim::Simulation& sim, const MapView& view, floa
     const SDL_FPoint self = view.toScreen(here), mark = view.toScreen(there);
     draw->AddCircle({self.x, self.y}, ui(14), IM_COL32(255, 255, 255, 230), 0, ui(2.5f));
     draw->AddCircle({mark.x, mark.y}, ui(9), IM_COL32(190, 140, 255, 255), 0, ui(2.5f));
-    if (away * 1000 > sim::kSameSpot) draw->AddLine({self.x, self.y}, {mark.x, mark.y}, IM_COL32(190, 140, 255, 130), ui(1.5f));
+    if (away * 1000 > sim.config().sameSpot) draw->AddLine({self.x, self.y}, {mark.x, mark.y}, IM_COL32(190, 140, 255, 130), ui(1.5f));
 
     beginRiftWindow(middle, top);
     ImGui::TextColored({0.75f, 0.6f, 1, 1}, "You are Echo %u. Space plays.", resolution.track + 1);

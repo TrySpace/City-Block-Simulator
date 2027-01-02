@@ -44,7 +44,6 @@ struct Track {
 };
 
 inline constexpr std::uint32_t kNoBody = 0xFFFFFFFF;
-inline constexpr std::int32_t kPossessReach = 3'000;  // how close you have to be, mm
 
 // The body of one version of the player while a loop runs.
 struct Avatar {

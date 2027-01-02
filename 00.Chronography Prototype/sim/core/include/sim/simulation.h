@@ -2,6 +2,7 @@
 // player, advanced one fixed tick at a time.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -29,7 +30,6 @@ inline constexpr std::uint32_t kStunTicks = 2 * kTicksPerSecond;   // lying stil
 inline constexpr std::uint32_t kCallTicks = 5 * kTicksPerSecond;   // on the phone
 inline constexpr std::int32_t kWitnessReach = 15'000;  // how far outside a blast a death is seen, mm
 inline constexpr std::uint32_t kNoFriend = 0xFFFFFFFF;
-inline constexpr std::int32_t kSameSpot = 2'000;  // how far off an Echo's action may land and still be the same, mm
 
 
 // Something that happens in a day without any player.
@@ -114,6 +114,11 @@ public:
     bool hasQueuedCommands() const { return !pending_.empty(); }
 
     const SimConfig& config() const { return config_; }
+    // How close counts as the same spot, and how far you can reach a body; from now on.
+    void setRules(std::int32_t sameSpot, std::int32_t possessReach) {
+        config_.sameSpot = std::clamp(sameSpot, kMinSameSpot, kMaxSameSpot);
+        config_.possessReach = std::clamp(possessReach, kMinPossessReach, kMaxPossessReach);
+    }
     std::uint32_t tick() const { return tick_; }
     std::uint32_t loopTicks() const { return loopTicks_; }
     std::uint32_t loopsCompleted() const { return loopsCompleted_; }

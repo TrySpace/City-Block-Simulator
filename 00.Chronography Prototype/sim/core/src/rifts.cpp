@@ -8,8 +8,8 @@
 namespace sim {
 namespace {
 
-bool same(const ActionResult& a, const ActionResult& b) {
-    return a.done == b.done && a.condition == b.condition && a.struck == b.struck && distance(a.at, b.at) <= kSameSpot;
+bool same(const ActionResult& a, const ActionResult& b, std::int32_t within) {
+    return a.done == b.done && a.condition == b.condition && a.struck == b.struck && distance(a.at, b.at) <= within;
 }
 
 }  // namespace
@@ -23,7 +23,7 @@ void Simulation::judge(std::size_t track, std::uint32_t command, ActionResult re
         for (Resolution::Action& action : resolution_->actions) {
             const Command& then = resolution_->original.commands[action.command];
             if (action.met || then.type != now.type || (now.onEntity() && then.a != now.a)) continue;
-            if (!same(action.result, result)) continue;
+            if (!same(action.result, result, config_.sameSpot)) continue;
             action.met = true;
             break;
         }
@@ -36,7 +36,7 @@ void Simulation::judge(std::size_t track, std::uint32_t command, ActionResult re
         results.insert(at, result);
     } else if (!echo) {
         *at = result;
-    } else if (!same(*at, result)) {
+    } else if (!same(*at, result, config_.sameSpot)) {
         const Command& action = echoes_[track].commands[command];
         const Rift rift{static_cast<std::uint32_t>(track), command, tick_,
                         at->done && !result.done ? RiftWhy::NotDone : RiftWhy::Differs,
@@ -122,7 +122,7 @@ std::optional<std::uint32_t> Simulation::tryReturn() {
         if (c.type == CommandType::Leave) body = kNoBody;
     }
     if (avatars_[r.track].body != body) return std::nullopt;
-    if (distance(avatars_[r.track].position, there) > kSameSpot) return std::nullopt;
+    if (distance(avatars_[r.track].position, there) > config_.sameSpot) return std::nullopt;
 
     // The redone track: what you did up to now, a step back onto the old way, and the rest of it.
     Track revised = echoes_[r.track];
@@ -148,7 +148,7 @@ std::optional<std::uint32_t> Simulation::tryReturn() {
         for (std::size_t i = 0; i < revised.results.size(); ++i) {
             const Command& now = revised.commands[revised.results[i].command];
             if (taken[i] || now.tick <= r.from || now.type != then.type ||
-                (now.onEntity() && now.a != then.a) || !same(action.result, revised.results[i])) {
+                (now.onEntity() && now.a != then.a) || !same(action.result, revised.results[i], config_.sameSpot)) {
                 continue;
             }
             const std::uint32_t number = revised.results[i].command;

@@ -19,7 +19,7 @@ ActionResult Simulation::possess(Avatar& avatar, std::uint32_t id) {
     const bool free = entity.state != EntityState::Possessed && entity.state != EntityState::Held &&
                       entity.state != EntityState::Knocked && entity.condition != Condition::Dead;
     const bool close = floorOf(positions_[id]) == floorOf(avatar.position) &&
-                       distance(positions_[id], {avatar.position.x, avatar.position.y, positions_[id].z}) <= kPossessReach;
+                       distance(positions_[id], {avatar.position.x, avatar.position.y, positions_[id].z}) <= config_.possessReach;
     if (!(*types_)[entity.type].possessable || !free || !close) return result;
     leaveBody(avatar);
     halt(id, EntityState::Possessed, 0);
