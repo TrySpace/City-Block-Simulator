@@ -41,6 +41,7 @@ struct Settings {
     bool timeRifts = true;  // say when what you do changes something for an Echo
     bool ownTrail = true;   // draw where your present self has been this loop
     bool autoZoom = false;  // selecting or following someone also zooms in on them
+    bool bounce = false;    // at the end of the loop, or of a level, play back to the start and again
     bool autoplay = true;   // a world that is loaded (again) runs on, a level playing itself
     float speed = 1;  // of playback: 0.5 (slow motion), or a whole number up to 32
     bool echoPaths = false;  // draw where every Echo walks

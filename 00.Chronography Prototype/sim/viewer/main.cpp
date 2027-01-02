@@ -399,6 +399,8 @@ int run(const Options& options) {
     constexpr Uint64 kReadNs = 2 * SDL_NS_PER_SECOND, kAgainNs = 3 * SDL_NS_PER_SECOND;
     Uint64 holdUntil = 0, againAt = 0;
     std::tuple<std::size_t, std::uint32_t, bool> told{999, 0, false};  // step, loop, resolving
+    bool reversing = false;  // bouncing, and on the way back
+    std::vector<std::shared_ptr<const sim::Simulation::Snapshot>> stops;
     bool running = true;
     bool paused = options.frames == 0 && !active.autoplay;
     long frame = 0;
@@ -532,7 +534,14 @@ int run(const Options& options) {
             autoplay.on = false;
             sentMove.reset();
         }
-        if (!paused && !autoplay.on && (move != sentMove || speedChanged)) {
+        // A step of your own, anything else you do, or the box unticked: forwards from here.
+        if (reversing && (!active.bounce || move != std::pair{0, 0} || simulation->hasQueuedCommands())) {
+            reversing = false;
+            stops.clear();
+            if (move != std::pair{0, 0}) sentMove.reset();
+            else sentMove = move;
+        }
+        if (!paused && !autoplay.on && !reversing && (move != sentMove || speedChanged)) {
             simulation->queue(sim::Command::move(move.first, move.second, step, sprint));
             sentMove = move;
             sentStep = step;
@@ -561,7 +570,22 @@ int run(const Options& options) {
         previous = now;
         owed = std::min(owed, static_cast<Uint64>(static_cast<double>(kTickNs * kMaxTicksPerFrame) * std::max(speed, 1.0)));
         if (speed >= 1) glide.clear();
-        for (; owed >= kTickNs; owed -= kTickNs) {
+        if (reversing && owed >= kTickNs) {
+            // Only what was recorded is shown: nothing is judged, asked or said on the way.
+            const auto back = static_cast<std::uint32_t>(owed / kTickNs);
+            owed %= kTickNs;
+            simulation->rewindTo(simulation->tick() > back ? simulation->tick() - back : 0, stops);
+            progress.won = simulation->playState().completed;
+            glide.clear();
+            if (simulation->tick() == 0) reversing = false, stops.clear();
+        }
+        for (; !reversing && owed >= kTickNs; owed -= kTickNs) {
+            // The end of the loop is where a bounce turns, so that the loop is not left.
+            if (active.bounce && !simulation->resolving() && simulation->tick() + 1 >= simulation->loopTicks()) {
+                if (againAt == 0) againAt = SDL_GetTicksNS() + (options.frames == 0 ? kAgainNs : 0);
+                owed = 0;
+                break;
+            }
             const Uint64 start = SDL_GetTicksNS();
             const bool was = simulation->resolving() != nullptr;
             const bool won = progress.won, conflicted = simulation->conflict().tick != 0;
@@ -612,7 +636,9 @@ int run(const Options& options) {
             }
             // Getting out stops the clock for its prompt.
             if (progress.won && !won) {
-                if (active.autoplay && options.frames == 0) againAt = SDL_GetTicksNS() + kAgainNs;
+                if ((active.autoplay || active.bounce) && (options.frames == 0 || active.bounce)) {
+                    againAt = SDL_GetTicksNS() + (options.frames == 0 ? kAgainNs : 0);
+                }
                 paused = true;
                 owed = 0;
                 break;
@@ -622,7 +648,7 @@ int run(const Options& options) {
                 break;
             }
         }
-        if (riftOpen()) paused = true;
+        if (!reversing && riftOpen()) paused = true;
 
         int width = 0, height = 0;
         SDL_GetRenderOutputSize(renderer, &width, &height);
@@ -964,7 +990,7 @@ int run(const Options& options) {
         const bool stood = paused;
         auto [seek, restartClicked, markedEvent, markedEcho] =
             options.mapOnly ? Transport{}
-                            : timeBar(*simulation, paused, draft.speed, draft.autoplay, kListWidth,
+                            : timeBar(*simulation, paused, draft.speed, draft.autoplay, draft.bounce, kListWidth,
                                       static_cast<float>(width) - kListWidth - kPanelWidth,
                                       static_cast<float>(height) - kTimeBarHeight, options.hoverEvent,
                                       ghost ? static_cast<int>(*ghost) : -1);
@@ -1190,6 +1216,7 @@ int run(const Options& options) {
             active.autoZoom = draft.autoZoom;
             viewer::saveSettings(saved, active);
         }
+        active.bounce = draft.bounce;
         if (active.autoplay != draft.autoplay) {
             active.autoplay = draft.autoplay;
             viewer::saveSettings(saved, active);
@@ -1269,6 +1296,9 @@ int run(const Options& options) {
             wanted && *wanted != simulation->tick() && !simulation->resolving()) {
             if (options.skipSweep) skippedAt = SDL_GetTicksNS();
             autoplay.on = false;  // its steps are for the time it was at
+            reversing = false;
+            againAt = 0;
+            stops.clear();
             // Not past a blast that is still waiting its turn.
             simulation->jumpTowards(std::min(*wanted, scenario.nextTick(*simulation) - 1));
             while (simulation->tick() < *wanted) advance();
@@ -1282,8 +1312,19 @@ int run(const Options& options) {
         if (asked == PlayChoice::Restart) restartClicked = true;
         std::uint32_t loaded = panel.level;  // a level to load from its start
         // Autoplay off, a click on the map or a step of your own: you stay where you are.
-        if (!active.autoplay || !progress.won || (clicked && onMap) || move != std::pair{0, 0}) againAt = 0;
-        if (againAt != 0 && SDL_GetTicksNS() >= againAt) againAt = 0, playAgain = true;
+        const bool atEnd = simulation->tick() + 1 >= simulation->loopTicks();
+        const bool waiting = active.bounce ? progress.won || atEnd : active.autoplay && progress.won;
+        if (!waiting || (clicked && onMap) || move != std::pair{0, 0}) againAt = 0;
+        if (againAt != 0 && SDL_GetTicksNS() >= againAt) {
+            againAt = 0;
+            if (active.bounce) {
+                reversing = true;
+                paused = autoplay.on = false;
+                stops.clear();
+            } else {
+                playAgain = true;
+            }
+        }
         if (playAgain || (asked == PlayChoice::Restart && progress.won)) {
             loaded = simulation->config().map;
             restartClicked = false;  // loading it restarts it, and autoplays if that is on
@@ -1443,6 +1484,8 @@ int run(const Options& options) {
             autoplay.on = active.autoplay || asked == PlayChoice::Autoplay;
             told = {999, 0, false};
             holdUntil = againAt = 0;
+            reversing = false;
+            stops.clear();
             paused = !(autoplay.on || playAgain);
         }
         if (restarted || panel.scenario) {

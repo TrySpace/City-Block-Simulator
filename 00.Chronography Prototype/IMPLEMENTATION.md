@@ -423,3 +423,10 @@ Level fields, all in `play`:
 
 An Echo kept out by a settled block is a rift at once. Too late for one, "Try loop again (Q)" takes back this loop's recording and keeps the Echoes (`takeBack(1)`).
 Symbol shrink is 32% by default (was 20%), saved under a new key so that old settings take it.
+
+## Backwards and bounce (0.57)
+
+- `rewindTo(tick, stops)` restores and replays like `seekTo`, and keeps a stop every 6 ticks of the stretch it replayed, so the next step back is short. The caller empties `stops` when anything else is done.
+- Bounce turns at the last tick (the loop is then not left by itself) or at a finished level, after the end pause. Backwards nothing is judged or asked and the log is untouched; moving, any action or unticking goes on forwards from there. The forward passes replay the recording, without autoplay's step pauses.
+- Tests play the three tutorials and a 1,000-entity loop with an Echo and blasts forwards, back tick by tick and forwards, comparing `stateChecksum` at every tick; a failure names the first tick and what differs.
+- Benchmark rows `rewind` / `headless` / 1000: `rewind_avg_ms`, `rewind_worst_ms` per backward step over a 60 s loop.

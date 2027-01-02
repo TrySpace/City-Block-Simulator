@@ -135,6 +135,9 @@ public:
     // Goes to another tick of the current loop: from the nearest snapshot, then by replaying
     // the input log. Queued commands are discarded. Ticks at or past the loop end are ignored.
     void seekTo(std::uint32_t tick);
+    // Goes back to `tick` for showing the loop backwards, many small steps in a row: keeps close
+    // stops in `stops` so that each is short. Empty `stops` whenever anything else is done.
+    void rewindTo(std::uint32_t tick, std::vector<std::shared_ptr<const Snapshot>>& stops);
     // The first half of seekTo, for a caller that steps the rest itself: lands at or before
     // `tick`, jumping forward or back over snapshots. Afterwards tick() <= `tick`.
     void jumpTowards(std::uint32_t tick);
@@ -254,6 +257,7 @@ public:
 private:
     void resetToStart();             // tick 0, everyone on plan, players at spawn
     void restore(const Snapshot&);
+    std::shared_ptr<const Snapshot> capture() const;
     void takeSnapshot();
     void finishLoop();
     void apply(std::size_t track, std::size_t command);

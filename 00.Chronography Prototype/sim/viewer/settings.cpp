@@ -77,6 +77,7 @@ Settings loadSettings(const std::filesystem::path& file, const Settings& fallbac
     readFlag("timeRifts", settings.timeRifts);
     readFlag("ownTrail", settings.ownTrail);
     readFlag("autoplay", settings.autoplay);
+    readFlag("bounce", settings.bounce);
     readFlag("autoZoom", settings.autoZoom);
     readFlag("wholePaths", settings.wholePaths);
     readFlag("comingLater", settings.comingLater);
@@ -100,7 +101,7 @@ bool saveSettings(const std::filesystem::path& file, const Settings& settings) {
         {"mapIcons", settings.mapIcons},               {"relatedBuildings", settings.relatedBuildings},
         {"relatedLines", settings.relatedLines}, {"hideEmpty", settings.hideEmpty}, {"pathHover", settings.pathHover}, {"highlightWhole", settings.highlightWhole},
         {"wholePaths", settings.wholePaths},
-        {"timeRifts", settings.timeRifts}, {"ownTrail", settings.ownTrail}, {"autoplay", settings.autoplay},
+        {"timeRifts", settings.timeRifts}, {"ownTrail", settings.ownTrail}, {"autoplay", settings.autoplay}, {"bounce", settings.bounce},
         {"autoZoom", settings.autoZoom},
         {"sameSpot", settings.sim.sameSpot},        {"possessReach", settings.sim.possessReach}};
 

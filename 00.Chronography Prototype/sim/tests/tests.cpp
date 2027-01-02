@@ -1012,6 +1012,71 @@ void endLoop(sim::Simulation& s) {
     while (s.loopsCompleted() == loop) s.step();
 }
 
+// A loop played forwards, back tick by tick and forwards again comes out the same each time.
+void backwardsIsTheSame(sim::Simulation s, const char* what) {
+    struct Seen {
+        std::uint64_t checksum = 0;
+        std::vector<sim::Vec3i> positions;
+    };
+    const std::uint32_t last = s.loopTicks() - 1;
+    const auto see = [&] {
+        Seen seen{s.stateChecksum(), {}};
+        seen.positions.assign(s.positions().begin(), s.positions().end());
+        for (const sim::Avatar& a : s.avatars()) seen.positions.push_back(a.position);
+        return seen;
+    };
+    std::vector<Seen> forwards;
+    s.seekTo(0);
+    forwards.push_back(see());
+    while (s.tick() < last) {
+        s.step();
+        forwards.push_back(see());
+    }
+    const auto same = [&](const char* pass) {
+        const Seen now = see();
+        const Seen& then = forwards[s.tick()];
+        if (now.checksum == then.checksum) return true;
+        std::size_t i = 0;
+        while (i < now.positions.size() && i < then.positions.size() && now.positions[i] == then.positions[i]) ++i;
+        std::printf("%s, %s: first differs at tick %u, %s %zu\n", what, pass, s.tick(),
+                    i < now.positions.size() ? "at position" : "in a state, not a position; positions", i);
+        return false;
+    };
+    std::vector<std::shared_ptr<const sim::Simulation::Snapshot>> stops;
+    bool back = true, again = true;
+    while (back && s.tick() > 0) {
+        s.rewindTo(s.tick() - 1, stops);
+        back = same("backwards");
+    }
+    CHECK(back);
+    while (again && s.tick() < last) {
+        s.step();
+        again = same("forwards again");
+    }
+    CHECK(again);
+}
+
+void rewindingChangesNothing() {
+    sim::SimConfig config;
+    config.map = 1;
+    config.entityCount = 1'000;
+    config.loopSeconds = 40;
+    sim::Simulation s(config);
+    const auto walkAndBlast = [&](int x, int y) {
+        s.queue(sim::Command::move(x, y));
+        for (int t = 0; t < 120; ++t) s.step();
+        const sim::Vec3i at = s.avatars().back().position;
+        s.queue(sim::Command::explode(at.x + 6'000, at.y, 12'000));
+        s.queue(sim::Command::move(0, 0));
+        s.step();
+    };
+    walkAndBlast(1, 0);
+    endLoop(s);  // an Echo
+    walkAndBlast(0, 1);
+    CHECK(s.echoTracks().size() == 1);
+    backwardsIsTheSame(std::move(s), "1,000 entities with an Echo and blasts");
+}
+
 // Every tutorial can be finished by its inputs, and not without doing what it teaches.
 void tutorialsCanBeFinished() {
     std::vector<std::string> texts;
@@ -1074,6 +1139,7 @@ void tutorialsCanBeFinished() {
             CHECK(!s.playState().completed);
             s.seekTo(at);
             CHECK(s.playState().completed && s.stateChecksum() == first);
+            if (run == 1) backwardsIsTheSame(s, button);
         }
     }
 
@@ -1963,6 +2029,8 @@ int main() {
     tutorialsCanBeFinished();
     cabinHasHeights();
     aBlastIntoARecordingIsAConflict();
+    rewindingChangesNothing();
+    rewindingChangesNothing();
     wallsAreSolid();
     rocksAreWalkedRound();
     for (const std::uint32_t map : {0u, 5u, 7u, 11u}) nobodyWalksIntoRocks(map);

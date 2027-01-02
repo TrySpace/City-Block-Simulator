@@ -207,7 +207,7 @@ PlayChoice playNotice(const sim::Simulation& sim, const PlayProgress& progress, 
     bool missed = false;  // the moment for a rift has passed: this loop can be had again
     if (progress.won) {
         ImGui::TextColored({0.5f, 0.95f, 0.6f, 1}, "Level complete");
-        if (playingAgain) ImGui::TextUnformatted("Playing it again in a moment. Click the map to stay.");
+        if (playingAgain) ImGui::TextUnformatted("Going again in a moment. Click the map to stay.");
     } else if (progress.hint < play->hints.size()) {
         ImGui::TextDisabled("Step %zu of %zu", progress.hint + 1, play->hints.size());
         ImGui::PushTextWrapPos(0);
@@ -215,6 +215,8 @@ PlayChoice playNotice(const sim::Simulation& sim, const PlayProgress& progress, 
         missed = !hint.calm.empty() && !riftComing && !sim.resolving();
         ImGui::TextUnformatted((missed ? hint.calm : hint.say).c_str());
         ImGui::PopTextWrapPos();
+    } else if (sim.tick() > 0 || sim.loopsCompleted() > 0) {  // only a bounce comes back before the end
+        ImGui::TextUnformatted("Bounce: going over what was recorded. Move to take over.");
     }
     ImGui::SetCursorPosY(buttons);
     if (playing) {

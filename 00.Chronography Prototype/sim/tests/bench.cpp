@@ -475,6 +475,26 @@ void headless(const std::filesystem::path& settings, const char* scenario) {
             longest = std::max(longest, took);
         }
     }
+    // A whole minute played backwards a tick at a time, as a bounce at speed 1 does.
+    if (config.entityCount == 1'000) {
+        sim::SimConfig minute = config;
+        minute.loopSeconds = 60;
+        sim::Simulation other(minute);
+        while (other.tick() + 1 < other.loopTicks()) {
+            viewer::demoCommands(other);
+            other.step();
+        }
+        std::vector<std::shared_ptr<const sim::Simulation::Snapshot>> stops;
+        double all = 0, most = 0;
+        const std::uint32_t steps = other.tick();
+        while (other.tick() > 0) {
+            const double took = timed([&] { other.rewindTo(other.tick() - 1, stops); });
+            all += took;
+            most = std::max(most, took);
+        }
+        data("rewind", "headless", config.entityCount, "rewind_avg_ms", all / steps);
+        data("rewind", "headless", config.entityCount, "rewind_worst_ms", most);
+    }
     data("skip", "headless", config.entityCount, "skip_avg_ms", skipped / std::size(viewer::kSkips));
     data("skip", "headless", config.entityCount, "skip_worst_ms", longest);
     std::printf("headless on %s, %u entities\n", scenario, config.entityCount);

@@ -534,6 +534,10 @@ auto snapshotAt(const std::vector<std::shared_ptr<const Simulation::Snapshot>>& 
 void Simulation::takeSnapshot() {
     const auto at = snapshotAt(snapshots_, tick_);
     if (at != snapshots_.end() && (*at)->tick == tick_) return;  // played before, and unchanged
+    snapshots_.insert(at, capture());
+}
+
+std::shared_ptr<const Simulation::Snapshot> Simulation::capture() const {
     auto snapshot = std::make_shared<Snapshot>(Snapshot{tick_, trace_, {}, avatars_, obstacles_, playState_});
     for (std::size_t i = 0; i < entities_.size(); ++i) {
         if (disturbed(i)) {
@@ -541,7 +545,25 @@ void Simulation::takeSnapshot() {
                                            moods_[i], motions_[i], ways_[i]});
         }
     }
-    snapshots_.insert(at, std::move(snapshot));
+    return snapshot;
+}
+
+void Simulation::rewindTo(std::uint32_t target, std::vector<std::shared_ptr<const Snapshot>>& stops) {
+    constexpr std::uint32_t kEvery = 6;  // ticks between close stops
+    if (target >= tick_) return;
+    pending_.clear();
+    while (!stops.empty() && stops.back()->tick > target) stops.pop_back();
+    if (!stops.empty()) {  // within the stretch replayed last
+        restore(*stops.back());
+        while (tick_ < target) step();
+        return;
+    }
+    // The stretch from the snapshot before it, replayed once.
+    jumpTowards(target);
+    while (tick_ < target) {
+        if (tick_ % kEvery == 0) stops.push_back(capture());
+        step();
+    }
 }
 
 bool Simulation::adoptSnapshots(std::vector<Snapshot> snapshots) {
