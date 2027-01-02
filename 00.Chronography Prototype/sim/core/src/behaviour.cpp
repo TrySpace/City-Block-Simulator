@@ -10,9 +10,12 @@
 namespace sim {
 
 std::vector<Vec3i> Simulation::wayBetween(const Vec3i& from, const Vec3i& to) const {
-    if (!nav_) return {to};
+    if (!nav_) return obstacles_.empty() ? std::vector<Vec3i>{to} : roundRocks(from, to);
     ++searches_;
-    return wayOnGround(ground(), from, to, nav_->anchorNear(to, 3'000));
+    if (!obstacles_.empty()) nav_->avoid(obstacles_);
+    std::vector<Vec3i> way = wayOnGround(ground(), from, to, nav_->anchorNear(to, 3'000));
+    nav_->rest();
+    return way;
 }
 
 void Simulation::sendAlong(std::size_t index, std::vector<Vec3i> way, std::int64_t speed, std::uint32_t arrive) {
@@ -257,20 +260,31 @@ void Simulation::startReturn(std::size_t index) {
 
     std::uint32_t segment = segmentAt(route, tick_);
     int searches = 0;
-    for (std::uint32_t meet = tick_; meet < loopTicks_ && searches < 4;) {
+    // With rocks about: meet where the plan is clear, by a way that misses them.
+    const auto rocks = rocksFrom(here);
+    const auto misses = [&](const std::vector<Vec3i>& way) { return rocks.empty() || passes(rocks, here, way); };
+    // With rocks about, look only so far ahead, and try again later.
+    const std::uint32_t until = obstacles_.empty() ? loopTicks_ : std::min(loopTicks_, tick_ + kMeetHorizon);
+    for (std::uint32_t meet = tick_; meet < until && searches < 4;) {
         meet = std::min(meet + kStride, loopTicks_);
         while (route[segment + 1].tick < meet) ++segment;
         const Vec3i there = tween(route[segment], route[segment + 1], meet);
         if (distance(here, there) > speed * (meet - tick_)) continue;
+        if (!obstacles_.empty() && (!planClear(index, meet) || !reachable(here, there))) continue;
         std::vector<Vec3i> way = wayBetween(here, there);
         ++searches;
         const std::int64_t length = lengthOf(here, way);
-        if (length <= speed * (meet - tick_)) {
+        if (length <= speed * (meet - tick_) && misses(way)) {
             sendAlong(index, std::move(way), speed, meet);
             // Being there exactly on time is what lets the plan take over.
             if (arrival(index) == meet) return;
         }
         meet = std::max(meet, tick_ + static_cast<std::uint32_t>(length / speed));
+    }
+    // No way back to the plan: home, or, with rocks about, wait and look again.
+    if (!obstacles_.empty()) {
+        halt(index, EntityState::Confused, kWaitTicks);
+        return;
     }
     sendAlong(index, wayBetween(here, homeOf(index)), speed, loopTicks_ + 1);
 }
@@ -308,7 +322,15 @@ void Simulation::updateEntity(std::size_t i) {
         case EntityState::SeekingCare:
         case EntityState::GoingHome:
             positions_[i] = alongMotion(motion, tick_);
-            if (tick_ == arrival(i)) entity.state = EntityState::Resting;
+            if (tick_ == arrival(i)) {
+                // Stopped short by a rock: on again, if there is a way by now.
+                const bool paused = !ways_[i] && motion.from.position == motion.to.position &&
+                                    distance(motion.to.position,
+                                             entity.state == EntityState::GoingHome ? homeOf(i) : careTarget(i)) > 1'000;
+                if (!paused) entity.state = EntityState::Resting;
+                else if (maySearch()) walkOn(i);
+                else pause(i);
+            }
             break;
         case EntityState::CallingAmbulance:
         case EntityState::CallingFriend:

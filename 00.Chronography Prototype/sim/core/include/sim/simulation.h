@@ -140,7 +140,7 @@ public:
         return index < trails_.size() ? std::span<const TrailPoint>(trails_[index]) : std::span<const TrailPoint>();
     }
     // Why someone's day is not going as planned.
-    enum class Upset : std::uint8_t { Held, Knocked, Calling, Hurt, Ill, BadNews, Died };
+    enum class Upset : std::uint8_t { Held, Knocked, Calling, Hurt, Ill, BadNews, Died, Blocked };
     // One such stretch. For those that mean rest, `until` is when they will be back at it,
     // known from the start; for the others it grows while it lasts.
     struct PlanChange {
@@ -225,7 +225,17 @@ private:
     void judge(std::size_t track, std::uint32_t command, ActionResult result);  // rifts.cpp
     void forgetFuture(std::uint32_t from);
     bool obstructed(const Vec3i& at) const;  // obstacles.cpp, as are the next ones
-    void slideRound(std::size_t index);      // an entity walks round what is in its way
+    void reroute(std::size_t index);         // an entity with something in its way looks for another
+    void stopAtRocks(std::size_t index, const Vec3i& was);  // none walks into what is dropped
+    bool blockedAhead(std::size_t index) const;
+    bool planClear(std::size_t index, std::uint32_t from) const;  // for a little while from there
+    void walkOn(std::size_t index);          // to where it was going for help or home
+    void pause(std::size_t index);           // no way there: stand a while and look again
+    // The rocks someone at `from` has to get round, and whether a way misses them.
+    std::vector<Obstacle> rocksFrom(const Vec3i& from) const;
+    static bool passes(const std::vector<Obstacle>& rocks, Vec3i from, const std::vector<Vec3i>& way);
+    bool reachable(const Vec3i& from, const Vec3i& to) const;  // cheap: any way at all, rocks and all
+    std::vector<Vec3i> roundRocks(const Vec3i& from, const Vec3i& to) const;  // on open ground
     void walkAvatar(Avatar& avatar);         // a player is stopped by it
     void noteWalk(std::size_t track);        // and an Echo that is, opens a rift
     // The track that queued commands go into, as a number and itself.

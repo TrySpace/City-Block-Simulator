@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "sim/map.h"
+#include "sim/player.h"
 #include "sim/taxonomy.h"
 #include "sim/types.h"
 
@@ -22,7 +23,13 @@ public:
     std::int32_t cellSize() const { return cell_; }
     int floors() const { return floors_; }
     int lowest() const { return lowest_; }  // the floor the first layer is
-    bool blocked(const Vec3i& p) const { return cost_[indexOf(p)] == 0; }
+    bool blocked(const Vec3i& p) const { return costOf(indexOf(p)) == 0; }
+    // What has been dropped in the way, for the searches that follow, until rest(). The flow
+    // fields are made without it: a way that would run into something is searched instead.
+    void avoid(const std::vector<Obstacle>& rocks) const;
+    void rest() const { avoiding_ = false; }
+    // Whether there is any way between the two, with what is being avoided in the way.
+    bool joined(const Vec3i& from, const Vec3i& to) const;
     bool paved(const Vec3i& p) const { return cost_[indexOf(p)] == kPaved; }
     // The point itself if it is free, else the centre of the nearest free cell.
     Vec3i freeNear(const Vec3i& p) const;
@@ -48,6 +55,10 @@ private:
     static constexpr std::uint32_t kNone = 0xFFFFFFFF;
 
     std::size_t indexOf(const Vec3i& p) const;
+    std::uint8_t costOf(std::size_t index) const {
+        return avoiding_ && under_[index] ? 0 : cost_[index];
+    }
+    const std::vector<std::uint32_t>& areas() const;  // which cells reach each other
     // Calls `visit(cell, steps, step)` for every cell one step away; `step` is 0..7 for the
     // eight directions, 9 up a floor and 10 down one.
     template <typename Visit>
@@ -64,6 +75,12 @@ private:
     std::vector<std::uint32_t> up_, down_;  // per cell, where its stairs or lift lead, or kNone
     std::vector<std::uint8_t> cost_;  // per cell: 0 blocked, else the price of crossing it
     std::vector<Vec3i> anchors_;
+    // What is being avoided: the rocks, the cells under them, and what that leaves connected.
+    // Made again only when the rocks change.
+    mutable std::vector<Obstacle> rocks_;
+    mutable std::vector<std::uint8_t> under_;
+    mutable std::vector<std::uint32_t> areas_;
+    mutable bool avoiding_ = false;
     mutable std::vector<std::vector<std::uint8_t>> fields_;  // per anchor: direction to step, per cell
     // Working memory of a search, kept so that it is not allocated every time.
     mutable std::vector<std::uint32_t> best_, mark_;

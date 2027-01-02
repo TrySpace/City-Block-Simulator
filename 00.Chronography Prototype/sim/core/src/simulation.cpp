@@ -375,8 +375,9 @@ void Simulation::step() {
     std::uint64_t hash = mix(trace_, tick_);
     for (std::size_t i = 0; i < entities_.size(); ++i) {
         const Vec3i was = positions_[i];
+        if (!obstacles_.empty()) reroute(i);
         updateEntity(i);
-        if (!obstacles_.empty()) slideRound(i);
+        if (!obstacles_.empty()) stopAtRocks(i, was);
         recordTrail(i, was);
         recordChange(i);
         hash = mix(mix(hash, positions_[i]), statusBits(entities_[i], moods_[i]));
@@ -486,9 +487,6 @@ void Simulation::restore(const Snapshot& snapshot) {
         if (d.way) followWay(d.id);
         const Motion& m = motions_[d.id];
         positions_[d.id] = d.state == EntityState::Held ? m.from.position : alongMotion(m, tick_);
-    }
-    if (!obstacles_.empty()) {
-        for (std::size_t i = 0; i < entities_.size(); ++i) slideRound(i);
     }
     for (const Avatar& avatar : avatars_) {
         if (avatar.body != kNoBody && entities_[avatar.body].state == EntityState::Possessed) {

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <functional>
 #include <queue>
+#include <utility>
 
 #include "sim/routes.h"
 
@@ -14,6 +15,7 @@ constexpr int kStepX[8] = {1, 1, 0, -1, -1, -1, 0, 1};
 constexpr int kStepY[8] = {0, 1, 1, 1, 0, -1, -1, -1};
 constexpr std::uint8_t kNoStep = 8;
 constexpr std::int32_t kBody = 300;  // how far walkers stay from solid things, mm
+constexpr std::int32_t kBerth = 600;  // and from what is dropped, so that a rounded corner still misses it
 
 using Queue = std::priority_queue<std::uint64_t, std::vector<std::uint64_t>, std::greater<>>;
 // Priority in the high bits and the cell in the low ones: equal priorities order by cell.
@@ -141,6 +143,58 @@ std::size_t Nav::indexOf(const Vec3i& p) const {
     return floor * layer_ + static_cast<std::size_t>(y) * side_ + x;
 }
 
+void Nav::avoid(const std::vector<Obstacle>& rocks) const {
+    avoiding_ = true;
+    const auto same = [](const Obstacle& a, const Obstacle& b) { return a.at == b.at && a.radius == b.radius; };
+    if (!under_.empty() && std::equal(rocks.begin(), rocks.end(), rocks_.begin(), rocks_.end(), same)) return;
+    rocks_ = rocks;
+    areas_.clear();
+    under_.assign(cost_.size(), 0);
+    for (const Obstacle& o : rocks_) {
+        const int floor = floorOf(o.at) - lowest_;
+        if (floor < 0 || floor >= floors_) continue;
+        const std::int64_t r = o.radius + kBerth;
+        const auto reach = static_cast<std::int32_t>(r);
+        const int x0 = std::max(0, (o.at.x - reach) / cell_), x1 = std::min(side_ - 1, (o.at.x + reach) / cell_);
+        const int y0 = std::max(0, (o.at.y - reach) / cell_), y1 = std::min(side_ - 1, (o.at.y + reach) / cell_);
+        for (int y = y0; y <= y1; ++y) {
+            for (int x = x0; x <= x1; ++x) {
+                const auto i = floor * layer_ + static_cast<std::size_t>(y) * side_ + x;
+                const Vec3i p = centreOf(i);
+                const std::int64_t dx = p.x - o.at.x, dy = p.y - o.at.y;
+                if (dx * dx + dy * dy < r * r) under_[i] = 1;
+            }
+        }
+    }
+}
+
+const std::vector<std::uint32_t>& Nav::areas() const {
+    if (!areas_.empty()) return areas_;
+    areas_.assign(cost_.size(), 0);
+    std::vector<std::size_t> open;
+    std::uint32_t number = 0;
+    for (std::size_t first = 0; first < cost_.size(); ++first) {
+        if (areas_[first] != 0 || costOf(first) == 0) continue;
+        areas_[first] = ++number;
+        open.push_back(first);
+        while (!open.empty()) {
+            const std::size_t here = open.back();
+            open.pop_back();
+            neighbours(here, [&](std::size_t next, std::uint32_t, std::uint8_t) {
+                if (areas_[next] != 0) return;
+                areas_[next] = number;
+                open.push_back(next);
+            });
+        }
+    }
+    return areas_;
+}
+
+bool Nav::joined(const Vec3i& from, const Vec3i& to) const {
+    if (avoiding_ && under_[indexOf(to)]) return false;
+    return areas()[nearestFree(indexOf(from))] == areas()[nearestFree(indexOf(to))];
+}
+
 Vec3i Nav::centreOf(std::size_t index) const {
     const auto floor = static_cast<int>(index / layer_);
     const auto flat = index % layer_;
@@ -157,9 +211,9 @@ void Nav::neighbours(std::size_t here, Visit visit) const {
         const int nx = x + kStepX[d], ny = y + kStepY[d];
         if (nx < 0 || ny < 0 || nx >= side_ || ny >= side_) continue;
         const auto next = base + static_cast<std::size_t>(ny) * side_ + nx;
-        if (cost_[next] == 0) continue;
+        if (costOf(next) == 0) continue;
         // No squeezing diagonally between two solid corners.
-        if ((d & 1) && (cost_[here + kStepX[d]] == 0 || cost_[next - kStepX[d]] == 0)) continue;
+        if ((d & 1) && (costOf(here + kStepX[d]) == 0 || costOf(next - kStepX[d]) == 0)) continue;
         visit(next, (d & 1) ? 14u : 10u, static_cast<std::uint8_t>(d));
     }
     if (up_.empty()) return;
@@ -170,7 +224,7 @@ void Nav::neighbours(std::size_t here, Visit visit) const {
 }
 
 std::size_t Nav::nearestFree(std::size_t index) const {
-    if (cost_[index] != 0) return index;
+    if (costOf(index) != 0) return index;
     const std::size_t base = index / layer_ * layer_, flat = index - base;
     const int x = static_cast<int>(flat % side_), y = static_cast<int>(flat / side_);
     for (int ring = 1; ring < side_; ++ring) {
@@ -179,7 +233,7 @@ std::size_t Nav::nearestFree(std::size_t index) const {
                 const int nx = x + dx, ny = y + dy;
                 if (nx < 0 || ny < 0 || nx >= side_ || ny >= side_) continue;
                 const auto i = base + static_cast<std::size_t>(ny) * side_ + nx;
-                if (cost_[i] != 0) return i;
+                if (costOf(i) != 0) return i;
             }
         }
     }
@@ -198,7 +252,7 @@ bool Nav::clearWithin(const Vec3i& from, const Vec3i& to, std::uint8_t worst) co
     for (std::int64_t s = 0; s <= steps; ++s) {
         const Vec3i p{static_cast<std::int32_t>(from.x + (static_cast<std::int64_t>(to.x) - from.x) * s / steps),
                       static_cast<std::int32_t>(from.y + (static_cast<std::int64_t>(to.y) - from.y) * s / steps), from.z};
-        const std::uint8_t cost = cost_[indexOf(p)];
+        const std::uint8_t cost = costOf(indexOf(p));
         if (cost == 0 || cost > worst) return false;
     }
     return true;
@@ -243,6 +297,8 @@ std::vector<Vec3i> Nav::straighten(const Vec3i& from, const std::vector<std::siz
 std::vector<Vec3i> Nav::path(const Vec3i& from, const Vec3i& to, bool vehicle) const {
     const std::size_t start = nearestFree(indexOf(from)), goal = nearestFree(indexOf(to));
     if (start == goal) return {to};
+    // No way at all is known without searching the whole map for one.
+    if (avoiding_ && !joined(from, to)) return {to};
     // A short walk with nothing in the way needs no search.
     if (!vehicle && distance(from, to) < 12'000 && clear(from, to)) return {to};
     if (best_.size() != cost_.size()) {
@@ -312,6 +368,8 @@ int Nav::anchorNear(const Vec3i& at, std::int32_t reach) const {
 const std::vector<std::uint8_t>& Nav::field(int number) const {
     auto& steps = fields_[static_cast<std::size_t>(number)];
     if (!steps.empty()) return steps;
+    // The field is kept, so it is made of the map alone.
+    const bool avoiding = std::exchange(avoiding_, false);
     steps.assign(cost_.size(), kNoStep);
     std::vector<std::uint32_t> total(cost_.size(), 0xFFFFFFFF);
     const std::size_t goal = nearestFree(indexOf(anchors_[static_cast<std::size_t>(number)]));
@@ -332,6 +390,7 @@ const std::vector<std::uint8_t>& Nav::field(int number) const {
             open.push(entry(through, next));
         });
     }
+    avoiding_ = avoiding;
     return steps;
 }
 
@@ -350,6 +409,10 @@ std::vector<Vec3i> Nav::pathToAnchor(const Vec3i& from, int number) const {
         cells.push_back(at);
     }
     if (at != goal || cells.empty()) return {to};
+    // The usual way runs into something that has been dropped: search for another.
+    if (std::any_of(cells.begin(), cells.end(), [&](std::size_t cell) { return costOf(cell) == 0; })) {
+        return path(from, to);
+    }
     return straighten(from, cells, to);
 }
 

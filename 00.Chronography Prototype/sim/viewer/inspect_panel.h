@@ -268,7 +268,8 @@ void entityProfile(const sim::Simulation& sim, const Inspect& look, std::size_t 
             const sim::Simulation::PlanChange& change = changes[next];
             static constexpr const char* kWhat[] = {"held back", "knocked down", "stops to call for help",
                                                     "hurt: goes for care and rests", "ill: goes for care, calls in sick",
-                                                    "bad news: cancels plans, goes home", "dies: everything is cancelled"};
+                                                    "bad news: cancels plans, goes home", "dies: everything is cancelled",
+                                                    "finds the way blocked"};
             ImGui::PushStyleColor(ImGuiCol_Text, changed);
             ImGui::TextWrapped("+ %s  %s", clockText(change.from).c_str(), kWhat[static_cast<int>(change.why)]);
             if (change.why != sim::Simulation::Upset::Died && change.until < sim.loopTicks()) {
@@ -292,7 +293,7 @@ void entityProfile(const sim::Simulation& sim, const Inspect& look, std::size_t 
         for (const sim::Simulation::PlanChange& change : changes) {
             const std::uint32_t from = std::max(change.from, stop.from), to = std::min(change.until, stop.to);
             if (to <= from) continue;
-            static constexpr const char* kWhy[] = {"held", "knocked down", "calling", "hurt", "ill", "bad news", "dead"};
+            static constexpr const char* kWhy[] = {"held", "knocked down", "calling", "hurt", "ill", "bad news", "dead", "way blocked"};
             lost += to - from;
             reason = kWhy[static_cast<int>(change.why)];
         }

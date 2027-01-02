@@ -11,7 +11,7 @@ namespace {
 using Bytes = std::vector<std::uint8_t>;
 
 constexpr std::uint32_t kMagic = 0x53524843;  // "CHRS"
-constexpr std::uint32_t kFormat = 13;
+constexpr std::uint32_t kFormat = 14;
 
 // Integers are written little-endian, byte by byte, so the file does not depend on the machine.
 template <typename T>

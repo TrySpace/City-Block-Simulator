@@ -27,6 +27,8 @@ struct Obstacle {
 };
 inline constexpr std::int32_t kRockRadius = 2'000;  // mm
 inline constexpr std::size_t kMaxObstacles = 64;
+inline constexpr std::uint32_t kWaitTicks = 3 * 30;  // before looking again for a way that was not there
+inline constexpr std::uint32_t kMeetHorizon = 90 * 30;  // how far ahead a way round rocks is looked for
 inline constexpr std::uint32_t kWalkSample = 5;  // ticks between the noted spots of a walk
 
 // The input log of one loop of play: the source of truth for one version of the player.

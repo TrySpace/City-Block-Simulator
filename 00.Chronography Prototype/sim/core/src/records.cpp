@@ -44,7 +44,11 @@ void Simulation::recordChange(std::size_t i) {
     Upset why = Upset::Held;
     if (dead) why = Upset::Died;
     else if (entity.condition == Condition::Injured) why = Upset::Hurt;
-    else if (entity.state == EntityState::Returning && open) why = open->why;  // still getting back
+    else if ((entity.state == EntityState::Returning || entity.state == EntityState::Confused) && open) {
+        why = open->why;  // still getting back
+    } else if (!obstacles_.empty() && (entity.state == EntityState::Returning || entity.state == EntityState::Confused)) {
+        why = Upset::Blocked;
+    }
     else if (moods_[i] & kSick) why = Upset::Ill;
     else if (entity.state == EntityState::GoingHome || entity.state == EntityState::Resting) why = Upset::BadNews;
     else if (entity.state == EntityState::CallingAmbulance || entity.state == EntityState::CallingFriend) why = Upset::Calling;

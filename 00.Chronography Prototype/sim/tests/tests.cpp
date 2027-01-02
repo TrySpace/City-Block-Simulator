@@ -369,6 +369,83 @@ void obstaclesWork() {
     CHECK(s.mismatches() == 0 && s.rifts().empty() && s.echoTracks().size() == 2);
 }
 
+// A rock on someone's way: they take another, never walking into it, and are back on their
+// day afterwards. A doorway under one lets nobody through.
+void rocksAreWalkedRound() {
+    sim::Simulation s(sim::SimConfig{200, 60, 7, 200});
+    // Someone who is on the move: drop a rock where they will be.
+    std::size_t walker = 0;
+    sim::Vec3i spot;
+    sim::Simulation ahead(sim::SimConfig{200, 60, 7, 200});
+    const auto at = [&](std::uint32_t tick) {
+        ahead.seekTo(tick);
+        return ahead.positions();
+    };
+    const auto first = at(200);
+    const std::vector<sim::Vec3i> before(first.begin(), first.end());
+    const auto second = at(260);
+    const std::vector<sim::Vec3i> middle(second.begin(), second.end());
+    const auto after = at(320);
+    for (std::size_t i = 0; i < before.size(); ++i) {
+        if (!sim::isObject(s.entities()[i].kind) && sim::distance(before[i], middle[i]) > 4'000 &&
+            sim::distance(middle[i], after[i]) > 4'000) {
+            walker = i;
+            spot = middle[i];
+            break;
+        }
+    }
+    CHECK(spot != sim::Vec3i{});
+    while (s.tick() < 100) s.step();
+    s.queue(sim::Command::drop(spot.x, spot.y, sim::kRockRadius));
+    bool detoured = false, inside = false;
+    while (s.tick() < 900) {
+        s.step();
+        detoured = detoured || s.entities()[walker].state != sim::EntityState::Neutral;
+        inside = inside || sim::distance(s.positions()[walker], spot) < sim::kRockRadius;
+    }
+    CHECK(detoured && !inside);
+    // The same again from a snapshot.
+    const sim::Vec3i there = s.positions()[walker];
+    s.seekTo(400);
+    s.seekTo(900);
+    CHECK(s.positions()[walker] == there);
+}
+
+// Rocks all over a map, doorways and rooms among the places: nobody walks into one.
+void nobodyWalksIntoRocks(std::uint32_t map) {
+    sim::SimConfig config{200, 60, 7, 200};
+    config.map = map;
+    sim::Simulation s(config);
+    // Where people will be going.
+    std::vector<sim::Vec3i> rocks;
+    s.seekTo(600);
+    for (std::size_t i = 0; i < s.entities().size() && rocks.size() < 30; ++i) {
+        if (!sim::isObject(s.entities()[i].kind)) rocks.push_back(s.positions()[i]);
+    }
+    s.seekTo(100);
+    for (const sim::Vec3i& at : rocks) s.queue(sim::Command::drop(at.x, at.y, sim::kRockRadius, sim::floorOf(at)));
+    s.step();
+    const auto under = [&](const sim::Vec3i& p) {
+        return std::any_of(s.obstacles().begin(), s.obstacles().end(), [&](const sim::Obstacle& o) {
+            return sim::floorOf(o.at) == sim::floorOf(p) && sim::distance({o.at.x, o.at.y, p.z}, p) < o.radius;
+        });
+    };
+    std::size_t entered = 0;
+    std::vector<sim::Vec3i> was(s.positions().begin(), s.positions().end());
+    while (s.tick() < 900) {
+        s.step();
+        for (std::size_t i = 0; i < was.size(); ++i) {
+            const sim::EntityState state = s.entities()[i].state;
+            if (!sim::isObject(s.entities()[i].kind) && state != sim::EntityState::Knocked &&
+                under(s.positions()[i]) && !under(was[i])) {
+                ++entered;
+            }
+            was[i] = s.positions()[i];
+        }
+    }
+    CHECK(!s.obstacles().empty() && entered == 0);
+}
+
 // Possession: a body goes where you take it, is left confused, and finds its day again.
 void possessionWorks() {
     sim::SimConfig config{200, 60, 7, 200};
@@ -1579,6 +1656,8 @@ int main() {
     resolvingWorks();
     obstaclesWork();
     possessionWorks();
+    rocksAreWalkedRound();
+    for (const std::uint32_t map : {0u, 5u, 7u, 11u}) nobodyWalksIntoRocks(map);
     inspectionWorks();
     interferenceReplays();
     holdAndReturn();

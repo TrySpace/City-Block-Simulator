@@ -323,6 +323,24 @@ void benchRouteCap(const char* scenario, sim::SimConfig config, std::shared_ptr<
     }
 }
 
+// Rocks dropped where many pass: the worst tick while people find ways round them.
+void benchRocks(const char* scenario, sim::SimConfig config, std::shared_ptr<const sim::Taxonomy> types) {
+    sim::Simulation s(config, types);
+    for (int t = 0; t < 300; ++t) s.step();
+    for (std::size_t n = 0; n < 40; ++n) {
+        const sim::Vec3i at = s.positions()[n * s.entities().size() / 40];
+        s.queue(sim::Command::drop(at.x, at.y, sim::kRockRadius, sim::floorOf(at)));
+    }
+    double worst = 0, total = 0;
+    for (int t = 0; t < 900; ++t) {
+        const double took = timed([&] { s.step(); });
+        worst = std::max(worst, took);
+        total += took;
+    }
+    data("rocks", scenario, s.entities().size(), "worst_ms", worst);
+    data("rocks", scenario, s.entities().size(), "total_ms", total);
+}
+
 // How long it takes to say whether a doing opens a time rift, in the worst case: an Echo's
 // action at the very end of the loop, asked about at its start.
 void benchRiftCheck(const char* scenario, sim::SimConfig config, std::shared_ptr<const sim::Taxonomy> types) {
@@ -378,6 +396,8 @@ void suite(const std::filesystem::path& levels) {
         config.searchesPerTick = sim::kDefaultSearchesPerTick;
         config.entityCount = 1000;
         benchRiftCheck(m.name, config, types);
+        config.loopSeconds = 60;
+        benchRocks(m.name, config, types);
     }
 }
 

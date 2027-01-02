@@ -211,10 +211,11 @@ Resolving (`Simulation::startResolving`, `tryReturn`, `giveUp`):
 
 Rocks (`core/src/obstacles.cpp`):
 - R drops one at the pointer (2 m radius), or picks up the one there. Both are recorded like any doing, and dropping can be undone by picking up, so it warns before it opens a rift. A loop starts without rocks until they are dropped again.
-- You and your Echoes are stopped by a rock; whoever it lands on can step out. Others keep their plan and walk round its rim.
+- You and your Echoes are stopped by a rock; whoever it lands on can step out.
+- Nobody else walks into one either. Someone whose way leads into a rock within 3 s looks for another, and is back on their day where the plan is clear again. With no way at all (a doorway or the place they are going is under it) they stand where they are and look again every 3 s. The day's list shows "finds the way blocked".
+- Way-finding treats the cells under rocks (and 0.6 m round them) as solid. Which cells still reach each other is worked out once when the rocks change, so that a shut way is known without searching the whole map. Re-routing counts against the searches allowed a tick, and looks at most 90 s ahead for where to rejoin.
 - Each track notes where it got to every 5 ticks. An Echo more than 2 m from that is a rift ("cannot walk the way it did"). Resolving it is walking round and meeting the old way again further on, or picking the rock up as the Echo.
 - With rocks about, a rift check has to play to the end of the loop, not only to the last action.
-- Not covered: way-finding does not know about rocks, so people brush round them rather than take another street, and a rock in a doorway only pushes them to its rim.
 
 ## Possession
 First version (`core/src/possession.cpp`), following stage seven of `PLAN 0.md`.
