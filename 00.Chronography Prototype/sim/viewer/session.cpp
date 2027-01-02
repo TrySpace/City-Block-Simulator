@@ -11,7 +11,7 @@ namespace {
 using Bytes = std::vector<std::uint8_t>;
 
 constexpr std::uint32_t kMagic = 0x53524843;  // "CHRS"
-constexpr std::uint32_t kFormat = 17;
+constexpr std::uint32_t kFormat = 18;
 
 // Integers are written little-endian, byte by byte, so the file does not depend on the machine.
 template <typename T>
@@ -72,6 +72,7 @@ void putTrack(Bytes& out, const sim::Track& track) {
     for (const sim::Vec3i& p : track.walked) {
         put(out, p.x);
         put(out, p.y);
+        put(out, p.z);
     }
 }
 
@@ -85,7 +86,7 @@ sim::Track getTrack(Reader& in) {
     for (sim::Command& c : track.commands) {
         c.tick = in.get<std::uint32_t>();
         const auto type = in.get<std::uint8_t>();
-        if (type > static_cast<std::uint8_t>(sim::CommandType::EndLoop)) in.failed = true;
+        if (type > static_cast<std::uint8_t>(sim::CommandType::PutDown)) in.failed = true;
         c.type = static_cast<sim::CommandType>(type);
         // For an explosion this is its floor.
         const bool floored = c.type == sim::CommandType::Explode || c.type == sim::CommandType::Drop ||
@@ -110,10 +111,11 @@ sim::Track getTrack(Reader& in) {
         r.struck = in.get<std::uint64_t>();
         if (r.command >= track.commands.size()) in.failed = true;
     }
-    track.walked.resize(in.count(8));
+    track.walked.resize(in.count(12));
     for (sim::Vec3i& p : track.walked) {
         p.x = in.get<std::int32_t>();
         p.y = in.get<std::int32_t>();
+        p.z = in.get<std::int32_t>();
     }
     return track;
 }
@@ -202,6 +204,7 @@ Bytes encodeSnapshots(const std::vector<std::shared_ptr<const sim::Simulation::S
         for (const sim::Avatar& avatar : snapshot->avatars) {
             put(out, avatar.position.x);
             put(out, avatar.position.y);
+            put(out, avatar.position.z);
             put(out, avatar.moveX);
             put(out, avatar.moveY);
             put(out, avatar.speed);
@@ -267,6 +270,7 @@ std::vector<sim::Simulation::Snapshot> getSnapshots(Reader& in) {
         for (sim::Avatar& avatar : snapshot.avatars) {
             avatar.position.x = in.get<std::int32_t>();
             avatar.position.y = in.get<std::int32_t>();
+            avatar.position.z = in.get<std::int32_t>();
             avatar.moveX = in.get<std::int8_t>();
             avatar.moveY = in.get<std::int8_t>();
             avatar.speed = in.get<std::uint16_t>();
@@ -281,7 +285,7 @@ std::vector<sim::Simulation::Snapshot> getSnapshots(Reader& in) {
 
 }  // namespace
 
-SaveData capture(const sim::Simulation& sim, const std::vector<std::uint32_t>& affected) {
+SaveData capture(const sim::Simulation& sim, const std::vector<std::uint32_t>& affected, std::uint32_t hint) {
     const auto echoes = sim.echoTracks();
     const auto snapshots = sim.snapshots();
     return {sim.sharedTypes(),
@@ -290,6 +294,8 @@ SaveData capture(const sim::Simulation& sim, const std::vector<std::uint32_t>& a
             sim.tick(),
             {echoes.begin(), echoes.end()},
             sim.liveTrack(),
+            {sim.resolved().begin(), sim.resolved().end()},
+            hint,
             {snapshots.begin(), snapshots.end()},
             affected,
             sim.stateChecksum()};
@@ -320,6 +326,13 @@ std::optional<std::size_t> writeSession(const std::filesystem::path& file, const
     const Bytes inputs = encodeInputs(data.echoes, data.live);
     const Bytes baseline = encodeBaseline(sim::Simulation(data.config, data.types));
     out.insert(out.end(), inputs.begin(), inputs.end());
+    put(out, static_cast<std::uint32_t>(data.resolved.size()));
+    for (const auto& r : data.resolved) {
+        put(out, static_cast<std::uint32_t>(r.track));
+        put(out, r.cause);
+        putTrack(out, r.before);
+    }
+    put(out, data.hint);
     put(out, static_cast<std::uint32_t>(baseline.size()));
     out.insert(out.end(), baseline.begin(), baseline.end());
     const Bytes snapshots = encodeSnapshots(data.snapshots);
@@ -385,8 +398,17 @@ std::optional<Session> loadSession(const std::filesystem::path& file, std::strin
     const std::size_t echoes = in.count(16);
     for (std::size_t i = 0; i < echoes && !in.failed; ++i) session.echoes.push_back(getTrack(in));
     session.live = getTrack(in);
+    const std::size_t resolved = in.count(8);
+    for (std::size_t i = 0; i < resolved && !in.failed; ++i) {
+        const auto track = in.get<std::uint32_t>();
+        const auto cause = in.get<std::uint32_t>();
+        session.resolved.push_back({track, cause, getTrack(in)});
+    }
+    session.hint = in.get<std::uint32_t>();
     const std::size_t baselineSize = in.count(1);
-    if (in.failed || !(sim::clamped(session.config) == session.config) ||
+    sim::SimConfig within = session.config;  // a level with nobody in it has no entities at all
+    within.entityCount = std::max(within.entityCount, sim::kMinEntities);
+    if (in.failed || !(sim::clamped(within) == within) ||
         session.tick >= session.config.loopSeconds * session.config.days * sim::kTicksPerSecond) {
         error = "the file is damaged";
         return std::nullopt;

@@ -22,6 +22,8 @@ struct Session {
     std::uint32_t tick = 0;
     std::vector<sim::Track> echoes;
     sim::Track live;
+    std::vector<sim::Simulation::Resolved> resolved;  // rifts resolved in this loop
+    std::uint32_t hint = 0;                           // the step of a level's messages
     // The current loop's snapshots, so that any point of it can be skipped to at once.
     std::vector<sim::Simulation::Snapshot> snapshots;
     // Per entity the tick a player first affected it, 0 for never (kept for the viewer).
@@ -38,12 +40,14 @@ struct SaveData {
     std::uint32_t tick = 0;
     std::vector<sim::Track> echoes;
     sim::Track live;
+    std::vector<sim::Simulation::Resolved> resolved;
+    std::uint32_t hint = 0;
     std::vector<std::shared_ptr<const sim::Simulation::Snapshot>> snapshots;
     std::vector<std::uint32_t> affected;
     std::uint64_t checksum = 0;
 };
 
-SaveData capture(const sim::Simulation& sim, const std::vector<std::uint32_t>& affected);
+SaveData capture(const sim::Simulation& sim, const std::vector<std::uint32_t>& affected, std::uint32_t hint = 0);
 
 // The parts of a session file, as bytes. Separate so that their sizes can be measured.
 std::vector<std::uint8_t> encodeInputs(const std::vector<sim::Track>& echoes, const sim::Track& live);

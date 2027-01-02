@@ -144,6 +144,8 @@ flowchart TD
 Objects are only thrown and end up `Displaced`.
 
 ## Saved sessions
+
+Since 0.59 (format 18) a session holds the whole timeline: every track with its results and the ways walked (with floors), rifts resolved in this loop (so that rewinding past their cause still puts the Echo back), the snapshots and the step of a level's messages. Levels save and load, also with nobody in them; the tests save each finished and part-rewound tutorial and hold every tick of the loaded copy to the original.
 `viewer/session.{h,cpp}` (the core has no file access). One file, `session.chrono`, beside the settings; Save and Load are in the Debug panel.
 
 | Part | Content | Use |
@@ -428,6 +430,10 @@ Level fields, all in `play`:
 
 An Echo kept out by a settled block is a rift at once. Too late for one, "Try loop again (Q)" takes back this loop's recording and keeps the Echoes (`takeBack(1)`).
 Symbol shrink is 32% by default (was 20%), saved under a new key so that old settings take it.
+
+## A finished playthrough (0.59)
+
+Completing a level stops the clock for good: the timeline stays as played until Play again or another level. Only a run that autoplay played starts over by itself; the viewer keeps a copy of the finished world meanwhile (`past`), and touching the timeline goes back to it.
 
 ## Backwards and bounce (0.57)
 

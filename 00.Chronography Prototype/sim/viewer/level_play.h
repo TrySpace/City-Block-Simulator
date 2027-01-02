@@ -215,8 +215,8 @@ PlayChoice playNotice(const sim::Simulation& sim, const PlayProgress& progress, 
         missed = !hint.calm.empty() && !riftComing && !sim.resolving();
         ImGui::TextUnformatted((missed ? hint.calm : hint.say).c_str());
         ImGui::PopTextWrapPos();
-    } else if (sim.tick() > 0 || sim.loopsCompleted() > 0) {  // only a bounce comes back before the end
-        ImGui::TextUnformatted("Bounce: going over what was recorded. Move to take over.");
+    } else if (sim.tick() > 0 || sim.loopsCompleted() > 0) {  // gone back after the end
+        ImGui::TextUnformatted("Looking back at what was played. Moving takes over from here.");
     }
     ImGui::SetCursorPosY(buttons);
     if (playing) {

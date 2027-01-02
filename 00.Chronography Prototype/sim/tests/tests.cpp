@@ -1078,6 +1078,40 @@ void rewindingChangesNothing() {
     backwardsIsTheSame(std::move(s), "1,000 entities with an Echo and blasts");
 }
 
+// Saves, loads as the window does and holds every tick of the loop to the one saved from.
+void savedAndLoadedIsTheSame(sim::Simulation& s, const std::shared_ptr<const sim::Taxonomy>& types, const char* what) {
+    const auto file = std::filesystem::temp_directory_path() / "chrono_whole_timeline.session";
+    CHECK(viewer::writeSession(file, viewer::capture(s, std::vector<std::uint32_t>(s.entities().size(), 0))).has_value());
+    std::string error;
+    const auto session = viewer::loadSession(file, error, types);
+    std::filesystem::remove(file);
+    if (!session) std::printf("%s: did not load: %s\n", what, error.c_str());
+    CHECK(session.has_value());
+    if (!session) return;
+    sim::Simulation again(session->config, types);
+    again.load(session->echoes, session->live, session->loopsCompleted);
+    again.adoptResolved(session->resolved);
+    CHECK(again.resolved().size() == s.resolved().size());
+    CHECK(again.adoptSnapshots(session->snapshots));
+    again.jumpTowards(session->tick);
+    stepTo(again, session->tick);
+    CHECK(again.stateChecksum() == s.stateChecksum() && again.loopsCompleted() == s.loopsCompleted() &&
+          again.playState().completed == s.playState().completed && again.avatars().size() == s.avatars().size());
+    sim::Simulation then = s;
+    then.seekTo(0);
+    again.seekTo(0);
+    while (true) {
+        if (then.stateChecksum() != again.stateChecksum()) {
+            std::printf("%s: saved and loaded differ at tick %u\n", what, then.tick());
+            CHECK(false);
+            return;
+        }
+        if (then.tick() + 1 >= then.loopTicks()) break;
+        then.step();
+        again.step();
+    }
+}
+
 // Every tutorial can be finished by its inputs, and not without doing what it teaches.
 void tutorialsCanBeFinished() {
     std::vector<std::string> texts;
@@ -1140,7 +1174,13 @@ void tutorialsCanBeFinished() {
             CHECK(!s.playState().completed);
             s.seekTo(at);
             CHECK(s.playState().completed && s.stateChecksum() == first);
-            if (run == 1) backwardsIsTheSame(s, button);
+            if (run == 1) {
+                savedAndLoadedIsTheSame(s, types, button);  // finished
+                sim::Simulation half = s;
+                half.seekTo(at / 2);
+                savedAndLoadedIsTheSame(half, types, button);  // part way back through it
+                backwardsIsTheSame(s, button);
+            }
         }
     }
 

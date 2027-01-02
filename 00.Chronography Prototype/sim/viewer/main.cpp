@@ -269,6 +269,9 @@ int run(const Options& options) {
     camera.clamp();
 
     PlayProgress progress;  // of a level you play
+    // The last finished playthrough, kept while autoplay runs the level again, for the timeline.
+    std::unique_ptr<sim::Simulation> past;
+    PlayProgress pastProgress;
     viewer::Autoplay autoplay;  // while it plays one by itself
 
     // Forgets everything collected about the world so far.
@@ -421,7 +424,7 @@ int run(const Options& options) {
         bool clicked = false, rightDown = false, rightUp = false;
         float clickX = 0, clickY = 0;
         float wheel = 0, wheelX = 0, wheelY = 0, dragX = 0, dragY = 0;
-        bool playAgain = false;  // play pressed on a finished level
+        bool playAgain = false;  // autoplay starting a finished level over
         const auto finished = [&] { return simulation->play() && simulation->playState().completed; };
         if (const long n = (frame - 40) / 20; frame >= 40 && n < static_cast<long>(clicks.size())) {
             const long step = (frame - 40) % 20;
@@ -473,11 +476,7 @@ int run(const Options& options) {
                                                                                                : 0;
                 if (step != 0) draft.speed = active.speed = viewer::nextSpeed(active.speed, step);
             }
-            if (space && !ImGui::GetIO().WantTextInput) {
-                // Playing on from a finished level is playing it again.
-                if (paused && finished()) playAgain = true;
-                else paused = !paused;
-            }
+            if (space && !ImGui::GetIO().WantTextInput) paused = !paused;
             // Setting off starts the clock, unless a prompt is waiting for an answer.
             if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && !ImGui::GetIO().WantTextInput &&
                 (event.key.scancode == SDL_SCANCODE_W || event.key.scancode == SDL_SCANCODE_A ||
@@ -595,6 +594,12 @@ int run(const Options& options) {
                 owed = 0;
                 break;
             }
+            // A finished level has nothing further to play: running on would leave its loop behind.
+            if (!active.bounce && progress.won) {
+                paused = true;
+                owed = 0;
+                break;
+            }
             const Uint64 start = SDL_GetTicksNS();
             const bool was = simulation->resolving() != nullptr;
             const bool won = progress.won, conflicted = simulation->conflict().tick != 0;
@@ -602,6 +607,7 @@ int run(const Options& options) {
             const std::uint32_t loop = simulation->loopsCompleted(), before = simulation->tick();
             const sim::Vec3i stood = simulation->avatars().back().position;
             const std::size_t popped = pops.size();
+            const bool ran = autoplay.on;  // by itself, up to this tick
             advance();
             // The loop ran out by itself.
             if (simulation->loopsCompleted() != loop && pops.size() == popped) {
@@ -645,7 +651,12 @@ int run(const Options& options) {
             }
             // Getting out stops the clock for its prompt.
             if (progress.won && !won) {
-                if ((active.autoplay || active.bounce) && (options.frames == 0 || active.bounce)) {
+                // A run of your own stays as it is; only one played by itself starts over.
+                if (simulation->play() && ran) {
+                    past = std::make_unique<sim::Simulation>(*simulation);
+                    pastProgress = progress;
+                }
+                if ((active.autoplay && ran && options.frames == 0) || active.bounce) {
                     againAt = SDL_GetTicksNS() + (options.frames == 0 ? kAgainNs : 0);
                 }
                 paused = true;
@@ -996,14 +1007,12 @@ int run(const Options& options) {
                 ImGui::SetTooltip("%s", name.c_str());
             }
         }
-        const bool stood = paused;
         auto [seek, restartClicked, markedEvent, markedEcho] =
             options.mapOnly ? Transport{}
                             : timeBar(*simulation, paused, draft.speed, draft.autoplay, draft.bounce, kListWidth,
                                       static_cast<float>(width) - kListWidth - kPanelWidth,
                                       static_cast<float>(height) - kTimeBarHeight, options.hoverEvent,
                                       ghost ? static_cast<int>(*ghost) : -1);
-        if (stood && !paused && finished()) playAgain = true;
         if (markedEcho >= 0) {
             const auto e = static_cast<std::size_t>(markedEcho);
             ghost = ghost == e ? std::nullopt : std::optional<std::size_t>(e);
@@ -1315,8 +1324,17 @@ int run(const Options& options) {
             frame >= static_cast<long>(viewer::kSkipFrom + 30 * skips)) {
             seek = viewer::kSkips[skips++];
         }
-        if (const auto wanted = panel.seek ? panel.seek : seek;
-            wanted && *wanted != simulation->tick() && !simulation->resolving()) {
+        const auto wanted = panel.seek ? panel.seek : seek;
+        // The timeline touched while the level runs again: back to the playthrough that was finished.
+        if (wanted && past && autoplay.on && !progress.won) {
+            simulation = std::move(past);
+            progress = pastProgress;
+            forget();
+            rifts.reset();
+            autoplay.on = false;
+            paused = true;
+        }
+        if (wanted && *wanted != simulation->tick() && !simulation->resolving()) {
             if (options.skipSweep) skippedAt = SDL_GetTicksNS();
             autoplay.on = false;  // its steps are for the time it was at
             reversing = false;
@@ -1325,6 +1343,7 @@ int run(const Options& options) {
             // Not past a blast that is still waiting its turn.
             simulation->jumpTowards(std::min(*wanted, scenario.nextTick(*simulation) - 1));
             while (simulation->tick() < *wanted) advance();
+            progress.won = simulation->play() && simulation->playState().completed;
             owed = 0;
             previous = SDL_GetTicksNS();  // seeking takes time that is not to be caught up
             sentMove = move;  // only a change of keys may overwrite the recording
@@ -1450,6 +1469,7 @@ int run(const Options& options) {
                 auto changed = buildWorld(window, renderer, config, types);
                 const std::uint32_t target = viewer::moveRecords(*simulation, *changed);
                 simulation = std::move(changed);
+                past.reset();
                 if (selected && *selected >= simulation->entities().size()) selected.reset();
                 list.rows.clear();
                 list.stale = true;
@@ -1485,7 +1505,7 @@ int run(const Options& options) {
         }
         if (panel.save && !saving.valid() && !simulation->resolving()) {
             saving = std::async(std::launch::async,
-                                [file = sessionFile, data = viewer::capture(*simulation, affected)] {
+                                [file = sessionFile, data = viewer::capture(*simulation, affected, static_cast<std::uint32_t>(progress.hint))] {
                                     return viewer::writeSession(file, data);
                                 });
             sessionNote = "Saving...";
@@ -1500,6 +1520,8 @@ int run(const Options& options) {
                 active.sim = draft.sim = session->config;
                 restart(active.sim);
                 simulation->load(std::move(session->echoes), std::move(session->live), session->loopsCompleted);
+                simulation->adoptResolved(std::move(session->resolved));
+                past.reset();
                 forget();
                 if (simulation->adoptSnapshots(std::move(session->snapshots))) {
                     simulation->jumpTowards(session->tick);
@@ -1513,7 +1535,10 @@ int run(const Options& options) {
                                   : "Loaded, but the replay differs from the save.";
                 seenLoop = session->loopsCompleted;
                 sentMove = std::pair{0, 0};
-                paused = !active.autoplay;
+                // A level is where it was: its step, and stopped if it was finished.
+                progress.hint = session->hint;
+                progress.won = simulation->play() && simulation->playState().completed;
+                paused = !active.autoplay || progress.won;
                 owed = 0;
                 previous = SDL_GetTicksNS();
             } else {
@@ -1534,6 +1559,8 @@ int run(const Options& options) {
             rewind = {};
             paused = !(autoplay.on || playAgain);
         }
+        // Anything but autoplay starting over leaves the finished playthrough behind.
+        if ((restarted && !playAgain) || panel.scenario) past.reset();
         if (restarted || panel.scenario) {
             sessionNote.clear();
             sentMove = std::pair{0, 0};

@@ -92,6 +92,18 @@ public:
     std::span<const Rift> rifts() const { return rifts_; }
     // Those that would, up to the last thing any Echo does, if the live player did nothing more.
     std::vector<Rift> foresee() const;
+    // A rift resolved in this loop: what brought it about, and the Echo as it was before.
+    struct Resolved {
+        std::size_t track;
+        std::uint32_t cause;
+        Track before;
+    };
+    std::span<const Resolved> resolved() const { return resolved_; }
+    // Those read from a save; call after load().
+    void adoptResolved(std::vector<Resolved> resolved) {
+        std::erase_if(resolved, [&](const Resolved& r) { return r.track >= echoes_.size(); });
+        resolved_ = std::move(resolved);
+    }
     // Goes up when a resolved Echo is put back as it was, so that what is drawn of it is redone.
     std::uint32_t echoesPutBack() const { return putBack_; }
     // The tick of the live player's doing or step that brought a rift about: stopping just before
@@ -425,13 +437,7 @@ private:
     PlayState playState_;
     std::vector<Rift> rifts_;             // of this loop; not state
     std::optional<Resolution> resolution_;
-    // A rift resolved in this loop: what brought it about, and the Echo as it was before.
-    struct Resolved {
-        std::size_t track;
-        std::uint32_t cause;
-        Track before;
-    };
-    std::vector<Resolved> resolved_;  // oldest first; not kept in a save
+    std::vector<Resolved> resolved_;  // oldest first
     std::uint32_t putBack_ = 0;
     std::uint32_t replayUntil_ = 0;  // up to this tick the present you is held to the recording
     std::uint32_t meddled_ = 0;      // when the blast went in
