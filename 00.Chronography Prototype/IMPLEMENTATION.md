@@ -405,3 +405,10 @@ Snapshots grow faster than the time played, because hurt and dead entities pile 
 - Now a blast goes in between the recorded commands. Up to where the recording reached, the present you is held to it as an Echo is (same results, same walk within `sameSpot`).
 - At the first mismatch the replay stops: `Conflict` says when; the viewer offers to undo the blast (`undoMeddling`) or carry on. No rift resolving.
 - Taking over yourself (moving, possessing) is a new choice: the recording is cut as before; if that was not a step, a stop is added.
+
+## Following a tutorial (0.55)
+
+- The box at the foot of the map is always there at one size; its buttons do not move.
+- Viewer only: under autoplay the clock holds 2 s at each new step, loop and rift change (Space or a click skips), with a ring round what the step is about. A finished level plays again after 3 s while the autoplay toggle is on.
+- A pink bubble marks a loop ending and beginning, and an Echo reaching its loop's end.
+- `+` and `-` step the speed through 0.5, 1, 2 ... 32.

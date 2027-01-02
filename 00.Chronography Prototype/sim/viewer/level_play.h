@@ -118,54 +118,104 @@ void controlsStrip(const MapView& view, const Usable& usable, bool swapMouse) {
     key("Q", "end loop", usable.endLoop, true);
     key("Backspace", "rewind", usable.rewind);
     key(swapMouse ? "Hold middle" : "Hold right", "explosion", true);
+    key("+ -", "speed", true);
     ImGui::End();
 }
 
+// A loop left or begun: a small pink bubble that swells and fades, `age` from 0 to 1.
+void drawPop(const MapView& view, const sim::Vec3i& at, float age) {
+    const SDL_FPoint s = view.toScreen(at);
+    const float size = ui(8) + ui(26) * (1 - (1 - age) * (1 - age));
+    const int fade = static_cast<int>(255 * (1 - age));
+    ImDrawList* draw = ImGui::GetBackgroundDrawList();
+    draw->AddCircleFilled({s.x, s.y}, size, IM_COL32(255, 77, 230, fade / 2));
+    draw->AddCircle({s.x, s.y}, size, IM_COL32(255, 140, 240, fade), 0, ui(2.5f));
+}
+
+// A ring round what the message is about, while autoplay holds the clock for it to be read.
+void markSubject(const sim::Simulation& sim, const PlayProgress& progress, const MapView& view, float pulse) {
+    const sim::Play* play = sim.play();
+    if (!play || progress.hint >= play->hints.size() || view.floor != 0) return;
+    const sim::Goal& goal = play->hints[progress.hint].until;
+    const auto ring = [&](const sim::Vec3i& at) {
+        const SDL_FPoint s = view.toScreen(at);
+        ImGui::GetBackgroundDrawList()->AddCircle({s.x, s.y}, ui(30) + ui(8) * pulse, IM_COL32(255, 235, 90, 255), 0, ui(4));
+    };
+    const auto thing = [&](int number) {
+        const sim::MapThing& t = sim.map()->things[static_cast<std::size_t>(number)];
+        if (t.points.empty()) return ring(t.at);
+        ring({(t.points.front().x + t.points.back().x) / 2, (t.points.front().y + t.points.back().y) / 2, 0});
+    };
+    using Kind = sim::Goal::Kind;
+    switch (goal.kind) {
+        case Kind::InBody: ring(sim.positions()[static_cast<std::size_t>(goal.target)]); break;
+        case Kind::Resolving:
+        case Kind::Mended:  // your Echo, and what is in its way
+            ring(sim.avatars().front().position);
+            if (play->core >= 0) ring(sim.positions()[static_cast<std::size_t>(play->core)]);
+            break;
+        case Kind::Completed:
+            if (play->exit >= 0) thing(play->exit);
+            break;
+        case Kind::Delivered:
+            if (play->socket >= 0) thing(play->socket);
+            break;
+        case Kind::Placed:
+            if (play->core >= 0) ring(sim.positions()[static_cast<std::size_t>(play->core)]);
+            thing(goal.target);
+            break;
+        default: thing(goal.target); break;
+    }
+}
+
+// The box at the foot of the map: always there, always the same size, its buttons always in the
+// same places.
 PlayChoice playNotice(const sim::Simulation& sim, const PlayProgress& progress, bool playing, bool riftComing,
-                      const MapView& view) {
+                      bool playingAgain, const MapView& view) {
     const sim::Play* play = sim.play();
     if (!play) return PlayChoice::None;
-    const float middle = view.left + view.size / 2;
-    constexpr ImGuiWindowFlags kFlags =
-        ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove;
     PlayChoice choice = PlayChoice::None;
+    const ImVec2 button{ui(132), 0};
+    const ImVec2 size{4 * button.x + 5 * ImGui::GetStyle().ItemSpacing.x,
+                      4 * ImGui::GetTextLineHeightWithSpacing() + ImGui::GetFrameHeight() + 2 * ImGui::GetStyle().WindowPadding.y};
+    ImGui::SetNextWindowPos({view.left + view.size / 2, view.top + view.size - ui(14)}, ImGuiCond_Always, {0.5f, 1});
+    ImGui::SetNextWindowSize(size);
+    ImGui::Begin("##play", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar);
+    const float buttons = size.y - ImGui::GetFrameHeight() - ImGui::GetStyle().WindowPadding.y;
     if (progress.won) {
-        ImGui::SetNextWindowPos({middle, view.top + view.size - ui(14)}, ImGuiCond_Always, {0.5f, 1});
-        ImGui::Begin("##won", nullptr, kFlags);
         ImGui::TextColored({0.5f, 0.95f, 0.6f, 1}, "Level complete");
-        if (const std::uint32_t next = nextLevel(sim)) {
-            const std::string text = "Continue to " + sim.types().maps()[next - 1].button + " (Enter)";
-            if (ImGui::Button(text.c_str()) || riftKey(ImGuiKey_Enter)) choice = PlayChoice::Continue;
-            ImGui::SameLine();
-        }
-        if (ImGui::Button("Play it again (F5)") || riftKey(ImGuiKey_F5)) choice = PlayChoice::Restart;
-        ImGui::End();
-        return choice;
+        if (playingAgain) ImGui::TextUnformatted("Playing it again in a moment. Click the map to stay.");
+    } else if (progress.hint < play->hints.size()) {
+        ImGui::TextDisabled("Step %zu of %zu", progress.hint + 1, play->hints.size());
+        ImGui::PushTextWrapPos(0);
+        const sim::Hint& hint = play->hints[progress.hint];
+        const bool missed = !hint.calm.empty() && !riftComing && !sim.resolving();
+        ImGui::TextUnformatted((missed ? hint.calm : hint.say).c_str());
+        ImGui::PopTextWrapPos();
     }
-    ImGui::SetNextWindowPos({middle, view.top + view.size - ui(14)}, ImGuiCond_Always, {0.5f, 1});
-    ImGui::Begin("##play", nullptr, kFlags);
-    {
-        if (progress.hint < play->hints.size()) {
-            ImGui::TextDisabled("Step %zu of %zu", progress.hint + 1, play->hints.size());
-            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ui(420));
-            const sim::Hint& hint = play->hints[progress.hint];
-            const bool missed = !hint.calm.empty() && !riftComing && !sim.resolving();
-            ImGui::TextUnformatted((missed ? hint.calm : hint.say).c_str());
-            ImGui::PopTextWrapPos();
-        }
-        if (playing) {
-            if (ImGui::Button("Stop autoplay")) choice = PlayChoice::StopAutoplay;
-        } else {
-            if (ImGui::Button("End the loop (Q)") || riftKey(ImGuiKey_Q)) choice = PlayChoice::EndLoop;
-        }
-        ImGui::SameLine();
+    ImGui::SetCursorPosY(buttons);
+    if (playing) {
+        if (ImGui::Button("Stop autoplay", button)) choice = PlayChoice::StopAutoplay;
+    } else {
+        ImGui::BeginDisabled(progress.won);
+        if (ImGui::Button("End the loop (Q)", button) || (!progress.won && riftKey(ImGuiKey_Q))) choice = PlayChoice::EndLoop;
+        ImGui::EndDisabled();
     }
-    if (ImGui::Button("Reset the level (F5)") || riftKey(ImGuiKey_F5)) choice = PlayChoice::Restart;
-    if (!playing && !play->solution.empty()) {
-        ImGui::SameLine();
-        if (ImGui::Button("Autoplay")) choice = PlayChoice::Autoplay;
-        ImGui::SetItemTooltip("Loads the level from its start and plays it to the end, at your speed. A movement key takes over.");
+    ImGui::SameLine();
+    if (ImGui::Button("Play again (F5)", button) || riftKey(ImGuiKey_F5)) choice = PlayChoice::Restart;
+    ImGui::SameLine();
+    const std::uint32_t next = nextLevel(sim);
+    ImGui::BeginDisabled(next == 0);
+    if (ImGui::Button("Next level", button) || (next != 0 && progress.won && riftKey(ImGuiKey_Enter))) {
+        choice = PlayChoice::Continue;
     }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(playing || play->solution.empty());
+    if (ImGui::Button("Autoplay", button)) choice = PlayChoice::Autoplay;
+    ImGui::EndDisabled();
+    ImGui::SetItemTooltip("Loads the level from its start and plays it to the end, at your speed. A movement key takes over.");
     ImGui::End();
     return choice;
 }

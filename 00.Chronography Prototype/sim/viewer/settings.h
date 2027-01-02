@@ -16,6 +16,21 @@ inline float playbackSpeed(float wanted) {
     return static_cast<float>(static_cast<int>((wanted < 32 ? wanted : 32) + 0.5f));
 }
 
+// The speeds the keys step through.
+inline float nextSpeed(float speed, int step) {
+    constexpr float kSpeeds[] = {0.5f, 1, 2, 4, 8, 16, 32};
+    if (step > 0) {
+        for (const float s : kSpeeds) {
+            if (s > speed) return s;
+        }
+        return kSpeeds[6];
+    }
+    for (int i = 6; i >= 0; --i) {
+        if (kSpeeds[i] < speed) return kSpeeds[i];
+    }
+    return kSpeeds[0];
+}
+
 struct Settings {
     sim::SimConfig sim{.events = 1};  // in the game things happen; tests ask for it
     int dotRadiusPixels = 3;  // 1..12

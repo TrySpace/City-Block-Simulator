@@ -23,6 +23,8 @@
 //   --hover <index>        show this entity as if the mouse were over it
 //   --zoom <factor>        start zoomed in on the middle of the map
 
+#include <tuple>
+
 #include "level_play.h"
 
 namespace {
@@ -327,12 +329,24 @@ int run(const Options& options) {
             }
         }
     };
+    // A little pink bubble where a loop is left and begun. Only what is shown: nothing reads it.
+    struct Pop {
+        sim::Vec3i at;
+        Uint64 born;
+    };
+    std::vector<Pop> pops;
+    const auto pop = [&](const sim::Vec3i& at) { pops.push_back({at, SDL_GetTicksNS()}); };
+    const auto endLoopHere = [&](std::int32_t pace, auto step) {
+        pop(simulation->avatars().back().position);
+        viewer::endLoop(*simulation, pace, step);
+        pop(simulation->avatars().back().position);
+    };
     // One tick, with what autoplay does before it.
     const auto advance = [&] {
         switch (autoplay.on ? autoplay.drive(*simulation) : viewer::Autoplay::Next::Step) {
             case viewer::Autoplay::Next::Step: break;
             case viewer::Autoplay::Next::EndLoop:
-                viewer::endLoop(*simulation, 0, tick);
+                endLoopHere(0, tick);
                 break;
             case viewer::Autoplay::Next::Done: break;
         }
@@ -380,6 +394,11 @@ int run(const Options& options) {
 
     constexpr Uint64 kTickNs = SDL_NS_PER_SECOND / sim::kTicksPerSecond;
     Uint64 previous = SDL_GetTicksNS(), owed = 0;
+    // Autoplay holds the clock a moment at each new thing it does, so that it can be followed, and
+    // starts a finished level over after a little longer. Neither in a run that counts frames.
+    constexpr Uint64 kReadNs = 2 * SDL_NS_PER_SECOND, kAgainNs = 3 * SDL_NS_PER_SECOND;
+    Uint64 holdUntil = 0, againAt = 0;
+    std::tuple<std::size_t, std::uint32_t, bool> told{999, 0, false};  // step, loop, resolving
     bool running = true;
     bool paused = options.frames == 0 && !active.autoplay;
     long frame = 0;
@@ -436,8 +455,19 @@ int run(const Options& options) {
                 !ImGui::GetIO().WantTextInput) {
                 followPlayer = !followPlayer;
             }
-            if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_SPACE && !event.key.repeat &&
-                !ImGui::GetIO().WantTextInput) {
+            const bool space = event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_SPACE && !event.key.repeat;
+            if (holdUntil != 0 && (space || event.type == SDL_EVENT_MOUSE_BUTTON_DOWN)) {  // read: go on
+                holdUntil = 0;
+                if (space) continue;
+            }
+            if (event.type == SDL_EVENT_KEY_DOWN && !ImGui::GetIO().WantTextInput) {
+                const SDL_Keycode key = event.key.key;
+                const int step = key == SDLK_EQUALS || key == SDLK_PLUS || key == SDLK_KP_PLUS ? 1
+                                 : key == SDLK_MINUS || key == SDLK_KP_MINUS                   ? -1
+                                                                                               : 0;
+                if (step != 0) draft.speed = active.speed = viewer::nextSpeed(active.speed, step);
+            }
+            if (space && !ImGui::GetIO().WantTextInput) {
                 // Playing on from a finished level is playing it again.
                 if (paused && finished()) playAgain = true;
                 else paused = !paused;
@@ -525,8 +555,9 @@ int run(const Options& options) {
             sentMove.reset();
         }
         const double speed = active.speed;
+        if (holdUntil != 0 && (now >= holdUntil || !autoplay.on)) holdUntil = 0;
         const Uint64 passed = options.fixedStep ? kTickNs : now - previous;
-        if (!paused) owed += static_cast<Uint64>(static_cast<double>(passed) * speed);
+        if (!paused && holdUntil == 0) owed += static_cast<Uint64>(static_cast<double>(passed) * speed);
         previous = now;
         owed = std::min(owed, static_cast<Uint64>(static_cast<double>(kTickNs * kMaxTicksPerFrame) * std::max(speed, 1.0)));
         if (speed >= 1) glide.clear();
@@ -535,7 +566,24 @@ int run(const Options& options) {
             const bool was = simulation->resolving() != nullptr;
             const bool won = progress.won, conflicted = simulation->conflict().tick != 0;
             if (speed < 1) glide.keep(*simulation);
+            const std::uint32_t loop = simulation->loopsCompleted(), before = simulation->tick();
+            const sim::Vec3i stood = simulation->avatars().back().position;
+            const std::size_t popped = pops.size();
             advance();
+            // The loop ran out by itself.
+            if (simulation->loopsCompleted() != loop && pops.size() == popped) {
+                pop(stood);
+                pop(simulation->avatars().back().position);
+            }
+            // An Echo that got to where its own loop was ended.
+            const auto echoes = simulation->echoTracks();
+            for (std::size_t e = 0; e < echoes.size() && e < simulation->avatars().size(); ++e) {
+                for (const sim::Command& c : echoes[e].commands) {
+                    if (c.type == sim::CommandType::EndLoop && c.tick == simulation->tick() && simulation->tick() == before + 1) {
+                        pop(simulation->avatars()[e].position);
+                    }
+                }
+            }
             const double ms = static_cast<double>(SDL_GetTicksNS() - start) / 1e6;
             Timings::smooth(timings.stepMs, ms);
             stepTotalMs += ms;
@@ -555,8 +603,16 @@ int run(const Options& options) {
                 break;
             }
             if (!paused) riftNote.clear();
+            const std::tuple at{progress.hint, simulation->loopsCompleted(), simulation->resolving() != nullptr};
+            if (autoplay.on && options.frames == 0 && at != told) {
+                told = at;
+                holdUntil = SDL_GetTicksNS() + kReadNs;
+                owed = 0;
+                break;
+            }
             // Getting out stops the clock for its prompt.
             if (progress.won && !won) {
+                if (active.autoplay && options.frames == 0) againAt = SDL_GetTicksNS() + kAgainNs;
                 paused = true;
                 owed = 0;
                 break;
@@ -1080,8 +1136,16 @@ int run(const Options& options) {
             over->AddText(ImGui::GetFont(), size, at, IM_COL32_WHITE, label);
         }
         markPlay(*simulation, view);
+        std::erase_if(pops, [](const Pop& p) { return SDL_GetTicksNS() - p.born > SDL_NS_PER_SECOND / 2; });
+        for (const Pop& p : pops) {
+            if (view.floor == sim::floorOf(p.at)) {
+                drawPop(view, p.at, static_cast<float>(SDL_GetTicksNS() - p.born) / (SDL_NS_PER_SECOND / 2));
+            }
+        }
+        if (holdUntil != 0) markSubject(*simulation, progress, view, static_cast<float>(SDL_GetTicks() % 700) / 700);
         const PlayChoice asked = options.mapOnly ? PlayChoice::None : playNotice(*simulation, progress, autoplay.on,
-                                                                      rifts.state().stage != sim::RiftWatch::Stage::Calm, view);
+                                                                      rifts.state().stage != sim::RiftWatch::Stage::Calm,
+                                                                      againAt != 0, view);
         if (!options.mapOnly) {
             Usable usableNow;
             usableNow.sprint = !simulation->play() ||
@@ -1217,6 +1281,9 @@ int run(const Options& options) {
 
         if (asked == PlayChoice::Restart) restartClicked = true;
         std::uint32_t loaded = panel.level;  // a level to load from its start
+        // Autoplay off, a click on the map or a step of your own: you stay where you are.
+        if (!active.autoplay || !progress.won || (clicked && onMap) || move != std::pair{0, 0}) againAt = 0;
+        if (againAt != 0 && SDL_GetTicksNS() >= againAt) againAt = 0, playAgain = true;
         if (playAgain || (asked == PlayChoice::Restart && progress.won)) {
             loaded = simulation->config().map;
             restartClicked = false;  // loading it restarts it, and autoplays if that is on
@@ -1234,7 +1301,7 @@ int run(const Options& options) {
         }
         if (asked == PlayChoice::EndLoop && !simulation->resolving()) {
             // Stand still, and let the rest of the loop happen: what you did becomes an Echo.
-            viewer::endLoop(*simulation, step, tick);
+            endLoopHere(step, tick);
             forgetLater();
             sentMove = std::pair{0, 0};
             paused = false;
@@ -1361,6 +1428,8 @@ int run(const Options& options) {
         // Autoplay button ask for it to run either way.
         if (restarted) {
             autoplay.on = active.autoplay || asked == PlayChoice::Autoplay;
+            told = {999, 0, false};
+            holdUntil = againAt = 0;
             paused = !(autoplay.on || playAgain);
         }
         if (restarted || panel.scenario) {
