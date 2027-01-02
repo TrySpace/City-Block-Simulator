@@ -230,6 +230,7 @@ void Simulation::makePlaces() {
 
 std::vector<Vec3i> Simulation::wayBetween(const Vec3i& from, const Vec3i& to) const {
     if (!nav_) return {to};
+    ++searches_;
     return wayOnGround(ground(), from, to, nav_->anchorNear(to, 3'000));
 }
 
@@ -565,7 +566,7 @@ void Simulation::updateEntity(std::size_t i) {
             positions_[i] = tick_ < motion.to.tick ? tween(motion.from, motion.to, tick_) : motion.to.position;
             if (isObject(entity.kind) || entity.condition == Condition::Dead) {
                 if (tick_ >= motion.to.tick) entity.state = EntityState::Displaced;
-            } else if (tick_ >= motion.to.tick + kStunTicks + entity.id % kTicksPerSecond) {
+            } else if (tick_ >= motion.to.tick + kStunTicks + entity.id % kTicksPerSecond && maySearch()) {
                 // Not all on the same tick: each one getting up may need a way found.
                 if (entity.condition == Condition::Injured) seekCare(i);
                 else startReturn(i);
@@ -579,7 +580,7 @@ void Simulation::updateEntity(std::size_t i) {
         case EntityState::CallingAmbulance:
         case EntityState::CallingFriend:
             // Nor do they all hang up on the same tick, for the same reason.
-            if (tick_ >= motion.to.tick + entity.id % kTicksPerSecond) startReturn(i);
+            if (tick_ >= motion.to.tick + entity.id % kTicksPerSecond && maySearch()) startReturn(i);
             break;
         case EntityState::Held:
         case EntityState::Displaced: break;
@@ -589,6 +590,7 @@ void Simulation::updateEntity(std::size_t i) {
 
 void Simulation::step() {
     ++tick_;
+    searches_ = 0;
 
     // 1. New live input replaces whatever the live log still held from this tick on.
     if (!pending_.empty()) {

@@ -20,7 +20,10 @@ namespace sim {
 
 // The version of the rules. A saved session replays its inputs, so raise this whenever the
 // same inputs can give a different result (the reference checksum test shows when).
-inline constexpr std::uint32_t kRulesVersion = 9;
+inline constexpr std::uint32_t kRulesVersion = 10;
+// Ways searched on a map before the rest of those getting up wait a tick. A count and not a
+// time, so that every run and every machine waits the same.
+inline constexpr int kSearchesPerTick = 12;
 
 inline constexpr std::uint32_t kSnapshotInterval = 5 * kTicksPerSecond;
 inline constexpr std::uint32_t kKnockTicks = kTicksPerSecond / 2;  // flight after an explosion
@@ -257,6 +260,8 @@ private:
     std::vector<std::vector<TrailPoint>> trails_;  // per entity; not state
     void recordTrail(std::size_t index, const Vec3i& was);
     void cutTrails(std::uint32_t from);  // forgets what is at or after a tick
+    mutable int searches_ = 0;  // ways searched on this tick; starts over every step
+    bool maySearch() const { return searches_ < kSearchesPerTick; }
     std::vector<std::vector<PlanChange>> changes_;  // per entity; not state
     void recordChange(std::size_t index);
     // The tick at which someone resting gets on with their life again, on a later day.

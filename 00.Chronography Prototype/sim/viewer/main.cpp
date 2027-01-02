@@ -2611,6 +2611,7 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
         ImGui::SameLine();
         ImGui::Checkbox("Echoes", &draft.echoPaths);
         ImGui::Checkbox("Whole paths, not only as far as walked", &draft.wholePaths);
+        ImGui::Checkbox("Highlight a path under the pointer", &draft.pathHover);
         if (draft.echoPaths && sim.echoTracks().empty()) ImGui::TextDisabled("No Echoes yet: finish a loop.");
         ImGui::Checkbox("VSync", &draft.vsync);
         if (ImGui::Button("Reset to defaults##visuals")) {
@@ -2625,6 +2626,7 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
             draft.movingPaths = defaults.movingPaths;
             draft.echoPaths = defaults.echoPaths;
             draft.wholePaths = defaults.wholePaths;
+            draft.pathHover = defaults.pathHover;
             draft.iconShrink = defaults.iconShrink;
             draft.vsync = defaults.vsync;
         }
@@ -3578,7 +3580,7 @@ int run(const Options& options) {
                 const auto segment = [&](const sim::Vec3i& from, const sim::Vec3i& to, float width) {
                     const SDL_FPoint a = view.toScreen(from), b = view.toScreen(to);
                     const float dx = b.x - a.x, dy = b.y - a.y, length = dx * dx + dy * dy;
-                    if (length <= 0) return false;  // standing still draws nothing
+                    if (!active.pathHover || length <= 0) return false;  // standing still draws nothing
                     const float t = std::clamp(((x - a.x) * dx + (y - a.y) * dy) / length, 0.0f, 1.0f);
                     const float away = SDL_sqrtf((a.x + t * dx - x) * (a.x + t * dx - x) +
                                                  (a.y + t * dy - y) * (a.y + t * dy - y));
@@ -3812,6 +3814,7 @@ int run(const Options& options) {
         active.mapIcons = draft.mapIcons;
         active.relatedBuildings = draft.relatedBuildings;
         active.relatedLines = draft.relatedLines;
+        active.pathHover = draft.pathHover;
         if (active.hideEmpty != draft.hideEmpty) {
             active.hideEmpty = draft.hideEmpty;
             viewer::saveSettings(saved, active);

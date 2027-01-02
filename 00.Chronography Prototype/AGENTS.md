@@ -38,6 +38,7 @@ Priority now: a playable tutorial section.
 ## Working rules
 - Before handing over a new viewer build, raise `VERSION` in `sim/CMakeLists.txt` (scheme in `IMPLEMENTATION.md`), so the previous build is kept.
 - For every build handed over, run `sim\stress.ps1`: it adds the results for that version to `BENCHMARKS.md`. The target is 1,000 entities; larger sizes only show whether the sim still holds. If a size buckles, lower the script's `-Sizes` (open ground) or `-MapSizes` (obstacle course) default to what holds, tell the user, and carry on.
+- `sim\report.ps1` draws every run (`benchmarks/report.html`). With every build that moves the numbers, add a bookmark to `benchmarks/bookmarks.js` saying what changed and what kind of change it was (optimization, refactoring, architecture, new feature, heavier map, changed benchmark, noise), marked `likely` if the cause is not certain.
 - When the same inputs can give a different result than before, raise `kRulesVersion` in `sim/core/include/sim/simulation.h`, so old saves are refused and not replayed wrongly.
 - Commit each build when it is finished, one commit per build, named after the version and what changed (`v0.12: add random map generator and multi-floor buildings`). Commit only; push only when the user asks. Leave anything in the working tree that is not part of the build, and keep `builds/` and local settings out of git.
 - The user makes the high-level decisions. Ask, with a recommendation.
