@@ -69,7 +69,8 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
     if (section("Controls", viewer::kControls, draft)) {
         ImGui::TextWrapped("%s", "WASD move, Shift: double speed.\nClick: follow or inspect; again for what is under it.\n"
                                "Esc: close what is inspected, then stop following.\n"
-                               "Space: pause. Page Up / Down: floor.\nC: camera on your player.");
+                               "Space: pause. Page Up / Down: floor.\nC: camera on your player.\n"
+                               "R: drop a rock at the pointer, or pick it up.");
         const char* blast = draft.swapMouse ? "middle" : "right";
         const char* pan = draft.swapMouse ? "Right" : "Middle";
         ImGui::Text("Hold %s button: explosion.", blast);

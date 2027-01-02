@@ -61,6 +61,24 @@ void Simulation::apply(std::size_t track, std::size_t number) {
 
 ActionResult Simulation::act(const Command& command) {
     ActionResult result;
+    if (command.type == CommandType::Drop) {
+        result.at = {command.a, command.b, command.moveX * kFloorHeight};
+        result.done = command.c > 0 && obstacles_.size() < kMaxObstacles;
+        if (result.done) obstacles_.push_back({result.at, command.c});
+        return result;
+    }
+    if (command.type == CommandType::Lift) {
+        const Vec3i at{command.a, command.b, command.moveX * kFloorHeight};
+        const auto found = std::find_if(obstacles_.begin(), obstacles_.end(), [&](const Obstacle& o) {
+            return floorOf(o.at) == command.moveX && distance(o.at, at) <= o.radius;
+        });
+        result.done = found != obstacles_.end();
+        if (result.done) {
+            result.at = found->at;
+            obstacles_.erase(found);
+        }
+        return result;
+    }
     if (command.type == CommandType::Explode) {
         result.struck = explode(command);
         result.done = result.struck != kHashStart;

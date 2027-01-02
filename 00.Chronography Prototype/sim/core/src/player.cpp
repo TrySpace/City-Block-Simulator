@@ -58,6 +58,17 @@ std::vector<Vec3i> trackPath(const SimConfig& config, const Track& track, std::u
     return path;
 }
 
+Vec3i walkedAt(const SimConfig& config, const Track& track, std::uint32_t tick) {
+    const std::size_t sample = tick / kWalkSample;  // samples before or at `tick`
+    if (sample > track.walked.size()) return avatarPositionAt(config, track, tick);
+    const Vec3i from = sample == 0 ? spawnPoint(config) : track.walked[sample - 1];
+    const auto into = static_cast<std::int64_t>(tick % kWalkSample);
+    if (into == 0 || sample == track.walked.size()) return from;
+    const Vec3i to = track.walked[sample];
+    return {static_cast<std::int32_t>(from.x + (to.x - from.x) * into / kWalkSample),
+            static_cast<std::int32_t>(from.y + (to.y - from.y) * into / kWalkSample), from.z};
+}
+
 Vec3i avatarPositionAt(const SimConfig& config, const Track& track, std::uint32_t tick) {
     return replay(config, track, tick, [](std::uint32_t, const Vec3i&) {});
 }

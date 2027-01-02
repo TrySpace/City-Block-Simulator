@@ -964,6 +964,16 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
         drawCircle(renderer, view.toScreen(sim.positions()[*selected]), paths.focusRadius + mapPx(8));
     }
 
+    // What has been dropped in the way.
+    for (const sim::Obstacle& rock : sim.obstacles()) {
+        const SDL_FPoint at = view.toScreen(rock.at);
+        const float size = std::max(mapPx(4), static_cast<float>(rock.radius) * view.pixelsPerMillimetre);
+        const int alpha = elsewhere(rock.at) ? 90 : 255;
+        ImDrawList* over = ImGui::GetBackgroundDrawList();
+        over->AddNgonFilled({at.x, at.y}, size, IM_COL32(125, 118, 108, alpha), 7);
+        over->AddNgon({at.x, at.y}, size, IM_COL32(205, 196, 180, alpha), 7, mapPx(1.5f));
+    }
+
     // Echoes, then the live player on top.
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
     const auto avatars = sim.avatars();

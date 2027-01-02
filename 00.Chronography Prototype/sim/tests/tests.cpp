@@ -299,7 +299,8 @@ void resolvingWorks() {
     s.queue(sim::Command::hold(npc));
     s.step();
     CHECK(s.resolving()->actions[0].met);
-    const auto back = s.tryReturn();
+    std::optional<std::uint32_t> back;
+    while (s.resolving() && s.tick() < 1200 && !(back = s.tryReturn())) s.step();
     CHECK(back && *back == 900);
     CHECK(!s.resolving() && s.echoTracks().size() == 1);
     run(back.value_or(0));
@@ -310,6 +311,62 @@ void resolvingWorks() {
     CHECK(s.mismatches() == 0 && s.echoTracks().size() == 2);
     while (s.loopsCompleted() == 2) s.step();
     CHECK(s.mismatches() == 0 && s.rifts().empty());
+}
+
+// A rock in an Echo's way: it cannot walk as it did, and resolving that is walking round.
+void obstaclesWork() {
+    sim::Simulation s(sim::SimConfig{200, 60, 7, 200});
+    const auto run = [&](std::uint32_t to) {
+        while (s.tick() < to) s.step();
+    };
+    // The first loop walks straight east.
+    s.queue(sim::Command::move(1, 0));
+    run(150);
+    s.queue(sim::Command::move(0, 0));
+    while (s.loopsCompleted() == 0) s.step();
+    CHECK(s.echoTracks()[0].walked.size() == s.loopTicks() / sim::kWalkSample);
+    run(30);
+    const sim::Vec3i start = s.avatars().back().position;
+    CHECK(s.foresee().empty());
+
+    // A rock ahead of the Echo: a warning, and a rift once it gets there.
+    sim::RiftWatch watch;
+    s.queue(sim::Command::drop(start.x + 10'000, start.y, sim::kRockRadius));
+    s.step();
+    CHECK(s.obstacles().size() == 1);
+    CHECK(watch.update(s).stage == sim::RiftWatch::Stage::Coming);
+    CHECK(watch.state().rift.why == sim::RiftWhy::Blocked);
+    // Lifting it again clears the warning.
+    s.queue(sim::Command::lift(start.x + 10'000, start.y));
+    s.step();
+    CHECK(s.obstacles().empty() && watch.update(s).stage == sim::RiftWatch::Stage::Calm);
+    s.queue(sim::Command::drop(start.x + 10'000, start.y, sim::kRockRadius));
+    while (s.tick() < 600 && watch.update(s).stage != sim::RiftWatch::Stage::Open) s.step();
+    CHECK(watch.state().stage == sim::RiftWatch::Stage::Open);
+    CHECK(s.avatars()[0].position.x < start.x + 10'000);  // stopped short of it
+
+    // As the Echo: round it, and on to where it stood.
+    const sim::Track original = s.echoTracks()[0];
+    CHECK(s.startResolving(watch.state().rift, watch.state().cause, watch.state().opened));
+    const std::uint32_t cause = s.resolving()->cause;
+    std::optional<std::uint32_t> back;
+    while (s.resolving() && s.tick() < 900 && !back) {
+        const sim::Vec3i p = s.avatars()[0].position;
+        const sim::Vec3i goal = sim::walkedAt(s.config(), original, s.tick() + 30);
+        const bool beside = p.x > start.x + 6'000 && p.x < start.x + 14'000;
+        const std::int32_t wanted = beside ? start.y + 3'000 : start.y;
+        const int dx = goal.x > p.x + 150 ? 1 : goal.x < p.x - 150 ? -1 : 0;
+        const int dy = wanted > p.y + 150 ? 1 : wanted < p.y - 150 ? -1 : 0;
+        if (s.tick() >= cause) s.queue(sim::Command::move(dx, dy, 266));
+        s.step();
+        back = s.tryReturn();
+    }
+    CHECK(back.has_value());
+    run(back.value_or(0));
+    CHECK(s.rifts().empty() && s.foresee().empty() && s.obstacles().size() == 1);
+    while (s.loopsCompleted() == 1) s.step();
+    while (s.loopsCompleted() == 2) s.step();
+    CHECK(s.mismatches() == 0 && s.rifts().empty() && s.echoTracks().size() == 2);
 }
 
 // The map with floors: people get upstairs by the stairs or the lift, and a blast stays on
@@ -1468,6 +1525,7 @@ int main() {
     floorsWork();
     riftsWork();
     resolvingWorks();
+    obstaclesWork();
     inspectionWorks();
     interferenceReplays();
     holdAndReturn();

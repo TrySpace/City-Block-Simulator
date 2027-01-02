@@ -14,12 +14,14 @@ class Simulation;
 enum class RiftWhy : std::uint8_t {
     NotDone = 0,  // the Echo can no longer do it
     Differs = 1,  // it does it, with another result
+    Blocked = 2,  // it cannot walk the way it walked
 };
+inline constexpr std::uint32_t kNoCommand = 0xFFFFFFFF;
 
 // One action of an Echo that did not come out as it did when it was first played.
 struct Rift {
     std::uint32_t track = 0;    // which Echo, oldest first
-    std::uint32_t command = 0;  // number in its track
+    std::uint32_t command = 0;  // number in its track; kNoCommand for a blocked way
     std::uint32_t tick = 0;
     RiftWhy why = RiftWhy::NotDone;
     std::uint32_t subject = 0xFFFFFFFF;  // the entity it was done to; kNobody for a blast
@@ -35,7 +37,8 @@ struct Resolution {
         ActionResult result;        // what it has to come to
     };
     std::uint32_t track = 0;    // the Echo taken over
-    std::uint32_t command = 0;  // the action the rift is about
+    std::uint32_t command = 0;  // the action the rift is about; kNoCommand for a blocked way
+    std::uint32_t trouble = 0;  // the tick of the rift
     std::uint32_t from = 0;     // the tick you took over on
     std::uint32_t cause = 0;    // of your doing that caused it
     std::uint32_t back = 0;     // where you return to: the tick you were spat out on

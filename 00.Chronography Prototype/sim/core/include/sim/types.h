@@ -108,7 +108,7 @@ PayLevel payOf(Position);
 
 // Something a version of the player did. Commands are the only outside influence on the
 // world, so the config plus all commands reproduce every tick exactly.
-enum class CommandType : std::uint8_t { Move = 0, Hold = 1, Release = 2, Explode = 3, Place = 4 };
+enum class CommandType : std::uint8_t { Move = 0, Hold = 1, Release = 2, Explode = 3, Place = 4, Drop = 5, Lift = 6 };
 
 struct Command {
     std::uint32_t tick = 0;  // the tick it takes effect on; set by the simulation
@@ -116,6 +116,7 @@ struct Command {
     std::int8_t moveX = 0, moveY = 0;  // Move: -1, 0 or 1 per axis
     // Move: a = speed in mm per tick (0 = default). Hold/Release: a = entity id.
     // Explode: x, y, radius (mm). Place: x, y, where a redone Echo is put back on its way.
+    // Drop: x, y, radius of a rock. Lift: x, y on the one to take away. Both: floor in moveX.
     std::int32_t a = 0, b = 0, c = 0;
 
     static Command move(int x, int y, std::int32_t speed = 0) {
@@ -130,6 +131,14 @@ struct Command {
         return {0, CommandType::Explode, static_cast<std::int8_t>(floor), 0, x, y, radius};
     }
     static Command place(std::int32_t x, std::int32_t y) { return {0, CommandType::Place, 0, 0, x, y, 0}; }
+    static Command drop(std::int32_t x, std::int32_t y, std::int32_t radius, int floor = 0) {
+        return {0, CommandType::Drop, static_cast<std::int8_t>(floor), 0, x, y, radius};
+    }
+    static Command lift(std::int32_t x, std::int32_t y, int floor = 0) {
+        return {0, CommandType::Lift, static_cast<std::int8_t>(floor), 0, x, y, 0};
+    }
+    // Done to one entity, whose number is in `a`.
+    bool onEntity() const { return type == CommandType::Hold || type == CommandType::Release; }
     // True if the command can change entities (moving the ethereal player cannot).
     bool touchesWorld() const { return type != CommandType::Move && type != CommandType::Place; }
 };

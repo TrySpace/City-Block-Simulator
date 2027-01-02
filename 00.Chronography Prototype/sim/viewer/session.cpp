@@ -11,7 +11,7 @@ namespace {
 using Bytes = std::vector<std::uint8_t>;
 
 constexpr std::uint32_t kMagic = 0x53524843;  // "CHRS"
-constexpr std::uint32_t kFormat = 11;
+constexpr std::uint32_t kFormat = 12;
 
 // Integers are written little-endian, byte by byte, so the file does not depend on the machine.
 template <typename T>
@@ -68,6 +68,11 @@ void putTrack(Bytes& out, const sim::Track& track) {
         put(out, r.at.z);
         put(out, r.struck);
     }
+    put(out, static_cast<std::uint32_t>(track.walked.size()));
+    for (const sim::Vec3i& p : track.walked) {
+        put(out, p.x);
+        put(out, p.y);
+    }
 }
 
 sim::Track getTrack(Reader& in) {
@@ -80,11 +85,13 @@ sim::Track getTrack(Reader& in) {
     for (sim::Command& c : track.commands) {
         c.tick = in.get<std::uint32_t>();
         const auto type = in.get<std::uint8_t>();
-        if (type > static_cast<std::uint8_t>(sim::CommandType::Place)) in.failed = true;
+        if (type > static_cast<std::uint8_t>(sim::CommandType::Lift)) in.failed = true;
         c.type = static_cast<sim::CommandType>(type);
         // For an explosion this is its floor.
-        const int most = c.type == sim::CommandType::Explode ? sim::kMaxFloors - 1 : 1;
-        const int least = c.type == sim::CommandType::Explode ? -int{sim::kMaxBelow} : -1;
+        const bool floored = c.type == sim::CommandType::Explode || c.type == sim::CommandType::Drop ||
+                             c.type == sim::CommandType::Lift;
+        const int most = floored ? sim::kMaxFloors - 1 : 1;
+        const int least = floored ? -int{sim::kMaxBelow} : -1;
         c.moveX = static_cast<std::int8_t>(std::clamp<int>(in.get<std::int8_t>(), least, most));
         c.moveY = static_cast<std::int8_t>(std::clamp<int>(in.get<std::int8_t>(), -1, 1));
         c.a = in.get<std::int32_t>();
@@ -102,6 +109,11 @@ sim::Track getTrack(Reader& in) {
         r.at.z = in.get<std::int32_t>();
         r.struck = in.get<std::uint64_t>();
         if (r.command >= track.commands.size()) in.failed = true;
+    }
+    track.walked.resize(in.count(8));
+    for (sim::Vec3i& p : track.walked) {
+        p.x = in.get<std::int32_t>();
+        p.y = in.get<std::int32_t>();
     }
     return track;
 }
@@ -176,6 +188,13 @@ Bytes encodeSnapshots(const std::vector<std::shared_ptr<const sim::Simulation::S
                 }
             }
         }
+        put(out, static_cast<std::uint32_t>(snapshot->obstacles.size()));
+        for (const sim::Obstacle& o : snapshot->obstacles) {
+            put(out, o.at.x);
+            put(out, o.at.y);
+            put(out, o.at.z);
+            put(out, o.radius);
+        }
         put(out, static_cast<std::uint32_t>(snapshot->avatars.size()));
         for (const sim::Avatar& avatar : snapshot->avatars) {
             put(out, avatar.position.x);
@@ -225,6 +244,13 @@ std::vector<sim::Simulation::Snapshot> getSnapshots(Reader& in) {
                 if (points < 2) in.failed = true;
                 d.way = std::move(way);
             }
+        }
+        snapshot.obstacles.resize(in.count(16));
+        for (sim::Obstacle& o : snapshot.obstacles) {
+            o.at.x = in.get<std::int32_t>();
+            o.at.y = in.get<std::int32_t>();
+            o.at.z = in.get<std::int32_t>();
+            o.radius = in.get<std::int32_t>();
         }
         snapshot.avatars.resize(in.count(20));
         for (sim::Avatar& avatar : snapshot.avatars) {

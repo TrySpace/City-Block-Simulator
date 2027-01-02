@@ -10,6 +10,8 @@ namespace {
 std::string echoAction(const sim::Simulation& sim, const sim::Command& command, std::uint32_t track) {
     const std::string echo = "Echo " + std::to_string(track + 1);
     if (command.type == sim::CommandType::Explode) return echo + "'s blast";
+    if (command.type == sim::CommandType::Drop) return echo + "'s rock";
+    if (command.type == sim::CommandType::Lift) return echo + "'s picking up of a rock";
     const auto whom = static_cast<std::size_t>(command.a);
     return echo + (command.type == sim::CommandType::Hold ? "'s hold on " : "'s release of ") +
            (whom < sim.entities().size() ? sim.nameOf(whom) : std::string("someone"));
@@ -27,13 +29,24 @@ void beginRiftWindow(float middle, float top) {
 
 bool riftKey(ImGuiKey key) { return !ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(key, false); }
 
+// Your present self waits in a bubble of its own while you are an Echo.
+void drawBubble(const MapView& view, const sim::Vec3i& at) {
+    ImDrawList* draw = ImGui::GetBackgroundDrawList();
+    const SDL_FPoint c = view.toScreen(at);
+    const float size = std::max(ui(22), 2'500 * view.pixelsPerMillimetre);
+    draw->AddCircleFilled({c.x, c.y}, size, IM_COL32(150, 215, 255, 55));
+    draw->AddCircle({c.x, c.y}, size, IM_COL32(190, 235, 255, 220), 0, ui(2));
+    draw->AddCircle({c.x - size * 0.22f, c.y - size * 0.25f}, size * 0.45f, IM_COL32(255, 255, 255, 60), 0, ui(1.5f));
+}
+
 // What is left to do as the Echo, and marks on the map for it and for where it has to be.
 RiftChoice resolvingNotice(const sim::Simulation& sim, const MapView& view, float middle, float top) {
     const sim::Resolution& resolution = *sim.resolving();
     const sim::Vec3i here = sim.avatars()[resolution.track].position;
-    const sim::Vec3i there = sim::avatarPositionAt(sim.config(), resolution.original, sim.tick());
+    const sim::Vec3i there = sim::walkedAt(sim.config(), resolution.original, sim.tick());
     const double away = static_cast<double>(sim::distance(here, there)) / 1000;
 
+    drawBubble(view, sim.avatars().back().position);
     ImDrawList* draw = ImGui::GetBackgroundDrawList();
     const SDL_FPoint self = view.toScreen(here), mark = view.toScreen(there);
     draw->AddCircle({self.x, self.y}, ui(14), IM_COL32(255, 255, 255, 230), 0, ui(2.5f));
@@ -42,7 +55,10 @@ RiftChoice resolvingNotice(const sim::Simulation& sim, const MapView& view, floa
 
     beginRiftWindow(middle, top);
     ImGui::TextColored({0.75f, 0.6f, 1, 1}, "You are Echo %u. Space plays.", resolution.track + 1);
-    ImGui::TextUnformatted("Do again what it did:");
+    if (resolution.command == sim::kNoCommand) {
+        ImGui::TextUnformatted("Get round what is in its way, then catch up with where it went.");
+    }
+    if (!resolution.actions.empty()) ImGui::TextUnformatted("Do again what it did:");
     for (const sim::Resolution::Action& action : resolution.actions) {
         const sim::Command& command = resolution.original.commands[action.command];
         const std::string text = echoAction(sim, command, resolution.track);
@@ -70,12 +86,17 @@ RiftChoice riftNotice(const sim::Simulation& sim, const sim::RiftWatch::State& s
         return RiftChoice::None;
     }
     const sim::Rift& rift = state.rift;
-    if (rift.track >= sim.echoTracks().size() || rift.command >= sim.echoTracks()[rift.track].commands.size()) {
+    const bool blocked = rift.why == sim::RiftWhy::Blocked;
+    if (rift.track >= sim.echoTracks().size() ||
+        (!blocked && rift.command >= sim.echoTracks()[rift.track].commands.size())) {
         return RiftChoice::None;
     }
     beginRiftWindow(middle, top);
-    const std::string action = echoAction(sim, sim.echoTracks()[rift.track].commands[rift.command], rift.track);
-    const char* outcome = rift.why == sim::RiftWhy::NotDone ? "can no longer happen" : "comes out differently";
+    const std::string action = blocked ? "Echo " + std::to_string(rift.track + 1)
+                                       : echoAction(sim, sim.echoTracks()[rift.track].commands[rift.command], rift.track);
+    const char* outcome = blocked                               ? "cannot walk the way it did"
+                          : rift.why == sim::RiftWhy::NotDone ? "can no longer happen"
+                                                                : "comes out differently";
     RiftChoice choice = RiftChoice::None;
     if (state.stage == sim::RiftWatch::Stage::Open) {
         ImGui::TextColored({1, 0.45f, 0.4f, 1}, "TIME RIFT");

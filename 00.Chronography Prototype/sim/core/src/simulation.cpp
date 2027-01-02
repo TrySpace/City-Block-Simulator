@@ -281,6 +281,7 @@ Vec3i Simulation::plannedPosition(std::size_t index, std::uint32_t tick) const {
 }
 
 void Simulation::resetToStart() {
+    obstacles_.clear();
     tick_ = 0;
     trace_ = kHashStart;
     for (std::size_t i = 0; i < entities_.size(); ++i) {
@@ -298,8 +299,14 @@ void Simulation::resetToStart() {
 void Simulation::load(std::vector<Track> echoes, Track live, std::uint32_t loopsCompleted) {
     echoes_ = std::move(echoes);
     live_ = std::move(live);
+    // With rocks about, only playing a track says where it goes.
+    const auto drops = [](const Track& track) {
+        return std::any_of(track.commands.begin(), track.commands.end(),
+                           [](const Command& c) { return c.type == CommandType::Drop; });
+    };
+    const bool rocks = std::any_of(echoes_.begin(), echoes_.end(), drops) || drops(live_);
     for (Track& track : echoes_) {
-        if (track.pathHash != 0) continue;
+        if (track.pathHash != 0 || rocks) continue;
         const auto path = trackPath(config_, track, loopTicks_, 1);
         track.pathHash = kHashStart;
         for (std::size_t t = 1; t < path.size(); ++t) track.pathHash = mix(track.pathHash, path[t]);
@@ -368,6 +375,7 @@ void Simulation::step() {
     for (std::size_t i = 0; i < entities_.size(); ++i) {
         const Vec3i was = positions_[i];
         updateEntity(i);
+        if (!obstacles_.empty()) slideRound(i);
         recordTrail(i, was);
         recordChange(i);
         hash = mix(mix(hash, positions_[i]), statusBits(entities_[i], moods_[i]));
@@ -376,8 +384,11 @@ void Simulation::step() {
     for (Avatar& avatar : avatars_) {
         // While you resolve a rift, your present self waits where it did the thing.
         if (resolution_ && &avatar == &avatars_.back() && tick_ >= resolution_->cause) continue;
-        walk(config_, avatar);
+        walkAvatar(avatar);
         avatar.pathHash = mix(avatar.pathHash, avatar.position);
+    }
+    if (tick_ % kWalkSample == 0) {
+        for (std::size_t t = 0; t < avatars_.size(); ++t) noteWalk(t);
     }
 
     if (tick_ == loopTicks_) {
@@ -393,8 +404,10 @@ void Simulation::finishLoop() {
                                         [](const Command& c) { return c.touchesWorld(); });
     if (!interfered && lastLoop_ && *lastLoop_ != trace_) ++mismatches_;
     lastLoop_ = trace_;
+    // A new doing of yours, such as a rock, may rightly move an Echo a little.
     for (std::size_t t = 0; t < echoes_.size(); ++t) {
-        if (avatars_[t].pathHash != echoes_[t].pathHash) ++mismatches_;
+        if (!interfered && echoes_[t].pathHash != 0 && avatars_[t].pathHash != echoes_[t].pathHash) ++mismatches_;
+        echoes_[t].pathHash = avatars_[t].pathHash;
     }
 
     if (!live_.commands.empty()) {
@@ -423,7 +436,7 @@ auto snapshotAt(const std::vector<std::shared_ptr<const Simulation::Snapshot>>& 
 void Simulation::takeSnapshot() {
     const auto at = snapshotAt(snapshots_, tick_);
     if (at != snapshots_.end() && (*at)->tick == tick_) return;  // played before, and unchanged
-    auto snapshot = std::make_shared<Snapshot>(Snapshot{tick_, trace_, {}, avatars_});
+    auto snapshot = std::make_shared<Snapshot>(Snapshot{tick_, trace_, {}, avatars_, obstacles_});
     for (std::size_t i = 0; i < entities_.size(); ++i) {
         if (disturbed(i)) {
             snapshot->disturbed.push_back({static_cast<std::uint32_t>(i), entities_[i].state, entities_[i].condition,
@@ -455,6 +468,7 @@ void Simulation::restore(const Snapshot& snapshot) {
     tick_ = snapshot.tick;
     trace_ = snapshot.trace;
     avatars_ = snapshot.avatars;
+    obstacles_ = snapshot.obstacles;
     for (std::size_t i = 0; i < entities_.size(); ++i) {
         const auto route = routeOf(i);
         cursors_[i] = segmentAt(route, tick_);
@@ -471,6 +485,9 @@ void Simulation::restore(const Snapshot& snapshot) {
         if (d.way) followWay(d.id);
         const Motion& m = motions_[d.id];
         positions_[d.id] = d.state == EntityState::Held ? m.from.position : alongMotion(m, tick_);
+    }
+    if (!obstacles_.empty()) {
+        for (std::size_t i = 0; i < entities_.size(); ++i) slideRound(i);
     }
     for (std::size_t t = 0; t < next_.size(); ++t) {
         const auto& log = (t < echoes_.size() ? echoes_[t] : live_).commands;
@@ -526,6 +543,7 @@ std::uint64_t Simulation::stateChecksum() const {
         hash = mix(mix(hash, positions_[i]), statusBits(entities_[i], moods_[i]));
     }
     for (const Avatar& avatar : avatars_) hash = mix(hash, avatar.position);
+    for (const Obstacle& o : obstacles_) hash = mix(mix(hash, o.at), static_cast<std::uint32_t>(o.radius));
     return hash;
 }
 

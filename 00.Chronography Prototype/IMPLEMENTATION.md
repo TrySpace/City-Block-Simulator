@@ -207,7 +207,14 @@ Resolving (`Simulation::startResolving`, `tryReturn`, `giveUp`):
 - A redone action is still held to what the first one came to, so results do not drift by 2 m each time.
 - A further rift opens in the same way once the first is resolved, the earliest first.
 - What can be resolved is limited by what can be done: someone a blast killed cannot be held again, so that rift can only be given up.
-- Not yet: the bubble around your waiting present self.
+- While you are the Echo, your present self is drawn in a bubble of its own.
+
+Rocks (`core/src/obstacles.cpp`):
+- R drops one at the pointer (2 m radius), or picks up the one there. Both are recorded like any doing, and dropping can be undone by picking up, so it warns before it opens a rift. A loop starts without rocks until they are dropped again.
+- You and your Echoes are stopped by a rock; whoever it lands on can step out. Others keep their plan and walk round its rim.
+- Each track notes where it got to every 5 ticks. An Echo more than 2 m from that is a rift ("cannot walk the way it did"). Resolving it is walking round and meeting the old way again further on, or picking the rock up as the Echo.
+- With rocks about, a rift check has to play to the end of the loop, not only to the last action.
+- Not covered: way-finding does not know about rocks, so people brush round them rather than take another street, and a rock in a doorway only pushes them to its rim.
 
 ## Checksums
 - State checksum: FNV-style hash of tick, entities and players.

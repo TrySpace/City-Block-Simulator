@@ -22,7 +22,7 @@ void Simulation::judge(std::size_t track, std::uint32_t command, ActionResult re
         const Command& now = echoes_[track].commands[command];
         for (Resolution::Action& action : resolution_->actions) {
             const Command& then = resolution_->original.commands[action.command];
-            if (action.met || then.type != now.type || (now.type != CommandType::Explode && then.a != now.a)) continue;
+            if (action.met || then.type != now.type || (now.onEntity() && then.a != now.a)) continue;
             if (!same(action.result, result)) continue;
             action.met = true;
             break;
@@ -40,7 +40,7 @@ void Simulation::judge(std::size_t track, std::uint32_t command, ActionResult re
         const Command& action = echoes_[track].commands[command];
         const Rift rift{static_cast<std::uint32_t>(track), command, tick_,
                         at->done && !result.done ? RiftWhy::NotDone : RiftWhy::Differs,
-                        action.type == CommandType::Explode ? kNobody : static_cast<std::uint32_t>(action.a)};
+                        action.onEntity() ? static_cast<std::uint32_t>(action.a) : kNobody};
         const auto known = [&](const Rift& r) { return r.track == rift.track && r.command == command; };
         if (std::none_of(rifts_.begin(), rifts_.end(), known)) rifts_.push_back(rift);
     }
@@ -53,7 +53,11 @@ std::vector<Rift> Simulation::foresee() const {
             if (c.touchesWorld() && c.tick > tick_) last = std::max(last, std::min(c.tick, loopTicks_));
         }
     }
-    if (last == 0 || resolution_) return {};
+    // A rock, there or coming, may stop an Echo anywhere along its walk.
+    const auto rocks = [](const Command& c) { return c.type == CommandType::Drop || c.type == CommandType::Lift; };
+    const auto any = [&](const Track& t) { return std::any_of(t.commands.begin(), t.commands.end(), rocks); };
+    if (!echoes_.empty() && (any(live_) || std::any_of(echoes_.begin(), echoes_.end(), any))) last = loopTicks_;
+    if (last <= tick_ || resolution_) return {};
     Simulation ahead = *this;
     ahead.forecasting_ = true;
     ahead.pending_.clear();
@@ -76,6 +80,7 @@ void Simulation::forgetFuture(std::uint32_t from) {
     const std::size_t commands = track.commands.size();
     next_[controlled()] = std::min(next_[controlled()], commands);
     while (!track.results.empty() && track.results.back().command >= commands) track.results.pop_back();
+    track.walked.resize(std::min<std::size_t>(track.walked.size(), from > 0 ? (from - 1) / kWalkSample : 0));
     while (!snapshots_.empty() && snapshots_.back()->tick >= from) snapshots_.pop_back();
     forgetRecords(from);
 }
@@ -83,7 +88,7 @@ void Simulation::forgetFuture(std::uint32_t from) {
 bool Simulation::startResolving(const Rift& rift, std::uint32_t cause, std::uint32_t opened) {
     if (resolution_ || rift.track >= echoes_.size() || cause == 0 || rift.tick == 0) return false;
     const std::uint32_t trouble = std::min(cause, rift.tick) - 1;
-    Resolution resolution{rift.track, rift.command, trouble > kRunUp ? trouble - kRunUp : 0, cause, opened,
+    Resolution resolution{rift.track, rift.command, rift.tick, trouble > kRunUp ? trouble - kRunUp : 0, cause, opened,
                           echoes_[rift.track], {}};
     for (const ActionResult& result : resolution.original.results) {
         if (resolution.original.commands[result.command].tick > resolution.from) {
@@ -99,13 +104,16 @@ bool Simulation::startResolving(const Rift& rift, std::uint32_t cause, std::uint
 }
 
 std::optional<std::uint32_t> Simulation::tryReturn() {
-    if (!resolution_ || tick_ <= resolution_->from) return std::nullopt;
+    // Only on a noted tick, where its old way is known to the millimetre; and past a blocked
+    // stretch, not before it.
+    if (!resolution_ || tick_ <= resolution_->from || tick_ % kWalkSample != 0) return std::nullopt;
+    if (resolution_->command == kNoCommand && tick_ <= resolution_->trouble) return std::nullopt;
     const Resolution& r = *resolution_;
     for (const Resolution::Action& action : r.actions) {
         const bool due = action.command == r.command || r.original.commands[action.command].tick <= tick_;
         if (due && !action.met) return std::nullopt;
     }
-    const Vec3i there = avatarPositionAt(config_, r.original, tick_);
+    const Vec3i there = walkedAt(config_, r.original, tick_);
     if (distance(avatars_[r.track].position, there) > kSameSpot) return std::nullopt;
 
     // The redone track: what you did up to now, a step back onto the old way, and the rest of it.
@@ -132,7 +140,7 @@ std::optional<std::uint32_t> Simulation::tryReturn() {
         for (std::size_t i = 0; i < revised.results.size(); ++i) {
             const Command& now = revised.commands[revised.results[i].command];
             if (taken[i] || now.tick <= r.from || now.type != then.type ||
-                (now.type != CommandType::Explode && now.a != then.a) || !same(action.result, revised.results[i])) {
+                (now.onEntity() && now.a != then.a) || !same(action.result, revised.results[i])) {
                 continue;
             }
             const std::uint32_t number = revised.results[i].command;
@@ -153,6 +161,11 @@ std::optional<std::uint32_t> Simulation::tryReturn() {
             revised.results.back().command = static_cast<std::uint32_t>(revised.commands.size());
         }
         revised.commands.push_back(c);
+    }
+    // Its way: as redone up to here, then as it was.
+    revised.walked.resize(std::min<std::size_t>(revised.walked.size(), tick_ / kWalkSample));
+    for (std::size_t i = tick_ / kWalkSample; i < r.original.walked.size(); ++i) {
+        revised.walked.push_back(r.original.walked[i]);
     }
     revised.pathHash = 0;  // another way: worked out anew
 
@@ -206,8 +219,8 @@ const RiftWatch::State& RiftWatch::update(const Simulation& sim) {
             state_ = {};
         } else {
             if (state_.stage == Stage::Calm) state_.cause = latest;
-            // Only a hold can be undone again, by letting go.
-            if (fresh && kind != CommandType::Hold && kind != CommandType::Release) {
+            // A hold and a rock can be undone again; a blast cannot.
+            if (fresh && kind == CommandType::Explode) {
                 state_.stage = Stage::Open;
                 state_.cause = latest;
                 state_.opened = now;

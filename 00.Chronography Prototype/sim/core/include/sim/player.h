@@ -20,6 +20,15 @@ struct ActionResult {
     std::uint64_t struck = 0;    // of a blast: who it caught and how badly
 };
 
+// Something dropped in the way: nobody walks through it.
+struct Obstacle {
+    Vec3i at;
+    std::int32_t radius = 0;
+};
+inline constexpr std::int32_t kRockRadius = 2'000;  // mm
+inline constexpr std::size_t kMaxObstacles = 64;
+inline constexpr std::uint32_t kWalkSample = 5;  // ticks between the noted spots of a walk
+
 // The input log of one loop of play: the source of truth for one version of the player.
 // A finished track is never edited, so that a later redo of part of it can always be
 // compared with, and rejoin, the original.
@@ -29,6 +38,7 @@ struct Track {
     std::uint64_t pathHash = 0;      // hash of the positions walked, to verify each replay
     std::uint32_t length = 0;        // ticks recorded; 0 while still being recorded
     std::vector<ActionResult> results;  // of its actions, as first played; by command number
+    std::vector<Vec3i> walked;          // where it got to, every kWalkSample ticks, as first played
 };
 
 // The body of one version of the player while a loop runs.
@@ -51,6 +61,10 @@ void walk(const SimConfig& config, Avatar& avatar);
 // The positions a track walks from tick 0 to `lastTick`, one every `every` ticks and the
 // last one. For drawing the path.
 std::vector<Vec3i> trackPath(const SimConfig& config, const Track& track, std::uint32_t lastTick, std::uint32_t every);
+
+// Where a track got to by `tick`, from what was noted as it was first played; the spawn
+// point and the inputs alone where nothing was.
+Vec3i walkedAt(const SimConfig& config, const Track& track, std::uint32_t tick);
 
 // Where the player of a track is at the end of `tick`, computed from the inputs alone.
 // Used to check whether a redone track is back in sync with its original.

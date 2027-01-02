@@ -19,6 +19,7 @@ inline std::uint32_t moveRecords(const sim::Simulation& from, sim::Simulation& t
     for (sim::Track& track : echoes) track.pathHash = 0;
     // Another world: what the actions come to is for it to say anew.
     for (sim::Track& track : echoes) track.results.clear();
+    for (sim::Track& track : echoes) track.walked.clear();
     to.load(std::move(echoes), from.liveTrack(), from.loopsCompleted());
     return std::min(from.tick(), to.loopTicks() - 1);
 }

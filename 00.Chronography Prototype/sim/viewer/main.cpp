@@ -242,6 +242,7 @@ int run(const Options& options) {
     const fs::path sessionFile = options.settingsDir / "session.chrono";
     Uint64 chargeStart = 0;  // when the right button went down on the map, 0 = not charging
     sim::Vec3i chargeAt;
+    bool rockKey = false;  // a rock is to be dropped or picked up under the pointer
     Camera camera;
     camera.zoom = options.zoom;
     camera.clamp();
@@ -312,6 +313,8 @@ int run(const Options& options) {
             if (since > simulation->tick()) since = 0;
         }
         rifts.reset();
+        echoWalks.clear();
+        echoPaths.clear();
         shownAt.reset();
     };
     // While you are an Echo: brings you back once it is done, and notes running out of time.
@@ -352,6 +355,10 @@ int run(const Options& options) {
             if (event.type == SDL_EVENT_KEY_DOWN && !ImGui::GetIO().WantTextInput) {
                 if (event.key.key == SDLK_PAGEUP) ++viewFloor;  // kept within the map below
                 if (event.key.key == SDLK_PAGEDOWN) --viewFloor;
+            }
+            if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_R && !event.key.repeat &&
+                !ImGui::GetIO().WantTextInput) {
+                rockKey = true;
             }
             if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_C && !event.key.repeat &&
                 !ImGui::GetIO().WantTextInput) {
@@ -553,6 +560,22 @@ int run(const Options& options) {
             }
             lastClickX = clickX;
             lastClickY = clickY;
+        }
+        // A rock under the pointer: dropped, or the one there picked up.
+        if (rockKey) {
+            rockKey = false;
+            float windowX = 0, windowY = 0, x = 0, y = 0;
+            SDL_GetMouseState(&windowX, &windowY);
+            SDL_RenderCoordinatesFromWindow(renderer, windowX, windowY, &x, &y);
+            if (view.contains(x, y) && !ImGui::GetIO().WantCaptureMouse) {
+                const sim::Vec3i at = view.toMap(x, y);
+                const bool there = std::any_of(
+                    simulation->obstacles().begin(), simulation->obstacles().end(), [&](const sim::Obstacle& o) {
+                        return sim::floorOf(o.at) == sim::floorOf(at) && sim::distance(o.at, at) <= o.radius;
+                    });
+                simulation->queue(there ? sim::Command::lift(at.x, at.y, sim::floorOf(at))
+                                        : sim::Command::drop(at.x, at.y, sim::kRockRadius, sim::floorOf(at)));
+            }
         }
         // Explosion: the radius grows 30 m per second of holding, from 2 m.
         if (rightDown && onMap) {
@@ -762,7 +785,16 @@ int run(const Options& options) {
         if (active.echoPaths) {
             const auto tracks = simulation->echoTracks();
             while (echoWalks.size() < tracks.size()) {
-                echoWalks.push_back(sim::trackPath(simulation->config(), tracks[echoWalks.size()], simulation->loopTicks(), 5));
+                // Where it really got to, rocks and all, if it has been played.
+                const sim::Track& track = tracks[echoWalks.size()];
+                if (track.walked.empty()) {
+                    echoWalks.push_back(
+                        sim::trackPath(simulation->config(), track, simulation->loopTicks(), sim::kWalkSample));
+                } else {
+                    Path path{sim::spawnPoint(simulation->config())};
+                    path.insert(path.end(), track.walked.begin(), track.walked.end());
+                    echoWalks.push_back(std::move(path));
+                }
                 shownAt.reset();
             }
             if (shownAt != std::pair{simulation->tick(), active.wholePaths}) {

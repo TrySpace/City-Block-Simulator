@@ -59,6 +59,8 @@ public:
     // live input log becomes an Echo and the simulation is back at tick 0.
     void step();
 
+    // What has been dropped in this loop and lies there now.
+    std::span<const Obstacle> obstacles() const { return obstacles_; }
     // Echo actions that came out differently, as far as played.
     std::span<const Rift> rifts() const { return rifts_; }
     // Those that would, up to the last thing any Echo does, if the live player did nothing more.
@@ -96,6 +98,7 @@ public:
         std::uint64_t trace;
         std::vector<Disturbed> disturbed;
         std::vector<Avatar> avatars;
+        std::vector<Obstacle> obstacles;
     };
 
     // Goes to another tick of the current loop: from the nearest snapshot, then by replaying
@@ -218,6 +221,10 @@ private:
     ActionResult act(const Command&);  // does it to the world
     void judge(std::size_t track, std::uint32_t command, ActionResult result);  // rifts.cpp
     void forgetFuture(std::uint32_t from);
+    bool obstructed(const Vec3i& at) const;  // obstacles.cpp, as are the next ones
+    void slideRound(std::size_t index);      // an entity walks round what is in its way
+    void walkAvatar(Avatar& avatar);         // a player is stopped by it
+    void noteWalk(std::size_t track);        // and an Echo that is, opens a rift
     // The track that queued commands go into, as a number and itself.
     std::size_t controlled() const { return resolution_ ? resolution_->track : echoes_.size(); }
     Track& controlledTrack() { return resolution_ ? echoes_[resolution_->track] : live_; }
@@ -326,6 +333,7 @@ private:
     std::vector<Command> pending_;        // queued live commands
     std::vector<std::shared_ptr<const Snapshot>> snapshots_;  // of the current loop, in tick order
 
+    std::vector<Obstacle> obstacles_;
     std::vector<Rift> rifts_;             // of this loop; not state
     std::optional<Resolution> resolution_;
     bool forecasting_ = false;            // a copy looking ahead: no loop ends
