@@ -1,39 +1,62 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Chronography benchmarks</title>
 <style>
-:root{--bg:#fcfcfb;--card:#fff;--ink:#0b0b0b;--dim:#52514e;--grid:#e4e3df;--s1:#2a78d6;--s2:#eb6834;--s3:#1baf7a;--bad:#d03b3b;--good:#006300}
-@media (prefers-color-scheme:dark){:root{--bg:#1a1a19;--card:#222221;--ink:#fff;--dim:#c3c2b7;--grid:#3a3a37;--s1:#3987e5;--s2:#d95926;--s3:#199e70;--bad:#e66767;--good:#0ca30c}}
-body{background:var(--bg);color:var(--ink);font:17px/1.5 "Segoe UI",sans-serif;margin:24px auto;max-width:1180px;padding:0 20px}
-h1{font-size:28px;margin:0}h2{font-size:24px;margin:36px 0 10px}h3{font-size:20px;margin:22px 0 4px}
-.card>b,.title{font-size:18px}
-.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px}
-.tile .value{font-size:34px;font-weight:600;line-height:1.2;margin:4px 0}.dim{color:var(--dim)}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:12px}
-.card{background:var(--card);border:1px solid var(--grid);border-radius:8px;padding:10px 12px}
+:root{color-scheme:light;--bg:#f7f7f5;--card:#fff;--ink:#191919;--dim:#666;--grid:#e4e3df;--bad:#d03b3b;--good:#006300;--s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--s5:#ee7fac;--s6:#008a17;--s7:#6a4ce2;--s8:#ec4647}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#111;--card:#191919;--ink:#efefef;--dim:#9c9c9c;--grid:#333;--bad:#e66767;--good:#0ca30c;--s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s5:#e24d8b;--s6:#0aac23;--s7:#9887ef;--s8:#eb6263}}
+body{background:var(--bg);color:var(--ink);font:15px/1.45 "Segoe UI",system-ui,sans-serif;margin:12px auto 60px;max-width:1500px;padding:0 44px}
+h1{font-size:20px;margin:0 12px 0 0;display:inline}h2{font-size:21px;margin:30px 0 8px}h3{font-size:17px;margin:0}
+.dim{color:var(--dim)}.bad{color:var(--bad)}.good{color:var(--good)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin:8px 0}
+.tile{background:var(--card);border:1px solid var(--grid);border-radius:8px;padding:6px 10px;font-size:13px}
+.tile .value{font-size:22px;font-weight:600;line-height:1.25}.tile .note{display:none}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(560px,1fr));gap:10px}
+@media (max-width:700px){.grid{grid-template-columns:1fr}body{padding:0 20px}}
+#hero .card{display:flex;flex-direction:column}#hero .plot{margin-top:auto}
+.spark{display:block;width:100%;height:26px;margin-top:3px}.spark rect{fill:var(--s1);opacity:.35}.spark rect:last-of-type{opacity:1}
+.card{background:var(--card);border:1px solid var(--grid);border-radius:8px;padding:10px 12px;min-width:0}
+.card .top{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
+#scale .card:last-child{grid-column:1/-1}
+.bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:0 0 8px}#core[hidden],#levels[hidden]{display:none}.missing{font-size:13px;color:var(--dim)}
+.note{font-size:13px;color:var(--dim);margin:2px 0 4px}
+.chips{display:inline-flex;border:1px solid var(--grid);border-radius:6px;overflow:hidden}
+button{font:13px "Segoe UI",system-ui,sans-serif;background:var(--card);color:var(--ink);border:0;cursor:pointer;padding:2px 9px}
+.chips button+button{border-left:1px solid var(--grid)}.chips button.on{background:var(--ink);color:var(--card)}
+.reset,.more{border:1px solid var(--dim);border-radius:6px}.reset{border-color:var(--s1);color:var(--s1);font-weight:600}
+.legend{display:flex;flex-wrap:wrap;gap:2px 4px;font-size:13px;margin:4px 0}
+.legend span{padding:1px 6px;border-radius:5px;cursor:default;white-space:nowrap}.legend span:hover{background:var(--grid)}
+.legend i{display:inline-block;width:11px;height:11px;border-radius:6px;margin-right:5px;vertical-align:-1px}
+.legend u{display:inline-block;width:20px;margin-right:5px;vertical-align:4px;border-top:2px solid var(--dim);text-decoration:none}
+.legend .sep{width:14px;padding:0}
+.plot{height:290px;touch-action:pan-y}.hero .plot{height:330px}
 table{border-collapse:collapse;width:100%}td,th{padding:3px 8px;border-bottom:1px solid var(--grid);text-align:left}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
-.bad{color:var(--bad)}.good{color:var(--good)}summary{cursor:pointer;color:var(--dim);margin:8px 0}
-.move{display:grid;grid-template-columns:minmax(260px,420px) 1fr 190px;gap:10px;align-items:center;padding:2px 0}
+details.card{margin-top:10px}summary{cursor:pointer;font-weight:600}
+.move{display:grid;grid-template-columns:minmax(240px,460px) 1fr 200px;gap:10px;align-items:center;padding:2px 0}
 .track{position:relative;height:12px}.track i{position:absolute;top:0;bottom:0}.track b{position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:var(--dim)}
-svg text{fill:var(--dim);font-size:12.5px}
-.zoomable{position:relative}.zoomable svg{display:block;cursor:crosshair;user-select:none;touch-action:none}.zoomable.wide{grid-column:1/-1}
-.zoomable button{position:absolute;right:10px;top:8px;font:13px "Segoe UI",sans-serif;background:var(--card);color:var(--ink);border:1px solid var(--dim);border-radius:5px;cursor:pointer;padding:1px 9px}.key span{display:inline-block;margin-right:12px}.key i{display:inline-block;width:10px;height:10px;border-radius:5px;margin-right:4px}
-#tip{max-width:340px;white-space:pre-wrap!important;position:fixed;pointer-events:none;background:var(--card);border:1px solid var(--dim);border-radius:6px;padding:4px 8px;display:none;white-space:pre}
+.tip{max-width:380px;white-space:normal;font-size:13px}.tip div{white-space:nowrap}.tip p{margin:4px 0 0;max-width:360px}
 </style></head><body>
-<h1>Chronography benchmarks</h1><div id="head" class="dim"></div>
-<div class="dim">The headless sim's key numbers, then the graphs (the ones that have changed most first; point at one for its versions, drag across it to zoom), what moved since the last run, the bookmarks, every number, and the maximums.</div>
-<div id="bomb"></div>
+<h1>Chronography benchmarks</h1><span id="head" class="dim"></span>
 <div id="key"></div>
-<div id="charts"></div>
+<div id="hero" class="grid"></div>
+<div class="note">Scroll on a graph to zoom in or out around the mouse, drag to move along, double click to see all versions again. Point at a line or a name to pick it out. ◇ marks a bookmarked change; a red dot is over budget; no dot means that version was not measured.</div>
 <h2>What moved since the last run</h2><div id="moved" class="card"></div>
-<h2>Bookmarks</h2><div class="card"><div class="dim">The diamonds in the graphs, by version: what changed there. Kept in bookmarks.js.</div><div id="marks"></div></div>
-<h2>Latest numbers</h2><details class="card"><summary>Table of every number of the latest run</summary><div id="table"></div></details>
-<h2>Maxes now</h2><div id="maxes" class="card"></div>
-<div id="tip"></div>
+<h2>Headless: the core of the sim</h2>
+<div class="bar"><span class="chips" id="view"><button data-value="test" class="on">By test</button><button data-value="level">By level</button></span>
+<span class="chips" id="size"><button data-value="1000" class="on">1,000 entities</button><button data-value="large">Larger: 2,000 (open ground 10,000)</button></span><span id="viewnote" class="dim"></span></div>
+<div id="core" class="grid"></div><div id="levels" class="grid" hidden></div>
+<h2>How it scales</h2><div class="note">What more entities cost. The dashed line is the 33.3 ms a tick may take; a red dot is over it. The larger sizes are measured on full runs, every fifth version.</div><div id="scale" class="grid"></div>
+<h2>The viewer window</h2><div id="viewer" class="grid"></div>
+<details class="card"><summary>Bookmarks: what changed, by version</summary><div id="marks"></div></details>
+<details class="card"><summary>Latest numbers: every number of the latest run</summary><div id="table"></div></details>
+<details class="card"><summary>Maximums: the biggest sizes that hold</summary><div id="maxes"></div></details>
+<details class="card"><summary>Headless against a window: table</summary><div id="against" style="overflow-x:auto"></div></details>
+<script src="lib/echarts.min.js"></script>
 <script src="history.js"></script>
 <script src="bookmarks.js"></script>
 <script>
 "use strict";
 const H=window.HISTORY, V=H.versions, last=V[V.length-1];
+// Between the full runs only a few numbers are measured; what needs all of them is the last full run's.
+const full=[...V].reverse().find(v=>v.rows.some(r=>r[0]==="everything together"))||last;
 const MARKS=window.BOOKMARKS||[];
 const said=(m)=>`${m.v}, ${m.kind}${m.likely?" (likely)":""}: ${m.text}`;
 const NAMES={skip_avg_ms:"average skip (ms)",skip_worst_ms:"longest skip (ms)",worst_ms:"worst tick (ms)",build_ms:"build (ms)",skip_ms:"worst skip (ms)",avg_ms:"average frame (ms)",p99_ms:"99th percentile frame (ms)",frame_worst_ms:"worst frame (ms)",total_ms:"total (ms)",blast_ms:"the blast tick (ms)",last_up_s:"last one up again (s)",tick_worst_ms:"worst tick (ms)",x_realtime:"times faster than real time",memory_mb:"memory (MB)",cpu_avg_core:"CPU average, % of one core",cpu_max_core:"CPU maximum, % of one core",cpu_avg_all:"CPU average, % of the whole CPU",cpu_max_all:"CPU maximum, % of the whole CPU"};
@@ -50,11 +73,47 @@ const label=(r)=>`${r[0]}, ${r[1]}${r[2]?", "+r[2]:""}: ${NAMES[r[3]]||r[3]}`;
 const fmt=(x)=>x>=100?Math.round(x).toString():x.toFixed(x>=10?1:2);
 const uniq=(a)=>[...new Set(a)];
 const buckled=last.rows.filter(r=>!r[5]);
-el("head").innerHTML=`Latest: <b>${last.v}</b>, ${last.date}, ${last.pc}. ${V.length} versions kept. <span class="${buckled.length?"bad":"good"}">${buckled.length?"▲ over budget: "+uniq(buckled.map(r=>r[0]+", "+r[1]+", "+r[2])).join("; "):"✓ everything holds"}</span>`;
+el("head").innerHTML=`Latest: <b>${last.v}</b>, ${last.date}, ${last.pc}. ${V.length} versions kept. <span class="${buckled.length?"bad":"good"}">${buckled.length?"▲ over budget: "+uniq(buckled.map(r=>r[0]+", "+r[1]+", "+r[2])).join("; "):"✓ everything holds"}</span>${full===last?"":` A short run: numbers it does not measure come from ${full.v}.`}`;
+// The headless sim first: what a run without a window is good for, and how the window compares.
+{
+  const value=(v,aspect,scenario,size,metric)=>{const r=v.rows.find(q=>q[0]===aspect&&q[1]===scenario&&(size===null||q[2]===size)&&q[3]===metric);return r?r[4]:null;};
+  const headless=(v,metric,size="1000")=>value(v,"compare","headless",size,metric);
+  // The change since the last run that has the same number.
+  const since=(get,metric)=>{
+    const now=get(last); if(now===null)return "";
+    for(let i=V.length-2;i>=0;i--){const was=get(V[i]); if(was!==null&&was>0){const d=(now-was)/was*100;
+      return Math.abs(d)<0.5?`<span class="dim">as in ${V[i].v}</span>`:`<span class="${better(metric,d)?"good":"bad"}">${d>0?"▲ +":"▼ "}${Math.round(d)}%</span> <span class="dim">since ${V[i].v}</span>`;}}
+    return '<span class="dim">first run that measures it</span>';
+  };
+  const spark=(get,show)=>{const runs=V.map(v=>({v:v.v,x:get(v)})).filter(q=>q.x!==null).slice(-20), top=Math.max(...runs.map(q=>q.x));
+    return runs.length<2||!(top>0)?"":`<svg class="spark" viewBox="0 0 200 26" preserveAspectRatio="none">${runs.map((q,i)=>{const h=Math.max(1,q.x/top*25);return `<rect x="${i*10+1}" y="${26-h}" width="8" height="${h}" rx="1.5"><title>${q.v}: ${show(q.x)}</title></rect>`;}).join("")}</svg>`;};
+  const tile=(title,value,note,change,bars="")=>`<div class="tile"><div>${title}</div><div class="value">${value}</div><div class="note">${note}</div><div>${change}</div>${bars}</div>`;
+  const number=(title,metric,show,note)=>{const now=headless(last,metric); return now===null?"":tile(title,show(now),note(now),since(v=>headless(v,metric),metric),spark(v=>headless(v,metric),show));};
+  const core=(r)=>r[3]==="worst_ms"&&["everything together","cascade","cascade with paths","replanning","compare"].includes(r[0])&&(r[0]!=="compare"||r[1]==="headless");
+  const slowest=(v)=>v.rows.filter(core).reduce((a,r)=>!a||r[4]>a[4]?r:a,null);
+  const held=(v)=>{const sizes=uniq(v.rows.filter(core).map(r=>+r[2]||0)).filter(Boolean).sort((a,b)=>a-b);
+    return sizes.filter(n=>v.rows.filter(r=>core(r)&&+r[2]===n&&r[1]==="open ground").every(r=>r[4]<=33.3)&&v.rows.some(r=>core(r)&&+r[2]===n&&r[1]==="open ground")).pop()||null;};
+  const slow=slowest(full), most=held(full);
+  const tiles=[
+    number("Worst tick, 1,000","worst_ms",x=>fmt(x)+" ms",x=>`of a budget of 33.3 ms: ${Math.round(x/33.3*100)}% used. Average ${fmt(headless(last,"avg_ms"))} ms.`),
+    number("Faster than real time, 1,000","x_realtime",x=>Math.round(x).toLocaleString()+"×",()=>"running as fast as it goes"),
+    number("CPU at normal speed, 1,000","cpu_avg_core",x=>fmt(x)+"% of a core",()=>`${fmt(headless(last,"cpu_avg_all"))}% of the whole CPU. Maximum ${fmt(headless(last,"cpu_max_core"))}% of a core.`),
+    number("Memory, 1,000","memory_mb",x=>fmt(x)+" MB",()=>"the whole process, at its largest"),
+    slow?tile("Slowest headless test",fmt(slow[4])+" ms",`worst tick: ${slow[0]}, ${slow[1]}${slow[2]?", "+slow[2]:""}${full===last?"":", in "+full.v}`,full===last?since(v=>{const r=slowest(v);return r?r[4]:null;},"worst_ms"):""):"",
+    most?tile("Largest that holds, open ground",most.toLocaleString(),"entities, of the sizes tried",""):"",
+  ].join("");
+  el("key").innerHTML=tiles?`<div class="tiles">${tiles}</div>`:"";
+  const MODES=["headless","map only","with panels"], SIZES=uniq(full.rows.filter(r=>r[0]==="compare").map(r=>r[2])).sort((a,b)=>a-b);
+  const columns=[["avg_ms","Average (ms)"],["worst_ms","Worst (ms)"],["x_realtime","Faster than real time"],["cpu_avg_core","CPU avg, % core"],["cpu_max_core","CPU max, % core"],["cpu_avg_all","CPU avg, % all"],["cpu_max_all","CPU max, % all"],["memory_mb","Memory (MB)"]];
+  const rows=SIZES.map(size=>MODES.map(mode=>`<tr><td>${Number(size).toLocaleString()}</td><td>${mode}</td>${columns.map(([m])=>{const x=value(full,"compare",mode,size,m);return `<td class="n">${x===null?"":fmt(x)}</td>`;}).join("")}</tr>`).join("")).join("");
+  el("against").innerHTML=`<div class="note">${full===last?"":"From the last full run, "+full.v+". "}Time is per tick headless and per frame in a window. Memory and CPU are measured at normal speed.</div><table><tr><th>Entities</th><th>How</th>${columns.map(([,t])=>`<th class="n">${t}</th>`).join("")}</tr>${rows}</table>`;
+}
+// The tiles' explanations show when pointed at.
+for(const t of document.querySelectorAll(".tile"))t.title=t.querySelector(".note").textContent;
 // Maxes: per aspect and scenario, the biggest size that held in the latest run.
 {
   const groups=new Map();
-  for(const r of last.rows){const k=r[0]+"|"+r[1];if(!groups.has(k))groups.set(k,[]);groups.get(k).push(r);}
+  for(const r of full.rows){const k=r[0]+"|"+r[1];if(!groups.has(k))groups.set(k,[]);groups.get(k).push(r);}
   let rows="";
   for(const [k,list] of groups){
     const [aspect,scenario]=k.split("|"); if(aspect==="pathfinding"||aspect==="route cap"||aspect==="compare"||aspect==="big bomb")continue;
@@ -73,188 +132,270 @@ el("head").innerHTML=`Latest: <b>${last.v}</b>, ${last.date}, ${last.pc}. ${V.le
     if(r[3]==="frame_worst_ms"||r[0]==="route cap")continue;
     for(let i=V.length-2;i>=0;i--){const p=index[i].get(key(r));if(p){if(p[4]>0&&Math.max(p[4],r[4])>=1)moves.push({r,was:p[4],d:(r[4]-p[4])/p[4]*100,v:V[i].v});break;}}
   }
-  const big=moves.filter(m=>Math.abs(m.d)>=15).sort((a,b)=>Math.abs(b.d)-Math.abs(a.d)).slice(0,20);
+  const big=moves.filter(m=>Math.abs(m.d)>=15).sort((a,b)=>Math.abs(b.d)-Math.abs(a.d));
   const scale=Math.max(1,...big.map(m=>Math.abs(m.d)));
-  el("moved").innerHTML=`<div class="dim">Changes of 15% or more, of numbers of 1 ms and up. Smaller ones are mostly noise, and single worst values jump about. ${moves.length-big.length} of ${moves.length} cases are not listed. Right: the number went up; left: down. Blue: better; red: worse.</div>`+(big.length?big.map(m=>{
-    const w=Math.abs(m.d)/scale*50;
-    return `<div class="move"><span>${label(m.r)}</span><span class="track"><b></b><i style="${m.d>0?"left:50%;border-radius:0 4px 4px 0":"right:50%;border-radius:4px 0 0 4px"};background:var(${better(m.r[3],m.d)?"--s1":"--bad"});width:${w}%"></i></span><span class="${better(m.r[3],m.d)?"":"bad"}">${m.d>0?"▲ +":"▼ "}${Math.round(m.d)}%  (${fmt(m.was)} → ${fmt(m.r[4])})</span></div>`;}).join(""):"<p>Nothing moved that much.</p>");
+  const row=(m)=>{const good=better(m.r[3],m.d), w=Math.abs(m.d)/scale*50;
+    return `<div class="move"><span>${label(m.r)}</span><span class="track"><b></b><i style="${m.d>0?"left:50%;border-radius:0 4px 4px 0":"right:50%;border-radius:4px 0 0 4px"};background:var(${good?"--s1":"--bad"});width:${w}%"></i></span><span class="${good?"":"bad"}">${m.d>0?"▲ +":"▼ "}${Math.round(m.d)}%  (${fmt(m.was)} → ${fmt(m.r[4])})</span></div>`;};
+  const draw=(all)=>{
+    el("moved").innerHTML=(big.length?big.slice(0,all?big.length:5).map(row).join(""):"<div>Nothing moved by 15% or more.</div>")+
+      (big.length>5?`<button class="more">${all?"Show the top 5":`Show ${big.length-5} more`}</button>`:"")+
+      `<div class="note">Changes of 15% or more, in numbers of 1 ms and up. Blue is better, red is worse. Single worst values jump about from run to run.</div>`;
+    const b=el("moved").querySelector(".more"); if(b)b.onclick=()=>draw(!all);
+  };
+  draw(false);
 }
-// Trends: one chart per scenario, a line per size. Pointing at one says which version that is,
-// what it measured and what was bookmarked there; dragging across it zooms in on those
-// versions, a click makes it wide, and a double click or "all versions" goes back.
+// ---- Graphs: one per topic. Colour says where (or how), the line style says which number. ----
+const N=V.length;
+const esc=(s)=>String(s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+const css=(name)=>getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const all=V.flatMap(v=>v.rows);
+const found=(i,aspect,scenario,size,metric)=>index[i].get([aspect,scenario,size,metric].join("|"))||null;
+const short=(s)=>s.replace("tutorial ","T").replace("level a - crossroads","level a").replace("level b - courtyard","level b").replace("level c - river","level c").replace("cabin in the woods","cabin").replace(/ (with a crowd|as written)(, 3 days)?$/,"");
+// A place keeps its colour in every graph.
+const COLOUR={"open ground":1,"random layout":2,"obstacle course":3,"cabin":4,"level a":5,"level b":6,"level c":7,"level g":4,"headless":1,"map only":2,"1,000 entities":1,"2,000 entities":2,"3,000 entities":3,"5,000 entities":4,"10,000 entities":8,"one blast":4,"everything together":1,"pathfinding":2,"replanning":3,"one blast":4,"rocks":7,"rift check (10 min loop)":8,"with panels":3,"map view":2,
+  "T1 - meet yourself":5,"T2 - don't touch":6,"T3 - borrow a body":7};
+const DASH=["solid","dashed","dotted"];
+// One line: where, which number, and its row in every version (or nothing).
+const line=(place,measure,aspect,scenario,size,metric,labelled)=>({place,measure,labelled,rows:V.map((v,i)=>found(i,aspect,scenario,size,metric))});
+const sizesOf=(aspect)=>uniq(all.filter(r=>r[0]===aspect&&r[2]!=="").map(r=>r[2])).sort((a,b)=>a-b);
+const sizeChip=(aspect)=>({id:"size",options:sizesOf(aspect).map(s=>[s,Number(s).toLocaleString()])});
+const chip=(id,...options)=>({id,options});
+const places=(aspect)=>uniq(all.filter(r=>r[0]===aspect).map(r=>r[1]));
+// Every place of a topic against each of the numbers picked.
+const cross=(aspect,size,measures,only)=>places(aspect).filter(only||(()=>true)).flatMap(p=>measures.map(([metric,name])=>line(short(p),name,aspect,p,size,metric)));
+const TOTALS=[["worst_ms","worst tick"],["total_ms","total"]];
+const PLACES=["open ground","random layout","obstacle course","cabin"], SCALED=["everything together","replanning","one blast"];
+const SPECS={
+hero:[
+ {title:"Everything together",note:"Twenty Echoes, blasts and skipping through time at once, headless. The main stress test of the core.",
+  chips:[chip("metric",["worst_ms","Worst tick"],["skip_ms","Longest skip"],["build_ms","Build"]),chip("set",["maps","Maps"],["tutorials","Tutorials"]),chip("run",["crowd","1 day"],["crowd3","3 days"],["written","As written"],["written3","As written, 3 days"]),sizeChip("everything together")],
+  make:(s)=>{
+    const three=s.run.endsWith("3"), written=s.run.startsWith("written");
+    const names=places("everything together").filter(p=>{
+      if(p.startsWith("tutorial")!==(s.set==="tutorials"))return false;
+      if(/^(open ground|random layout|obstacle course)$/.test(p))return s.run==="crowd";
+      return p.endsWith(", 3 days")===three&&p.includes("as written")===written;});
+    return {unit:" ms",budget:s.metric==="worst_ms"?33.3:null,aspect:"everything together",
+      lines:names.map(p=>line(short(p),"","everything together",p,written?"":s.size,s.metric))};
+  }},
+ {title:"Big bomb",note:"1,000 entities at normal speed: one blast over nearly the whole map after 5 s.",
+  chips:[chip("what",["ms","Time per tick"],["cpu","CPU"],["up","Back on their feet"])],
+  make:(s)=>{
+    const l=(where,name,metric)=>line(where,name,"big bomb",where,"1000",metric);
+    if(s.what==="cpu")return {unit:"% of a core",aspect:"big bomb",lines:["headless","map only"].flatMap(w=>[l(w,"average","cpu_avg_core"),l(w,"maximum","cpu_max_core")])};
+    if(s.what==="up")return {unit:" s",aspect:"big bomb",lines:["headless","map only"].map(w=>l(w,"","last_up_s"))};
+    return {unit:" ms",budget:33.3,aspect:"big bomb",lines:[l("headless","worst tick","tick_worst_ms"),l("map only","worst tick","tick_worst_ms"),l("map only","worst frame","frame_worst_ms")]};
+  }},
+],
+core:[
+ {title:"Pathfinding, by level (ms)",note:"Finding ways one after another, nothing else running.",chips:[{id:"ways",options:sizesOf("pathfinding").map(s=>[s,Number(s).toLocaleString()+" ways"]).reverse()}],
+  make:(s)=>({unit:" ms",aspect:"pathfinding",lines:cross("pathfinding",s.ways,TOTALS)})},
+ {title:"Replanning, by level (ms)",note:"Day 3, first 400 ticks: the people hurt before pick their lives up again.",chips:[],
+  make:()=>({unit:" ms",budget:33.3,aspect:"replanning",lines:places("replanning").map(p=>TOTALS.map(([m,n])=>line(p,n,"replanning",p,sizeAt(p),m))).flat()})},
+ {title:"One blast, by level (ms)",note:"Everyone reacts. Open ground has straight ways; the other places have to find ways round things.",chips:[],
+  make:()=>({unit:" ms",budget:33.3,aspect:"cascade with paths",lines:["cascade","cascade with paths"].flatMap(a=>places(a).flatMap(p=>[...TOTALS,["blast_ms","blast tick"]].map(([m,n])=>line(p,n,a,p,sizeAt(p),m))))})},
+ {title:"Rocks in the way, by level (ms)",note:"40 rocks dropped where people are, then 30 s of everyone finding ways round them.",chips:[],
+  make:()=>({unit:" ms",budget:33.3,aspect:"rocks",empty:"Only measured with 1,000 entities.",lines:G.size==="large"?[]:cross("rocks","1000",TOTALS)})},
+ {title:"Time rift check, by level (ms)",note:"Deciding whether something you did opens a rift, at worst. Aim: under 1000 ms.",chips:[],
+  make:()=>({unit:" ms",budget:1000,aspect:"rift check",empty:"Only measured with 1,000 entities.",lines:G.size==="large"?[]:cross("rift check","1000",[["loop_1min_ms","1 min loop"],["loop_10min_ms","10 min loop"]])})},
+ {title:"Skipping in the timeline (ms)",note:"Jumping to another moment of the loop by clicking the timeline.",chips:[],
+  make:()=>({unit:" ms",aspect:"skip",lines:cross("skip",G.size==="large"?"2000":"1000",[["skip_worst_ms","longest"],["skip_avg_ms","average"]])})},
+ {title:"Route cap (latest full run)",note:"Latest full run only, not a history. Left to right: how many new ways may be searched per tick. A low cap keeps ticks short but people wait longer.",
+  chips:[chip("metric",["worst_ms","Worst tick"],["last_up_s","Last one up"])],
+  make:(s)=>{
+    const caps=uniq(full.rows.filter(r=>r[0]==="route cap").map(r=>+r[2])).sort((a,b)=>a-b);
+    return {unit:s.metric==="last_up_s"?" s":" ms",budget:s.metric==="worst_ms"?33.3:null,x:caps.map(c=>c>=10000?"no cap":"cap "+c),title:"Run "+full.v,
+      lines:places("route cap").map(p=>({place:short(p),measure:"",rows:caps.map(c=>full.rows.find(r=>r[0]==="route cap"&&r[1]===p&&+r[2]===c&&r[3]===s.metric)||null)}))};
+  }},
+],
+levels:["cabin","obstacle course","random layout","open ground"].map(place=>({
+  title:place[0].toUpperCase()+place.slice(1)+", by test (ms)",note:"",chips:[chip("measure",["worst_ms","Worst tick"],["total_ms","Total time"])],
+  make:(s)=>{
+    const size=sizeAt(place), together=place==="cabin"?"cabin in the woods with a crowd":place, total=s.measure==="total_ms";
+    const blast=place==="open ground"?"cascade":"cascade with paths", ways=G.size==="large"?"":"1000", only=G.size==="large"?"":"1000";
+    const tests=total?[
+      ["pathfinding","pathfinding",place,ways,"total_ms"],["replanning","replanning",place,size,"total_ms"],["one blast",blast,place,size,"total_ms"],["rocks","rocks",place,only,"total_ms"],["rift check (10 min loop)","rift check",place,only,"loop_10min_ms"]
+    ]:[
+      ["everything together","everything together",together,size,"worst_ms"],["pathfinding","pathfinding",place,ways,"worst_ms"],["replanning","replanning",place,size,"worst_ms"],["one blast",blast,place,size,"worst_ms"],["rocks","rocks",place,only,"worst_ms"]
+    ];
+    const lines=tests.map(([name,aspect,scenario,n,metric])=>line(name,"",aspect,scenario,n,metric));
+    return {unit:" ms",budget:total?null:33.3,aspect:null,where:place,missing:lines.filter(l=>!l.rows.some(Boolean)).map(l=>l.place),lines};
+  }})),
+scale:[
+ {title:"Slowest tick by entity count, by level (ms)",note:"The latest measurement of each size.",chips:[chip("test",...SCALED.map(t=>[t,t]))],
+  make:(s)=>bySize(PLACES.map(p=>({name:p,test:s.test,place:p})))},
+ {title:"Slowest tick by entity count, by test (ms)",note:"The latest measurement of each size.",chips:[chip("place",...PLACES.map(p=>[p,p]))],
+  make:(s)=>bySize(SCALED.map(t=>({name:t,test:t,place:s.place})))},
+ {title:"Each size over the versions (ms)",note:"Slowest tick, one line per entity count.",chips:[chip("place",...PLACES.map(p=>[p,p])),chip("test",...SCALED.map(t=>[t,t]))],
+  make:(s)=>{const [aspect,scenario]=caseOf(s.test,s.place);
+    return {unit:" ms",budget:33.3,aspect,lines:SIZES.map(n=>line(Number(n).toLocaleString()+" entities","",aspect,scenario,n,"worst_ms"))};}},
+],
+viewer:[
+ {title:"Frame times by map",note:"How long the window takes to draw a frame; 16.7 ms is 60 frames a second. From 0.29 whole paths are drawn, so older numbers do not compare.",
+  chips:[chip("metric",["p99_ms","Slow frames (99th percentile)"],["avg_ms","Average"],["frame_worst_ms","Worst"]),chip("size",...sizesOf("window").map(s=>[s,Number(s).toLocaleString()]),["","Levels as written"])],
+  make:(s)=>({unit:" ms",budget:s.metric==="avg_ms"?16.7:33.3,aspect:"window",lines:places("window").map(p=>line(short(p),"","window",p,s.size,s.metric))})},
+ {title:"Headless against a window",note:"The same run three ways: no window, a window with the map, a window with panels. The gap is what the viewer costs.",
+  chips:[chip("metric",["worst_ms","Worst"],["avg_ms","Average"],["cpu_avg_core","CPU average"],["cpu_max_core","CPU maximum"],["memory_mb","Memory"],["x_realtime","Times real time"]),sizeChip("compare")],
+  make:(s)=>({unit:unit(s.metric),aspect:"compare",lines:places("compare").map(p=>line(p,"","compare",p,s.size,s.metric))})},
+],
+};
 const CHARTS=[];
-function chart(scenario,aspect,metric){
-  const rows=all.filter(r=>r[0]===aspect&&r[1]===scenario&&r[3]===metric);
-  const sizes=uniq(rows.map(r=>r[2])).sort((a,b)=>a-b);
-  const first=V.findIndex(v=>v.rows.some(r=>r[0]===aspect&&r[1]===scenario&&r[3]===metric));
-  const span=V.slice(first);
-  const values=sizes.map(size=>span.map(v=>v.rows.find(q=>q[0]===aspect&&q[1]===scenario&&q[2]===size&&q[3]===metric)||null));
-  // A bookmark belongs to its version, or to the next one measured here.
-  const marks=span.map(()=>[]);
-  for(const m of MARKS){
-    if((m.aspect&&m.aspect!==aspect)||(m.scenario&&!scenario.includes(m.scenario)))continue;
-    const i=span.findIndex(v=>v.v===m.v); if(i>=0)marks[i].push(m);
-  }
-  const id=CHARTS.push({scenario,metric,sizes,span,values,marks,from:0,to:span.length-1,wide:false})-1;
-  return `<div class="card zoomable" data-chart="${id}">${inside(id)}</div>`;
+const caseOf=(test,place)=>test==="everything together"?[test,place==="cabin"?"cabin in the woods with a crowd":place]:
+  test==="replanning"?[test,place]:[place==="open ground"?"cascade":"cascade with paths",place];
+// Every size any of these was measured with, so new ones appear by themselves.
+const SIZES=uniq(all.filter(r=>["everything together","replanning","cascade","cascade with paths"].includes(r[0])&&r[2]!=="").map(r=>r[2])).sort((a,b)=>a-b);
+// A size's latest measurement, and the version it is from.
+function latest(test,place,size){
+  const [aspect,scenario]=caseOf(test,place);
+  for(let i=V.length-1;i>=0;i--){const r=found(i,aspect,scenario,size,"worst_ms");if(r)return Object.assign(r.slice(),{from:V[i].v});}
+  return null;
 }
-const SHAPE={small:{W:360,H:170},wide:{W:1140,H:340}};
-const PAD={L:44,R:18,T:16};
-function place(g){
-  const {W,H}=SHAPE[g.wide?"wide":"small"], B=g.wide?46:22, n=g.to-g.from;
-  return {W,H,B,x:(i)=>n<1?(PAD.L+W-PAD.R)/2:PAD.L+(i-g.from)*(W-PAD.L-PAD.R)/n};
+function bySize(specs){
+  const lines=specs.map(q=>({place:q.name,measure:"",rows:SIZES.map(n=>latest(q.test,q.place,n))}));
+  return {unit:" ms",budget:33.3,aspect:null,xv:SIZES.map(Number),x:SIZES.map(n=>Number(n).toLocaleString()+" entities"),title:"",
+    missing:lines.filter(l=>l.rows.some((r)=>!r)).map(l=>l.place+" ("+SIZES.filter((n,i)=>!l.rows[i]).map(n=>Number(n).toLocaleString()).join(", ")+")"),lines};
 }
-function inside(id){
-  const g=CHARTS[id], {W,H,B,x}=place(g), {L,R,T}=PAD;
-  const shown=g.values.flatMap(line=>line.slice(g.from,g.to+1)).filter(Boolean).map(r=>r[4]);
-  const top=Math.max(...shown,0.001)*1.1, y=(v)=>H-B-v/top*(H-B-T);
-  let s=`<svg viewBox="0 0 ${W} ${H}" width="100%">`;
-  for(const f of [0,0.5,1]){const v=top*f;s+=`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${L-4}" y="${y(v)+4}" text-anchor="end">${fmt(v)}</text>`;}
-  const budget=BUDGET[g.metric];
-  if(budget&&budget<top)s+=`<line x1="${L}" x2="${W-R}" y1="${y(budget)}" y2="${y(budget)}" stroke="var(--bad)" stroke-dasharray="4 3"/><text x="${W-R}" y="${y(budget)-3}" text-anchor="end">budget ${budget}</text>`;
-  // Every version has its point on the axis; as many are named as fit.
-  const room=g.wide?34:40, step=Math.max(1,Math.ceil((g.to-g.from+1)*room/(W-L-R)));
-  for(let i=g.from;i<=g.to;i++){
-    const named=(g.to-i)%step===0, marked=g.marks[i].length>0;
-    s+=`<line x1="${x(i)}" x2="${x(i)}" y1="${H-B}" y2="${H-B+(named?5:3)}" stroke="var(--dim)"/>`;
-    if(g.wide){
-      s+=`<text x="${x(i)}" y="${H-B+16}" text-anchor="end" transform="rotate(-55 ${x(i)} ${H-B+16})"${marked?' style="fill:var(--ink);font-weight:600"':""}>${named?g.span[i].v:""}</text>`;
-    }else if(named)s+=`<text x="${x(i)}" y="${H-6}" text-anchor="middle">${g.span[i].v}</text>`;
-    if(marked)s+=`<path d="M${x(i)} ${T-7}l5 5l-5 5l-5-5z" fill="var(--card)" stroke="var(--ink)"/>`;
-  }
-  g.values.forEach((line,n)=>{
-    const colour=`var(--s${n%3+1})`, points=[];
-    for(let i=g.from;i<=g.to;i++)if(line[i])points.push({x:x(i),y:y(line[i][4]),holds:line[i][5]});
-    s+=`<polyline fill="none" stroke="${colour}" stroke-width="2" points="${points.map(p=>p.x+","+p.y).join(" ")}"/>`;
-    for(const p of points)s+=`<circle cx="${p.x}" cy="${p.y}" r="${g.wide?4:3}" fill="${p.holds?colour:"var(--bad)"}" stroke="var(--card)"/>`;
-  });
-  s+=`<line class="cross" y1="${T}" y2="${H-B}" stroke="var(--ink)" opacity="0"/><rect class="pick" y="${T}" height="${H-B-T}" fill="var(--s1)" opacity="0.18" width="0"/></svg>`;
-  const keys=g.sizes.length>1?`<div class="key dim">${g.sizes.map((z,n)=>`<span><i style="background:var(--s${n%3+1})"></i>${z}</span>`).join("")}</div>`:`<div class="dim">${g.sizes[0]?"size "+g.sizes[0]:"as written"}</div>`;
-  const back=g.wide||g.from>0||g.to<g.span.length-1?"<button>all versions</button>":"";
-  return `${back}<b>${g.scenario}</b> <span class="dim">${NAMES[g.metric]||g.metric}</span>${keys}${s}`;
+const G={view:"test",size:"1000"};
+// Open ground is tried with 10,000 where the other places have 2,000.
+const sizeAt=(place)=>G.size==="large"?(place==="open ground"?"10000":"2000"):"1000";
+function build(card){
+  const d=card.spec.make(card.sel); d.lines=d.lines.filter(l=>l.rows.some(Boolean));
+  card.d=d;
+  const X=d.x||V.map(v=>v.v), n=X.length;
+  // Start at the first version that measured any of these.
+  const firsts=d.lines.map(l=>l.rows.findIndex(Boolean));
+  card.lo=d.x||!firsts.length?0:Math.min(...firsts); card.hi=n-1;
+  if(d.xv){card.lo=0;card.hi=d.xv[d.xv.length-1];}
+  if(card.hi-card.lo<1)card.lo=Math.max(0,card.hi-1);
+  card.from=card.to=null; card.target=null;
+  const values=d.lines.flatMap(l=>l.rows.filter(Boolean).map(r=>r[4])).filter(v=>v>0);
+  card.log=!d.xv&&values.length>1&&Math.max(...values)/Math.min(...values)>40;
+  card.measures=uniq(d.lines.map(l=>l.measure)).filter(Boolean);
+  const where=uniq(d.lines.map(l=>l.place));
+  // Places without a colour of their own take the next free one.
+  card.colour=(p)=>css("--s"+(COLOUR[p]||where.indexOf(p)%8+1));
+  const dash=(l)=>DASH[Math.max(0,card.measures.indexOf(l.measure))];
+  card.dash=dash;
+  card.box.querySelector(".legend").innerHTML=where.map(p=>`<span data-place="${esc(p)}"><i style="background:${card.colour(p)}"></i>${esc(p)}</span>`).join("")+
+    (card.measures.length>1?`<span class="sep"></span>`+card.measures.map((m,i)=>`<span data-measure="${esc(m)}"><u style="border-top-style:${DASH[i]}"></u>${esc(m)}</span>`).join(""):"")+
+    (card.log?`<span class="dim">scale is logarithmic: each step up is 10×</span>`:"");
+  card.box.querySelector(".missing").textContent=!d.lines.length?d.empty||"Not measured at this size.":d.missing&&d.missing.length?"Not measured here: "+d.missing.join(", ")+".":"";
+  const plot=card.box.querySelector(".plot"); plot.hidden=!d.lines.length; if(plot.hidden)return;
+  card.chart.clear(); card.hot=null; draw(card); card.chart.resize();
 }
-{
-  const tip=()=>el("tip");
-  // The chart under the pointer and the version nearest to it.
-  const at=(e)=>{
-    const card=e.target.closest&&e.target.closest(".zoomable"); if(!card)return null;
-    const svg=card.querySelector("svg"), g=CHARTS[card.dataset.chart], p=place(g), box=svg.getBoundingClientRect();
-    const px=(e.clientX-box.left)/box.width*p.W, n=g.to-g.from;
-    const i=Math.max(g.from,Math.min(g.to,g.from+Math.round((px-PAD.L)/(p.W-PAD.L-PAD.R)*n)));
-    return {card,svg,g,p,i,id:+card.dataset.chart};
+const marked=(m,d)=>d.where?(!m.scenario||d.where.includes(m.scenario))&&(!m.aspect||d.lines.some(l=>l.rows.some(r=>r&&r[0]===m.aspect))):(!m.aspect||m.aspect===d.aspect)&&(!m.scenario||d.lines.some(l=>l.place.includes(m.scenario)));
+const isHot=(card,l)=>!card.hot||card.hot(l);
+function draw(card){
+  const d=card.d, X=d.x||V.map(v=>v.v), from=card.from??card.lo, to=card.to??card.hi;
+  const ink=css("--ink"), dim=css("--dim"), grid=css("--grid"), bad=css("--bad");
+  const at=(i)=>d.xv?d.xv[i]:i;
+  const seen=d.lines.flatMap(l=>l.rows.filter((r,i)=>r&&at(i)>=from-0.5&&at(i)<=to+0.5).map(r=>r[4]));
+  const top=Math.max(...seen,0.001), positive=seen.filter(v=>v>0), low=positive.length?Math.min(...positive):0.1;
+  const y=card.log?{type:"log",min:Math.pow(10,Math.floor(Math.log10(low))),max:Math.pow(10,Math.ceil(Math.log10(top)))}:{type:"value",min:0,max:nice(top*1.08)};
+  const marks=d.x?[]:MARKS.filter(m=>marked(m,d)).map(m=>V.findIndex(v=>v.v===m.v)).filter(i=>i>=0);
+  const series=d.lines.map(l=>{const c=card.colour(l.place), on=isHot(card,l);
+    return {type:"line",name:l.place+(l.measure?", "+l.measure:""),connectNulls:true,triggerLineEvent:true,showAllSymbol:true,symbol:"circle",symbolSize:on&&card.hot?7:5,z:on?3:2,animation:false,
+      emphasis:{disabled:true},areaStyle:{origin:"start",opacity:card.log||!on?0:card.hot?1:d.lines.length>4?0.35:0.8,color:{type:"linear",x:0,y:0,x2:0,y2:1,colorStops:[{offset:0,color:c+"55"},{offset:1,color:c+"00"}]}},
+      lineStyle:{color:c,width:card.hot&&on?3.5:2,type:card.dash(l),opacity:on?1:0.15},itemStyle:{color:c,opacity:on?1:0.15},
+      data:l.rows.map((r,i)=>r?{value:[at(i),card.log&&r[4]<=0?null:r[4]],itemStyle:r[5]&&!(d.xv&&r[4]>d.budget)?{}:{color:bad}}:[at(i),null])};});
+  if(d.budget&&d.budget<y.max&&d.budget>y.min)series.push({type:"line",data:[],silent:true,markLine:{silent:true,symbol:"none",animation:false,lineStyle:{color:bad,type:"dashed"},label:{formatter:"budget "+d.budget,position:"insideEndTop",color:bad},data:[{yAxis:d.budget}]}});
+  series.push({type:"scatter",yAxisIndex:1,silent:true,symbol:"diamond",symbolSize:7,animation:false,itemStyle:{color:css("--card"),borderColor:dim,borderWidth:1},data:uniq(marks).map(i=>[i,0.97])});
+  card.chart.setOption({
+    grid:{left:46,right:14,top:10,bottom:26},
+    tooltip:{trigger:"axis",confine:true,transitionDuration:0,backgroundColor:css("--card"),borderColor:dim,textStyle:{color:ink},
+      axisPointer:{type:"line",snap:true,lineStyle:{color:dim}},formatter:(ps)=>{const v=Array.isArray(ps)?ps[0].axisValue:ps.axisValue; return tip(card,d.xv?d.xv.reduce((b,x,i)=>Math.abs(x-v)<Math.abs(d.xv[b]-v)?i:b,0):Math.round(v));}},
+    xAxis:{type:"value",min:from,max:to,minInterval:d.xv?1000:1,splitLine:{show:false},axisLine:{lineStyle:{color:grid}},axisPointer:{label:{show:false}},
+      axisLabel:{color:dim,hideOverlap:true,formatter:d.xv?(v)=>v.toLocaleString():(i)=>Number.isInteger(i)?X[i]||"":""}},
+    yAxis:[{...y,splitLine:{lineStyle:{color:grid}},axisLabel:{color:dim,formatter:(v)=>v>=1000?v/1000+"k":+v.toPrecision(3)+""}},{type:"value",min:0,max:1,show:false}],
+    series},{replaceMerge:["series"]});
+  const zoomed=!d.xv&&(from>card.lo+0.01||to<card.hi-0.01), b=card.box.querySelector(".reset");
+  b.hidden=!zoomed; if(zoomed)b.textContent=`✕ zoomed to ${X[Math.ceil(from)]}–${X[Math.floor(to)]}: show all`;
+}
+function nice(v){const p=Math.pow(10,Math.floor(Math.log10(v))); return [1,1.2,1.5,2,2.5,3,4,5,6,8,10].map(k=>k*p).find(k=>k>=v);}
+function tip(card,i){
+  const d=card.d, X=d.x||V.map(v=>v.v);
+  const rows=d.lines.map(l=>({l,r:l.rows[i]})).filter(q=>q.r).sort((a,b)=>b.r[4]-a.r[4]).map(({l,r})=>
+    `<div style="opacity:${isHot(card,l)?1:0.4};font-weight:${card.hot&&isHot(card,l)?600:400}"><span style="color:${card.colour(l.place)}">●</span> ${esc(l.place+(l.measure?", "+l.measure:""))}: <b>${fmt(r[4])}${d.unit}</b>${r.from?` <span class="dim">from ${r.from}</span>`:""}${r[5]&&!(d.xv&&r[4]>d.budget)?"":' <span class="bad">over budget</span>'}</div>`);
+  const marks=d.x?[]:MARKS.filter(m=>m.v===X[i]&&marked(m,d));
+  return `<div class="tip"><b>${d.x?esc(X[i])+(d.title?", "+esc(d.title):""):esc(X[i])+"   "+esc(V[i].date)}</b>${rows.join("")||'<div class="dim">not measured</div>'}${marks.map(m=>`<p>◇ ${esc(said(m))}</p>`).join("")}</div>`;
+}
+const light=(card,test)=>{card.hot=test; draw(card);};
+// Zooming: the wheel scales the range round the version under the mouse, eased over a few frames.
+function clamp(card,from,to){
+  const whole=card.hi-card.lo, span=Math.min(whole,Math.max(Math.min(3,whole),to-from));
+  from=Math.max(card.lo,Math.min(card.hi-span,from)); return [from,from+span];
+}
+function ease(card){
+  if(card.running)return; card.running=true;
+  const step=()=>{
+    if(!card.target){card.running=false;return;}
+    const [a,b]=card.target, f=card.from??card.lo, t=card.to??card.hi, done=Math.abs(a-f)+Math.abs(b-t)<0.03;
+    card.from=done?a:f+(a-f)*0.35; card.to=done?b:t+(b-t)*0.35; draw(card);
+    if(done){card.target=null;card.running=false;}else requestAnimationFrame(step);
   };
-  const draw=(card)=>{card.classList.toggle("wide",CHARTS[card.dataset.chart].wide);card.innerHTML=inside(card.dataset.chart);};
+  requestAnimationFrame(step);
+}
+function zoomable(card){
+  const dom=card.box.querySelector(".plot");
+  const at=(e)=>{const b=dom.getBoundingClientRect(); return [e.clientX-b.left,e.clientY-b.top];};
+  const versionAt=(p)=>card.chart.convertFromPixel({xAxisIndex:0},p[0]);
+  dom.addEventListener("wheel",(e)=>{
+    const p=at(e); if(card.d.xv||!card.chart.containPixel({gridIndex:0},p))return;
+    const [f,t]=card.target||[card.from??card.lo,card.to??card.hi];
+    // Nothing left to zoom out of: the page scrolls as usual.
+    if(e.deltaY>0&&f<=card.lo&&t>=card.hi)return;
+    e.preventDefault();
+    const k=Math.exp(e.deltaY*(e.deltaMode?0.05:0.0018)), a=Math.max(f,Math.min(t,versionAt(p)));
+    card.target=clamp(card,a-(a-f)*k,a+(t-a)*k); ease(card);
+  },{passive:false,capture:true});
   let drag=null;
-  document.addEventListener("pointerdown",(e)=>{const h=at(e); if(!h||e.target.tagName==="BUTTON"||e.button!==0)return; drag={...h,start:h.i,moved:false}; e.preventDefault();});
-  document.addEventListener("pointermove",(e)=>{
-    const h=at(e);
-    for(const line of document.querySelectorAll(".cross"))line.setAttribute("opacity","0");
-    if(!h){tip().style.display="none";return;}
-    const {g,p,i}=h, cross=h.svg.querySelector(".cross");
-    cross.setAttribute("x1",p.x(i)); cross.setAttribute("x2",p.x(i)); cross.setAttribute("opacity","0.35");
-    if(drag&&drag.id===h.id){
-      drag.moved=drag.moved||i!==drag.start; drag.end=i;
-      const pick=h.svg.querySelector(".pick"), a=p.x(Math.min(i,drag.start)), b=p.x(Math.max(i,drag.start));
-      pick.setAttribute("x",a); pick.setAttribute("width",b-a);
-    }
-    const v=g.span[i], lines=g.values.map((line,n)=>line[i]?`${g.sizes[n]?g.sizes[n]+":  ":""}${fmt(line[i][4])}${unit(g.metric)}${line[i][5]?"":"  over budget"}`:null).filter(Boolean);
-    const b=tip(); b.style.display="block";
-    b.textContent=[`${v.v}   ${v.date}`,...lines,...g.marks[i].map(said)].join("\n");
-    b.style.left=Math.min(e.clientX+14,innerWidth-360)+"px"; b.style.top=e.clientY+14+"px";
-  });
-  document.addEventListener("pointerup",(e)=>{
+  dom.addEventListener("pointerdown",(e)=>{if(!card.d.xv&&e.button===0&&e.pointerType==="mouse"&&card.chart.containPixel({gridIndex:0},at(e)))drag={x:e.clientX,from:card.from??card.lo,to:card.to??card.hi};});
+  window.addEventListener("pointermove",(e)=>{
     if(!drag)return;
-    const g=drag.g, card=drag.card;
-    if(drag.moved){g.from=Math.min(drag.start,drag.end); g.to=Math.max(drag.start,drag.end); g.wide=true;}
-    else g.wide=true;
-    drag=null; draw(card); card.scrollIntoView({block:"nearest"});
+    const move=(drag.x-e.clientX)*(drag.to-drag.from)/Math.max(1,dom.clientWidth-60);
+    card.target=null; [card.from,card.to]=clamp(card,drag.from+move,drag.to+move); draw(card);
   });
-  const reset=(card)=>{const g=CHARTS[card.dataset.chart]; g.from=0; g.to=g.span.length-1; g.wide=false; draw(card);};
-  document.addEventListener("click",(e)=>{if(e.target.tagName==="BUTTON"&&e.target.closest(".zoomable"))reset(e.target.closest(".zoomable"));});
-  document.addEventListener("dblclick",(e)=>{const card=e.target.closest(".zoomable"); if(card)reset(card);});
+  window.addEventListener("pointerup",()=>{drag=null;});
+  const reset=()=>{if(card.d.xv)return; card.target=[card.lo,card.hi]; ease(card);};
+  dom.addEventListener("dblclick",reset);
+  card.box.querySelector(".reset").onclick=reset;
 }
-// How much a graph has moved over the versions: the range of its most moving line, after each
-// point is replaced by the median of itself and its neighbours, so that one odd run does not
-// count. Numbers of a few milliseconds count for less.
-function change(aspect,scenario,metric){
-  const lines=new Map();
-  for(const v of V)for(const r of v.rows)if(r[0]===aspect&&r[1]===scenario&&r[3]===metric){if(!lines.has(r[2]))lines.set(r[2],[]);lines.get(r[2]).push(r[4]);}
-  let most=0;
-  for(const values of lines.values()){
-    if(values.length<2)continue;
-    const smooth=values.length<3?values:values.map((x,i)=>[values[Math.max(0,i-1)],x,values[Math.min(values.length-1,i+1)]].sort((a,b)=>a-b)[1]);
-    const low=Math.min(...smooth), high=Math.max(...smooth);
-    if(high>0)most=Math.max(most,(high-low)/high*Math.min(1,high/5));
-  }
-  return most;
+for(const [where,specs] of Object.entries(SPECS))for(const spec of specs){
+  const box=document.createElement("div"); box.className="card"+(where==="hero"?" hero":"");
+  const chips=spec.chips.filter(c=>c.options.length>1);
+  box.innerHTML=`<div class="top"><h3>${spec.title}</h3>${chips.map(c=>`<span class="chips" data-chip="${c.id}">${c.options.map(([v,t],i)=>`<button data-value="${esc(v)}" class="${i?"":"on"}">${esc(t)}</button>`).join("")}</span>`).join("")}<button class="reset" hidden></button></div><div class="note">${spec.note}</div><div class="legend"></div><div class="plot"></div><div class="missing"></div>`;
+  el(where).appendChild(box);
+  const card={spec,box,sel:Object.fromEntries(spec.chips.map(c=>[c.id,c.options.length?c.options[0][0]:""]))};
+  CHARTS.push(card);
 }
-// The cap on searches is not a history: its graphs run over the caps tried, from the latest run.
-function capChart(scenario,metric){
-  const points=last.rows.filter(r=>r[0]==="route cap"&&r[1]===scenario&&r[3]===metric).map(r=>({cap:+r[2],value:r[4]})).sort((a,b)=>a.cap-b.cap);
-  const W=360, Ht=170, L=40, R=16, T=8, B=22, top=Math.max(...points.map(p=>p.value),0.001)*1.1;
-  const x=(i)=>L+i*(W-L-R)/Math.max(1,points.length-1), y=(v)=>Ht-B-v/top*(Ht-B-T);
-  let s=`<svg viewBox="0 0 ${W} ${Ht}" width="100%">`;
-  for(const f of [0,0.5,1]){const v=top*f;s+=`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${L-4}" y="${y(v)+4}" text-anchor="end">${fmt(v)}</text>`;}
-  s+=`<polyline fill="none" stroke="var(--s1)" stroke-width="2" points="${points.map((p,i)=>x(i)+","+y(p.value)).join(" ")}"/>`;
-  points.forEach((p,i)=>{const name=p.cap>=10000?"none":p.cap;s+=`<text x="${x(i)}" y="${Ht-6}" text-anchor="middle">${name}</text><circle cx="${x(i)}" cy="${y(p.value)}" r="3.5" fill="var(--s1)" stroke="var(--card)"/><circle cx="${x(i)}" cy="${y(p.value)}" r="9" fill="transparent" data-tip="cap ${name}:  ${fmt(p.value)}${unit(metric)}"/>`;});
-  return `<div class="card"><b>${scenario}</b> <span class="dim">${NAMES[metric]}</span>${s}</svg></div>`;
+for(const card of CHARTS){
+  card.chart=echarts.init(card.box.querySelector(".plot"),null,{renderer:"canvas"});
+  build(card); zoomable(card);
+  card.box.addEventListener("click",(e)=>{
+    const b=e.target.closest(".chips button"); if(!b)return;
+    for(const o of b.parentNode.children)o.classList.toggle("on",o===b);
+    card.sel[b.parentNode.dataset.chip]=b.dataset.value; build(card);
+  });
+  const legend=card.box.querySelector(".legend");
+  legend.addEventListener("mouseover",(e)=>{const s=e.target.closest("span[data-place],span[data-measure]"); if(!s)return;
+    light(card,s.dataset.place!==undefined?(l)=>l.place===s.dataset.place:(l)=>l.measure===s.dataset.measure);});
+  legend.addEventListener("mouseout",()=>light(card,null));
+  card.chart.on("mouseover",(e)=>{if(e.componentType!=="series")return; const l=card.d.lines[e.seriesIndex]; if(l)light(card,(q)=>q===l);});
+  card.chart.on("mouseout",(e)=>{if(e.componentType==="series")light(card,null);});
 }
-// A section per part, each with its graphs from most to least changed; the first six in sight.
-{
-  const SHOWN=6;
-  const sections=uniq(all.map(r=>r[0])).map(aspect=>{
-    const cases=uniq(all.filter(r=>r[0]===aspect).map(r=>r[1]+"|"+r[3])).map(c=>{const [scenario,metric]=c.split("|");return{scenario,metric,score:change(aspect,scenario,metric)};});
-    if(aspect==="route cap"){
-      const now=cases.filter(c=>last.rows.some(r=>r[0]===aspect&&r[1]===c.scenario&&r[3]===c.metric));
-      return{aspect,score:2,cards:now.map(c=>capChart(c.scenario,c.metric))};
-    }
-    cases.sort((a,b)=>b.score-a.score);
-    return{aspect,score:cases.length?cases[0].score:0,cards:cases.map(c=>chart(c.scenario,aspect,c.metric))};
-  }).filter(g=>g.cards.length&&g.aspect!=="compare"&&g.aspect!=="big bomb").sort((a,b)=>b.score-a.score);
-  const show=(g)=>`<h3>${TITLE[g.aspect]||g.aspect}</h3><div class="dim">${NOTE[g.aspect]||""}</div><div class="grid" style="margin-top:8px">${g.cards.slice(0,SHOWN).join("")}</div>`+(g.cards.length>SHOWN?`<details><summary>${g.cards.length-SHOWN} more, which changed less</summary><div class="grid">${g.cards.slice(SHOWN).join("")}</div></details>`:"");
-  el("charts").innerHTML=[["Headless",sections.filter(g=>g.aspect!=="window"&&g.aspect!=="compare")],["With window",sections.filter(g=>g.aspect==="window")]]
-    .map(([name,list])=>`<h2>${name}</h2>`+list.map(show).join("")).join("");
+addEventListener("resize",()=>CHARTS.forEach(c=>c.chart.resize()));
+// The two switches over the headless graphs.
+for(const bar of ["view","size"])el(bar).addEventListener("click",(e)=>{
+  const b=e.target.closest("button"); if(!b)return;
+  for(const o of b.parentNode.children)o.classList.toggle("on",o===b);
+  G[bar]=b.dataset.value; showView();
+});
+function showView(){
+  el("core").hidden=G.view!=="test"; el("levels").hidden=G.view!=="level";
+  el("viewnote").textContent=G.view==="level"?"Levels A to C and the tutorials are only in “Everything together”, above.":"";
+  for(const c of CHARTS)if(c.box.parentNode===el(G.view==="test"?"core":"levels")){build(c);c.chart.resize();}
 }
-// The big blast on top: one fixed case, run by run.
-{
-  const rows=last.rows.filter(r=>r[0]==="big bomb");
-  const METRICS=["tick_worst_ms","frame_worst_ms","cpu_avg_core","cpu_max_core","last_up_s"];
-  const cards=METRICS.flatMap(m=>["headless","map only"].filter(s=>rows.some(r=>r[1]===s&&r[3]===m)).map(s=>chart(s,"big bomb",m)));
-  el("bomb").innerHTML=rows.length?`<h2>Big bomb: 1,000 entities at normal speed</h2><div class="dim">One blast over nearly the whole map after 5 s, on the same random layout every run. Headless, and in a window with the map only. "Last one up" is the time until nobody still alive lies where the blast threw them.</div><div class="grid" style="margin-top:8px">${cards.join("")}</div>`:"";
-}
-// The headless sim first: what a run without a window is good for, and how the window compares.
-{
-  const value=(v,aspect,scenario,size,metric)=>{const r=v.rows.find(q=>q[0]===aspect&&q[1]===scenario&&(size===null||q[2]===size)&&q[3]===metric);return r?r[4]:null;};
-  const headless=(v,metric,size="1000")=>value(v,"compare","headless",size,metric);
-  // The change since the last run that has the same number.
-  const since=(get,metric)=>{
-    const now=get(last); if(now===null)return "";
-    for(let i=V.length-2;i>=0;i--){const was=get(V[i]); if(was!==null&&was>0){const d=(now-was)/was*100;
-      return Math.abs(d)<0.5?`<span class="dim">as in ${V[i].v}</span>`:`<span class="${better(metric,d)?"good":"bad"}">${d>0?"▲ +":"▼ "}${Math.round(d)}%</span> <span class="dim">since ${V[i].v}</span>`;}}
-    return '<span class="dim">first run that measures it</span>';
-  };
-  const tile=(title,value,note,change)=>`<div class="card tile"><div class="title">${title}</div><div class="value">${value}</div><div class="dim">${note}</div><div>${change}</div></div>`;
-  const number=(title,metric,show,note)=>{const now=headless(last,metric); return now===null?"":tile(title,show(now),note(now),since(v=>headless(v,metric),metric));};
-  const core=(r)=>r[3]==="worst_ms"&&["everything together","cascade","cascade with paths","replanning","compare"].includes(r[0])&&(r[0]!=="compare"||r[1]==="headless");
-  const slowest=(v)=>v.rows.filter(core).reduce((a,r)=>!a||r[4]>a[4]?r:a,null);
-  const held=(v)=>{const sizes=uniq(v.rows.filter(core).map(r=>+r[2]||0)).filter(Boolean).sort((a,b)=>a-b);
-    return sizes.filter(n=>v.rows.filter(r=>core(r)&&+r[2]===n&&r[1]==="open ground").every(r=>r[4]<=33.3)&&v.rows.some(r=>core(r)&&+r[2]===n&&r[1]==="open ground")).pop()||null;};
-  const slow=slowest(last), most=held(last);
-  const tiles=[
-    number("Worst tick, 1,000","worst_ms",x=>fmt(x)+" ms",x=>`of a budget of 33.3 ms: ${Math.round(x/33.3*100)}% used. Average ${fmt(headless(last,"avg_ms"))} ms.`),
-    number("Faster than real time, 1,000","x_realtime",x=>Math.round(x).toLocaleString()+"×",()=>"running as fast as it goes"),
-    number("CPU at normal speed, 1,000","cpu_avg_core",x=>fmt(x)+"% of a core",()=>`${fmt(headless(last,"cpu_avg_all"))}% of the whole CPU. Maximum ${fmt(headless(last,"cpu_max_core"))}% of a core.`),
-    number("Memory, 1,000","memory_mb",x=>fmt(x)+" MB",()=>"the whole process, at its largest"),
-    slow?tile("Slowest headless test",fmt(slow[4])+" ms",`worst tick: ${slow[0]}, ${slow[1]}${slow[2]?", "+slow[2]:""}`,since(v=>{const r=slowest(v);return r?r[4]:null;},"worst_ms")):"",
-    most?tile("Largest that holds, open ground",most.toLocaleString(),"entities, of the sizes tried",""):"",
-  ].join("");
-  const MODES=["headless","map only","with panels"], SIZES=uniq(last.rows.filter(r=>r[0]==="compare").map(r=>r[2])).sort((a,b)=>a-b);
-  const columns=[["avg_ms","Average (ms)"],["worst_ms","Worst (ms)"],["x_realtime","Faster than real time"],["cpu_avg_core","CPU avg, % core"],["cpu_max_core","CPU max, % core"],["cpu_avg_all","CPU avg, % all"],["cpu_max_all","CPU max, % all"],["memory_mb","Memory (MB)"]];
-  const rows=SIZES.map(size=>MODES.map(mode=>`<tr><td>${Number(size).toLocaleString()}</td><td>${mode}</td>${columns.map(([m])=>{const x=value(last,"compare",mode,size,m);return `<td class="n">${x===null?"":fmt(x)}</td>`;}).join("")}</tr>`).join("")).join("");
-  el("key").innerHTML=tiles?`<h2>Headless: the key numbers</h2><div class="tiles">${tiles}</div><h3>Headless against a window</h3><div class="dim">${NOTE.compare}</div><div class="card" style="margin-top:8px;overflow-x:auto"><table style="font-size:15px"><tr><th>Entities</th><th>How</th>${columns.map(([,t])=>`<th class="n">${t}</th>`).join("")}</tr>${rows}</table></div>`:"";
-}
-document.addEventListener("mousemove",(e)=>{if(e.target.closest&&e.target.closest(".zoomable"))return;const t=e.target.dataset&&e.target.dataset.tip,b=el("tip");b.style.display=t?"block":"none";if(t){b.textContent=t;b.style.left=Math.min(e.clientX+12,innerWidth-360)+"px";b.style.top=e.clientY+12+"px";}});
-el("marks").innerHTML=MARKS.map(m=>`<div>${said(m)}</div>`).join("");
+matchMedia("(prefers-color-scheme:dark)").addEventListener("change",()=>CHARTS.forEach(build));
+el("marks").innerHTML=MARKS.map(m=>`<div>${esc(said(m))}</div>`).join("");
 el("table").innerHTML=`<table><tr><th>Case</th><th class="n">Value</th><th></th></tr>${last.rows.map(r=>`<tr><td>${label(r)}</td><td class="n">${fmt(r[4])}</td><td class="${r[5]?"":"bad"}">${r[5]?"":"▲ over budget"}</td></tr>`).join("")}</table>`;
 </script></body></html>

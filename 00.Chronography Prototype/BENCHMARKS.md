@@ -4014,10 +4014,6 @@ data;compare;headless;1000;avg_ms;0.076
 data;compare;headless;1000;worst_ms;2.318
 data;compare;headless;1000;x_realtime;438.198
 data;compare;headless;1000;memory_mb;80.925
-data;compare;headless;1000;cpu_avg_core;48.312
-data;compare;headless;1000;cpu_max_core;48.312
-data;compare;headless;1000;cpu_avg_all;4.026
-data;compare;headless;1000;cpu_max_all;4.026
 data;compare;map only;1000;avg_ms;1.670
 data;compare;map only;1000;worst_ms;6.850
 data;compare;map only;1000;memory_mb;136.900
@@ -4041,10 +4037,6 @@ data;compare;headless;2000;avg_ms;0.170
 data;compare;headless;2000;worst_ms;2.881
 data;compare;headless;2000;x_realtime;196.542
 data;compare;headless;2000;memory_mb;128.008
-data;compare;headless;2000;cpu_avg_core;65.617
-data;compare;headless;2000;cpu_max_core;65.617
-data;compare;headless;2000;cpu_avg_all;5.468
-data;compare;headless;2000;cpu_max_all;5.468
 data;compare;map only;2000;avg_ms;2.650
 data;compare;map only;2000;worst_ms;6.670
 data;compare;map only;2000;memory_mb;180.100
@@ -4234,10 +4226,6 @@ data;compare;headless;1000;avg_ms;0.083
 data;compare;headless;1000;worst_ms;2.595
 data;compare;headless;1000;x_realtime;401.304
 data;compare;headless;1000;memory_mb;81.043
-data;compare;headless;1000;cpu_avg_core;48.328
-data;compare;headless;1000;cpu_max_core;48.328
-data;compare;headless;1000;cpu_avg_all;4.027
-data;compare;headless;1000;cpu_max_all;4.027
 data;compare;map only;1000;avg_ms;1.660
 data;compare;map only;1000;worst_ms;15.220
 data;compare;map only;1000;memory_mb;137.100
@@ -4261,10 +4249,6 @@ data;compare;headless;2000;avg_ms;0.177
 data;compare;headless;2000;worst_ms;2.919
 data;compare;headless;2000;x_realtime;188.441
 data;compare;headless;2000;memory_mb;127.828
-data;compare;headless;2000;cpu_avg_core;66.303
-data;compare;headless;2000;cpu_max_core;66.303
-data;compare;headless;2000;cpu_avg_all;5.525
-data;compare;headless;2000;cpu_max_all;5.525
 data;compare;map only;2000;avg_ms;3.060
 data;compare;map only;2000;worst_ms;8.160
 data;compare;map only;2000;memory_mb;179.100
@@ -4281,4 +4265,27 @@ data;compare;with panels;2000;cpu_avg_all;2.392
 data;compare;with panels;2000;cpu_max_all;2.950
 data;skip;map view;2000;skip_avg_ms;58.790
 data;skip;map view;2000;skip_worst_ms;144.500
+```
+
+## 0.52, 2027-01-02 16:24, AMD Ryzen 5 1600 Six-Core Processor
+```
+data;big bomb;headless;1000;tick_worst_ms;2.234
+data;big bomb;headless;1000;cpu_avg_core;1.250
+data;big bomb;headless;1000;cpu_max_core;12.493
+data;big bomb;headless;1000;last_up_s;4.367
+data;big bomb;map only;1000;tick_worst_ms;1.758
+data;big bomb;map only;1000;frame_worst_ms;9.910
+data;big bomb;map only;1000;cpu_avg_core;32.700
+data;big bomb;map only;1000;cpu_max_core;47.700
+data;skip;headless;1000;skip_avg_ms;11.203
+data;skip;headless;1000;skip_worst_ms;52.928
+headless on the map in the settings, 1000 entities
+data;compare;headless;1000;avg_ms;0.078
+data;compare;headless;1000;worst_ms;2.296
+data;compare;headless;1000;x_realtime;429.165
+data;compare;headless;1000;memory_mb;80.802
+data;compare;headless;1000;cpu_avg_core;1.015
+data;compare;headless;1000;cpu_max_core;11.982
+data;compare;headless;1000;cpu_avg_all;0.085
+data;compare;headless;1000;cpu_max_all;0.998
 ```

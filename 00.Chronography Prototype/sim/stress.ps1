@@ -1,6 +1,11 @@
-# The stress benchmark: builds the Release version, runs the hardest cases and adds the result
-# to ../BENCHMARKS.md under the version. Run it once for every build that is handed over.
-#   powershell -File sim\stress.ps1
+# The stress benchmark: builds the Release version, runs the cases and adds the result to
+# ../BENCHMARKS.md under the version.
+#   powershell -File sim\stress.ps1           the full run, about 19 minutes: every fifth version
+#   powershell -File sim\stress.ps1 -Short    the key numbers at 1,000, a minute or two: every other
+#                                             build; run the full one if they are clearly slower
+# Whether a loop replays exactly is the tests' business (sim_tests), headless and at full speed.
+# What runs here at normal speed does so to measure the CPU use of normal play, which a faster
+# run cannot.
 # People move by the stress routine (back and forth all the time), not a daily schedule.
 # The viewer cases open a window for a few seconds each, showing only the map under a label that
 # says a benchmark is running; leave it alone. Runs with the side panels are placed off screen.
@@ -10,7 +15,8 @@
 # the course buckles since 0.11, and a random layout at 3,000.
 # The window buckles at 5,000 and up with every path drawn since 0.29 (paths from the start of the loop),
 # so it is tried at 2,000 there; the core still at 10,000.
-param([int[]]$Sizes = @(1000, 10000), [int[]]$MapSizes = @(1000, 2000), [int[]]$ViewerSizes = @(1000, 2000))
+param([int[]]$Sizes = @(1000, 10000), [int[]]$MapSizes = @(1000, 2000), [int[]]$ViewerSizes = @(1000, 2000),
+    [switch]$Short)
 
 $ErrorActionPreference = 'Stop'
 $sim = $PSScriptRoot
@@ -23,12 +29,16 @@ if ($LASTEXITCODE) { throw 'The build failed.' }
 
 $lines = @()
 $buckled = @()
-$core = @(& "$sim\build\Release\sim_bench.exe" --stress @Sizes)
+if ($Short) { $ViewerSizes = @(1000) }
+$core = @()
+if (-not $Short) {
+$core += @(& "$sim\build\Release\sim_bench.exe" --stress @Sizes)
 $core += @(& "$sim\build\Release\sim_bench.exe" --stress-map @MapSizes)
 $core += @(& "$sim\build\Release\sim_bench.exe" --stress-random @MapSizes)
 $core += @(& "$sim\build\Release\sim_bench.exe" --stress-levels "$sim\data\levels" 1000 2000)
 # And the parts on their own: path finding, a blast that changes everyone's day, replanning.
 $core += @(& "$sim\build\Release\sim_bench.exe" --suite "$sim\data\levels")
+}
 $lines += $core
 $buckled += $core | Where-Object { $_ -match 'BUCKLES' }
 # A blast or a morning after that takes a tick over its budget counts too.
@@ -42,6 +52,7 @@ $env:SDL_WINDOW_ACTIVATE_WHEN_SHOWN = '0'
 $cases = @($ViewerSizes | ForEach-Object { , @($_, 0) }) + @($MapSizes | ForEach-Object { , @($_, 2); , @($_, 1000) })
 # The levels as written; they are numbered after the four maps.
 $cases += @(5, 6, 7, 11 | ForEach-Object { , @(200, $_) })
+if ($Short) { $cases = @() }
 foreach ($case in $cases) {
     $size, $map = $case
     $where = if ($map -eq 2) { 'obstacle course' } elseif ($map -eq 1000) { 'random layout' } elseif ($map) {
@@ -94,6 +105,7 @@ foreach ($size in $ViewerSizes) {
     # Twice over: the settings are written back by the viewer, so they are kept for both.
     Copy-Item "$settings\settings.json" "$settings\compare.json" -Force
     $lines += @(& "$sim\build\Release\sim_bench.exe" --headless "$settings\compare.json")
+    if ($Short) { continue }  # the headless numbers are enough
     foreach ($mode in @(@{ name = 'map only'; flag = '--map-only' }, @{ name = 'with panels'; flag = '--panels-hidden' })) {
         Copy-Item "$settings\compare.json" "$settings\settings.json" -Force
         $fast = Invoke-Viewer @('--demo', '1', '--frames', '600', '--fixed-step', '1', $mode.flag, '1')

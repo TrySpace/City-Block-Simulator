@@ -38,4 +38,5 @@ window.BOOKMARKS = [
   { v: "0.49", kind: "new feature", text: "A line for each Echo under the time bar, with where it was done; click to follow it. Walls stop you everywhere, and zooming with long paths is smooth." },
   { v: "0.50", kind: "benchmark", text: "Skipping in the timeline is measured, headless and in a window." },
   { v: "0.51", kind: "new feature", text: "Autoplay toggle, Selected panel, fixed Inspect panel, Entities list in Dynamic and Fixed, auto zoom off." },
+  { v: "0.52", kind: "benchmark", text: "Full run every fifth version, a short one between; headless CPU use measured rightly again (0.50 and 0.51 were wrong and are left out)." },
 ];

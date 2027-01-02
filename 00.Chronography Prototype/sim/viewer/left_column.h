@@ -394,7 +394,7 @@ std::string statusText(const sim::Simulation& sim, std::size_t i) {
 void entityList(const sim::Simulation& sim, ListView& view, const Filter& picked,
                 std::optional<std::size_t>& selected, std::optional<std::size_t>& object, int& site,
                 std::optional<std::size_t>& hovered, float height, std::optional<std::size_t>& echo) {
-    beginPanel("Entities", 0, kListWidth, listHeight(height), legendHeight(height));
+    beginPanel("Entity table", 0, kListWidth, listHeight(height), legendHeight(height));
 
     // A new pick in the legend brings up the Selection tab; dropping the last goes back.
     std::optional<bool> show;

@@ -362,6 +362,7 @@ Snapshots grow faster than the time played, because hurt and dead entities pile 
 
 ## Benchmarks (0.50)
 - Skipping in the timeline: after half a minute of play, to the start, on, to the middle, a minute ahead and back (`viewer/demo.h`). Headless in `sim_bench --headless`; in a window with the map only by `--skip-sweep 1`, timing each skip with the drawing of where it got to.
+- Since 0.52 the full run is every fifth version and `stress.ps1 -Short` the rest; graphs leave gaps, and sections needing everything show the last full run.
 - The graphs in `benchmarks/report.html`: pointing shows the version, its numbers and bookmarks; dragging zooms in on versions, a click makes one wide, double click or "all versions" goes back.
 
 ## Selecting (0.51)

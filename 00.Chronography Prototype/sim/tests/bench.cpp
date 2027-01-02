@@ -452,6 +452,8 @@ void headless(const std::filesystem::path& settings, const char* scenario) {
     const auto put = [&](const char* metric, double value) {
         data("compare", "headless", config.entityCount, metric, value);
     };
+    // Read now: what comes next runs flat out and is not normal play.
+    const double cpuAverage = cpu.average(), cpuMaximum = cpu.maximum();
     // Skipping about the timeline, as the window does it in its own run.
     double skipped = 0, longest = 0;
     {
@@ -479,10 +481,10 @@ void headless(const std::filesystem::path& settings, const char* scenario) {
     put("worst_ms", worst);
     put("x_realtime", 1000.0 * kTicks / sim::kTicksPerSecond / total);
     put("memory_mb", viewer::peakMemoryMb());
-    put("cpu_avg_core", cpu.average());
-    put("cpu_max_core", cpu.maximum());
-    put("cpu_avg_all", cpu.average() / viewer::processors());
-    put("cpu_max_all", cpu.maximum() / viewer::processors());
+    put("cpu_avg_core", cpuAverage);
+    put("cpu_max_core", cpuMaximum);
+    put("cpu_avg_all", cpuAverage / viewer::processors());
+    put("cpu_max_all", cpuMaximum / viewer::processors());
 }
 
 // One blast over nearly everything, at normal speed: the worst tick, the CPU asked for, and
