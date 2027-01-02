@@ -32,7 +32,7 @@ struct Counts {
     std::vector<int> types;                  // including everything under the type
     std::vector<std::vector<int>> variants;  // per type
     int condition[3] = {};
-    int state[10] = {};
+    int state[12] = {};
     int mood[4] = {};
     int activity[sim::kActivityCount] = {};
 };
@@ -131,7 +131,7 @@ public:
         static constexpr sim::EntityState kBehaviour[] = {
             sim::EntityState::Neutral, sim::EntityState::Returning, sim::EntityState::SeekingCare,
             sim::EntityState::Resting, sim::EntityState::CallingAmbulance, sim::EntityState::CallingFriend,
-            sim::EntityState::GoingHome};
+            sim::EntityState::GoingHome, sim::EntityState::Possessed, sim::EntityState::Confused};
         const auto any = [&](By by, int value, int count) {
             const Pick pick{by, value};
             return !outOfReach(types, filter, pick) && (count > 0 || !hidden() || filter.has(pick));

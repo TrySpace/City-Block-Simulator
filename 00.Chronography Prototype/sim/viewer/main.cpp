@@ -243,6 +243,8 @@ int run(const Options& options) {
     Uint64 chargeStart = 0;  // when the right button went down on the map, 0 = not charging
     sim::Vec3i chargeAt;
     bool rockKey = false;  // a rock is to be dropped or picked up under the pointer
+    bool bodyKey = false;  // the nearest body is to be taken, or the one you are in left
+    bool wasInBody = false;
     Camera camera;
     camera.zoom = options.zoom;
     camera.clamp();
@@ -360,6 +362,10 @@ int run(const Options& options) {
                 !ImGui::GetIO().WantTextInput) {
                 rockKey = true;
             }
+            if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_E && !event.key.repeat &&
+                !ImGui::GetIO().WantTextInput) {
+                bodyKey = true;
+            }
             if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_C && !event.key.repeat &&
                 !ImGui::GetIO().WantTextInput) {
                 followPlayer = !followPlayer;
@@ -414,7 +420,7 @@ int run(const Options& options) {
             active.playerSpeed * 100 / static_cast<int>(sim::kTicksPerSecond) * (sprint ? 2 : 1);
         const bool speedChanged = step != sentStep && move != std::pair{0, 0};
         if (!paused && (move != sentMove || speedChanged)) {
-            simulation->queue(sim::Command::move(move.first, move.second, step));
+            simulation->queue(sim::Command::move(move.first, move.second, step, sprint));
             sentMove = move;
             sentStep = step;
         }
@@ -506,6 +512,14 @@ int run(const Options& options) {
             if (dragX != 0 || dragY != 0) follow = followPlayer = false;
             view = fit();
         }
+        // Going into a body brings the camera close and keeps it on you.
+        const bool inBody = you(*simulation).body != sim::kNoBody;
+        if (inBody && !wasInBody) {
+            followPlayer = true;
+            camera.zoom = std::max(camera.zoom, 6.0f);
+            camera.clamp();
+        }
+        wasInBody = inBody;
         if (follow && selected && *selected < simulation->entities().size()) {
             const float mapMm = static_cast<float>(simulation->config().mapSizeMetres) * 1000.0f;
             const sim::Vec3i p = simulation->positions()[*selected];
@@ -560,6 +574,18 @@ int run(const Options& options) {
             }
             lastClickX = clickX;
             lastClickY = clickY;
+            // From close by, a click on something also takes you into it.
+            if (pick && pick->entity && canPossess(*simulation, static_cast<std::size_t>(pick->index))) {
+                simulation->queue(sim::Command::possess(static_cast<std::uint32_t>(pick->index)));
+            }
+        }
+        if (bodyKey) {
+            bodyKey = false;
+            if (you(*simulation).body != sim::kNoBody) {
+                simulation->queue(sim::Command::leave());
+            } else if (const auto near = nearestBody(*simulation)) {
+                simulation->queue(sim::Command::possess(static_cast<std::uint32_t>(*near)));
+            }
         }
         // A rock under the pointer: dropped, or the one there picked up.
         if (rockKey) {

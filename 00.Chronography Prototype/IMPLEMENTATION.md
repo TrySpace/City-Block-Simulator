@@ -216,6 +216,16 @@ Rocks (`core/src/obstacles.cpp`):
 - With rocks about, a rift check has to play to the end of the loop, not only to the last action.
 - Not covered: way-finding does not know about rocks, so people brush round them rather than take another street, and a rock in a doorway only pushes them to its rim.
 
+## Possession
+First version (`core/src/possession.cpp`), following stage seven of `PLAN 0.md`.
+
+- Click someone within 3 m of you, or press E for the nearest, to possess them; E again leaves. Possessing and leaving are recorded like any doing, so Echoes do them again, they can open a rift, and they are resolved the same way.
+- Which types can be taken over is `possessable` in `types.json`: people, and dogs, deer and bears. Small creatures come later.
+- A body walks at its own type's pace, Shift for its quickest, and not into water or through the walls of buildings you walk into. Houses that are solid to the way-finding can be walked in and out of anywhere.
+- Left, it stands confused for 3 s, then goes back to its day, running to catch up.
+- A blast that knocks it down throws you out. The camera comes close and follows you on possessing.
+- Not yet: your ethereal self still passes through walls; no stairs while in a body; objects and haunting; areas where you are not allowed to be, and people noticing; energy cost and unlocking.
+
 ## Checksums
 - State checksum: FNV-style hash of tick, entities and players.
 - Loop checksum: entities hashed on every tick of a loop. A loop without new interference must match the previous one, and every Echo must walk its recorded path; the viewer counts mismatches.

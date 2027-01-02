@@ -30,4 +30,5 @@ window.BOOKMARKS = [
   { v: "0.41", kind: "new feature", text: "Time rifts are spotted. New benchmark: how long saying so takes, by loop length." },
   { v: "0.42", kind: "new feature", text: "Time rifts can be resolved by being the Echo." },
   { v: "0.43", kind: "new feature", text: "Rocks that can be dropped in the way, with rifts for an Echo that cannot get past." },
+  { v: "0.44", kind: "new feature", text: "Possession of people and large animals, first version." },
 ];

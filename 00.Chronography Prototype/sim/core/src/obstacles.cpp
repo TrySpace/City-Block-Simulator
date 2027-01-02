@@ -35,6 +35,10 @@ void Simulation::slideRound(std::size_t index) {
 
 // Stopped at the rim. Whoever it was dropped on can still step out.
 void Simulation::walkAvatar(Avatar& avatar) {
+    if (avatar.body != kNoBody) {
+        walkBody(avatar);
+        return;
+    }
     const Vec3i before = avatar.position;
     walk(config_, avatar);
     if (!obstacles_.empty() && obstructed(avatar.position) && !obstructed(before)) avatar.position = before;

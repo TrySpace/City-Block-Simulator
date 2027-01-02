@@ -41,12 +41,17 @@ struct Track {
     std::vector<Vec3i> walked;          // where it got to, every kWalkSample ticks, as first played
 };
 
+inline constexpr std::uint32_t kNoBody = 0xFFFFFFFF;
+inline constexpr std::int32_t kPossessReach = 3'000;  // how close you have to be, mm
+
 // The body of one version of the player while a loop runs.
 struct Avatar {
     Vec3i position;
     std::int8_t moveX = 0, moveY = 0;
     std::uint16_t speed = kPlayerStep;  // mm per tick, set by the Move command
     std::uint64_t pathHash = 0;
+    std::uint32_t body = kNoBody;  // the entity it is in
+    bool sprint = false;
 };
 
 // Where every version of the player starts: the middle of the map.

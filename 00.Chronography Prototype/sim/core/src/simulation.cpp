@@ -301,8 +301,9 @@ void Simulation::load(std::vector<Track> echoes, Track live, std::uint32_t loops
     live_ = std::move(live);
     // With rocks about, only playing a track says where it goes.
     const auto drops = [](const Track& track) {
-        return std::any_of(track.commands.begin(), track.commands.end(),
-                           [](const Command& c) { return c.type == CommandType::Drop; });
+        return std::any_of(track.commands.begin(), track.commands.end(), [](const Command& c) {
+            return c.type == CommandType::Drop || c.type == CommandType::Possess;
+        });
     };
     const bool rocks = std::any_of(echoes_.begin(), echoes_.end(), drops) || drops(live_);
     for (Track& track : echoes_) {
@@ -488,6 +489,11 @@ void Simulation::restore(const Snapshot& snapshot) {
     }
     if (!obstacles_.empty()) {
         for (std::size_t i = 0; i < entities_.size(); ++i) slideRound(i);
+    }
+    for (const Avatar& avatar : avatars_) {
+        if (avatar.body != kNoBody && entities_[avatar.body].state == EntityState::Possessed) {
+            positions_[avatar.body] = avatar.position;
+        }
     }
     for (std::size_t t = 0; t < next_.size(); ++t) {
         const auto& log = (t < echoes_.size() ? echoes_[t] : live_).commands;

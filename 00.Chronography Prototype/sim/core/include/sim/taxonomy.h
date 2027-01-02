@@ -36,6 +36,7 @@ struct TypeInfo {
     std::uint8_t layer = 3;  // of the ground: 0 landscape, 1 water, 2 surfaces, 3 what stands on them
     bool fixed = false;  // an object too heavy or bolted down to be thrown
     bool climb = false;  // stairs or a lift: a way from one floor to the next
+    bool possessable = false;  // you can take it over
     std::int32_t slowest = 0, fastest = 0, catchUp = 100;  // mm per tick
     Movement movement = Movement::None;
     Role role = Role::None;

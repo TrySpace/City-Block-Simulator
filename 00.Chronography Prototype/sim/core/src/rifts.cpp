@@ -114,6 +114,14 @@ std::optional<std::uint32_t> Simulation::tryReturn() {
         if (due && !action.met) return std::nullopt;
     }
     const Vec3i there = walkedAt(config_, r.original, tick_);
+    std::uint32_t body = kNoBody;  // the one it was in by now
+    for (const ActionResult& result : r.original.results) {
+        const Command& c = r.original.commands[result.command];
+        if (c.tick > tick_ || !result.done) continue;
+        if (c.type == CommandType::Possess) body = static_cast<std::uint32_t>(c.a);
+        if (c.type == CommandType::Leave) body = kNoBody;
+    }
+    if (avatars_[r.track].body != body) return std::nullopt;
     if (distance(avatars_[r.track].position, there) > kSameSpot) return std::nullopt;
 
     // The redone track: what you did up to now, a step back onto the old way, and the rest of it.

@@ -218,7 +218,10 @@ private:
     void takeSnapshot();
     void finishLoop();
     void apply(std::size_t track, std::size_t command);
-    ActionResult act(const Command&);  // does it to the world
+    ActionResult act(std::size_t track, const Command&);  // does it to the world
+    ActionResult possess(Avatar& avatar, std::uint32_t id);  // possession.cpp, as are the next two
+    bool leaveBody(Avatar& avatar);
+    void walkBody(Avatar& avatar);
     void judge(std::size_t track, std::uint32_t command, ActionResult result);  // rifts.cpp
     void forgetFuture(std::uint32_t from);
     bool obstructed(const Vec3i& at) const;  // obstacles.cpp, as are the next ones

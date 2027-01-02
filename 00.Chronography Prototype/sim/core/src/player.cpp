@@ -16,6 +16,7 @@ void steer(Avatar& avatar, const Command& command) {
     }
     avatar.moveX = command.moveX;
     avatar.moveY = command.moveY;
+    avatar.sprint = command.b != 0;
     avatar.speed = static_cast<std::uint16_t>(
         command.a <= 0 ? kPlayerStep : std::min(command.a, kMaxPlayerStep));
 }

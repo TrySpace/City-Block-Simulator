@@ -6,11 +6,43 @@
 
 namespace {
 
+// The version of the player the keys move: the present one, or the Echo being resolved.
+const sim::Avatar& you(const sim::Simulation& sim) {
+    const sim::Resolution* redo = sim.resolving();
+    return sim.avatars()[redo ? redo->track : sim.avatars().size() - 1];
+}
+
+// Close enough, of a kind that can be taken over, and in a state to be.
+bool canPossess(const sim::Simulation& sim, std::size_t index) {
+    const sim::Entity& entity = sim.entities()[index];
+    const sim::Vec3i at = sim.positions()[index], from = you(sim).position;
+    return sim.types()[entity.type].possessable && entity.condition != sim::Condition::Dead &&
+           entity.state != sim::EntityState::Possessed && entity.state != sim::EntityState::Held &&
+           entity.state != sim::EntityState::Knocked && sim::floorOf(at) == sim::floorOf(from) &&
+           sim::distance(at, {from.x, from.y, at.z}) <= sim::kPossessReach;
+}
+
+std::optional<std::size_t> nearestBody(const sim::Simulation& sim) {
+    std::optional<std::size_t> best;
+    std::int64_t nearest = sim::kPossessReach;
+    for (std::size_t i = 0; i < sim.entities().size(); ++i) {
+        if (!canPossess(sim, i)) continue;
+        const std::int64_t away = sim::distance(sim.positions()[i], you(sim).position);
+        if (away <= nearest) nearest = away, best = i;
+    }
+    return best;
+}
+
 // What an action of an Echo is, in words.
 std::string echoAction(const sim::Simulation& sim, const sim::Command& command, std::uint32_t track) {
     const std::string echo = "Echo " + std::to_string(track + 1);
     if (command.type == sim::CommandType::Explode) return echo + "'s blast";
     if (command.type == sim::CommandType::Drop) return echo + "'s rock";
+    if (command.type == sim::CommandType::Leave) return echo + "'s leaving of a body";
+    if (command.type == sim::CommandType::Possess) {
+        const auto body = static_cast<std::size_t>(command.a);
+        return echo + "'s possession of " + (body < sim.entities().size() ? sim.nameOf(body) : std::string("someone"));
+    }
     if (command.type == sim::CommandType::Lift) return echo + "'s picking up of a rock";
     const auto whom = static_cast<std::size_t>(command.a);
     return echo + (command.type == sim::CommandType::Hold ? "'s hold on " : "'s release of ") +

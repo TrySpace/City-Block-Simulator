@@ -986,7 +986,11 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
         if (elsewhere(avatars[i].position)) colour.a *= 0.3f;
         const float reach = r + mapPx(live ? 6.0f : 4.0f);
         const SDL_FPoint at = view.toScreen(avatars[i].position);
-        if (paths.icons) {  // over the symbols, so that you are never hidden by one
+        if (avatars[i].body != sim::kNoBody) {  // in someone: a ring round them
+            ImGui::GetBackgroundDrawList()->AddCircle(
+                {at.x, at.y}, reach * 1.6f, ImGui::ColorConvertFloat4ToU32({colour.r, colour.g, colour.b, colour.a}), 0,
+                mapPx(2.5f));
+        } else if (paths.icons) {  // over the symbols, so that you are never hidden by one
             ImGui::GetBackgroundDrawList()->AddQuadFilled(
                 {at.x, at.y - reach}, {at.x + reach, at.y}, {at.x, at.y + reach}, {at.x - reach, at.y},
                 ImGui::ColorConvertFloat4ToU32({colour.r, colour.g, colour.b, colour.a}));

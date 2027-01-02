@@ -66,6 +66,8 @@ enum class EntityState : std::uint8_t {
     CallingAmbulance = 7,   // saw a death, stands still phoning for help
     CallingFriend = 8,      // saw a death, stands still phoning a friend
     GoingHome = 9,          // heard a friend died, heading home
+    Possessed = 10,         // you are in it: it goes where you take it
+    Confused = 11,          // just left: stands a moment, then picks its day up again
 };
 
 // The health of a living entity. Kept apart from EntityState, which is what it is doing.
@@ -108,7 +110,7 @@ PayLevel payOf(Position);
 
 // Something a version of the player did. Commands are the only outside influence on the
 // world, so the config plus all commands reproduce every tick exactly.
-enum class CommandType : std::uint8_t { Move = 0, Hold = 1, Release = 2, Explode = 3, Place = 4, Drop = 5, Lift = 6 };
+enum class CommandType : std::uint8_t { Move = 0, Hold = 1, Release = 2, Explode = 3, Place = 4, Drop = 5, Lift = 6, Possess = 7, Leave = 8 };
 
 struct Command {
     std::uint32_t tick = 0;  // the tick it takes effect on; set by the simulation
@@ -117,10 +119,11 @@ struct Command {
     // Move: a = speed in mm per tick (0 = default). Hold/Release: a = entity id.
     // Explode: x, y, radius (mm). Place: x, y, where a redone Echo is put back on its way.
     // Drop: x, y, radius of a rock. Lift: x, y on the one to take away. Both: floor in moveX.
+    // Possess: a = entity id. Leave: nothing. Move: b = 1 while hurrying.
     std::int32_t a = 0, b = 0, c = 0;
 
-    static Command move(int x, int y, std::int32_t speed = 0) {
-        return {0, CommandType::Move, static_cast<std::int8_t>(x), static_cast<std::int8_t>(y), speed, 0, 0};
+    static Command move(int x, int y, std::int32_t speed = 0, bool sprint = false) {
+        return {0, CommandType::Move, static_cast<std::int8_t>(x), static_cast<std::int8_t>(y), speed, sprint, 0};
     }
     static Command hold(std::uint32_t id) { return {0, CommandType::Hold, 0, 0, static_cast<std::int32_t>(id), 0, 0}; }
     static Command release(std::uint32_t id) {
@@ -130,6 +133,10 @@ struct Command {
     static Command explode(std::int32_t x, std::int32_t y, std::int32_t radius, int floor = 0) {
         return {0, CommandType::Explode, static_cast<std::int8_t>(floor), 0, x, y, radius};
     }
+    static Command possess(std::uint32_t id) {
+        return {0, CommandType::Possess, 0, 0, static_cast<std::int32_t>(id), 0, 0};
+    }
+    static Command leave() { return {0, CommandType::Leave, 0, 0, 0, 0, 0}; }
     static Command place(std::int32_t x, std::int32_t y) { return {0, CommandType::Place, 0, 0, x, y, 0}; }
     static Command drop(std::int32_t x, std::int32_t y, std::int32_t radius, int floor = 0) {
         return {0, CommandType::Drop, static_cast<std::int8_t>(floor), 0, x, y, radius};
@@ -138,7 +145,9 @@ struct Command {
         return {0, CommandType::Lift, static_cast<std::int8_t>(floor), 0, x, y, 0};
     }
     // Done to one entity, whose number is in `a`.
-    bool onEntity() const { return type == CommandType::Hold || type == CommandType::Release; }
+    bool onEntity() const {
+        return type == CommandType::Hold || type == CommandType::Release || type == CommandType::Possess;
+    }
     // True if the command can change entities (moving the ethereal player cannot).
     bool touchesWorld() const { return type != CommandType::Move && type != CommandType::Place; }
 };

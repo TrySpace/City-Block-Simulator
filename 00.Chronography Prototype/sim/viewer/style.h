@@ -154,6 +154,8 @@ const std::vector<StatusStyle>& statusStyles() {
         {"calling ambulance", {255, 240, 80, 255}, viewer::triangle()},
         {"calling a friend", {200, 240, 120, 255}, viewer::diamond()},
         {"going home (bad news)", {190, 140, 255, 255}, viewer::threeArcs()},
+        {"possessed", {255, 80, 230, 255}, viewer::doubleRing()},
+        {"confused", {255, 160, 220, 255}, viewer::dashedRing()},
     };
     return styles;
 }

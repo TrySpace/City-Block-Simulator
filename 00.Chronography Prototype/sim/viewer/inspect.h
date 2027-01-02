@@ -282,6 +282,7 @@ inline Comers comersTo(const sim::Simulation& sim, const std::vector<std::vector
                 if (to == site) comers.next.push_back({id, now, sim.motionOf(i).to.tick, true});
                 continue;
             }
+            case sim::EntityState::Possessed:
             case sim::EntityState::Held:
             case sim::EntityState::Knocked:
             case sim::EntityState::Displaced:

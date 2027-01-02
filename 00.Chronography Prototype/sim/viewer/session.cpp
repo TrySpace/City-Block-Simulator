@@ -11,7 +11,7 @@ namespace {
 using Bytes = std::vector<std::uint8_t>;
 
 constexpr std::uint32_t kMagic = 0x53524843;  // "CHRS"
-constexpr std::uint32_t kFormat = 12;
+constexpr std::uint32_t kFormat = 13;
 
 // Integers are written little-endian, byte by byte, so the file does not depend on the machine.
 template <typename T>
@@ -85,7 +85,7 @@ sim::Track getTrack(Reader& in) {
     for (sim::Command& c : track.commands) {
         c.tick = in.get<std::uint32_t>();
         const auto type = in.get<std::uint8_t>();
-        if (type > static_cast<std::uint8_t>(sim::CommandType::Lift)) in.failed = true;
+        if (type > static_cast<std::uint8_t>(sim::CommandType::Leave)) in.failed = true;
         c.type = static_cast<sim::CommandType>(type);
         // For an explosion this is its floor.
         const bool floored = c.type == sim::CommandType::Explode || c.type == sim::CommandType::Drop ||
@@ -202,6 +202,8 @@ Bytes encodeSnapshots(const std::vector<std::shared_ptr<const sim::Simulation::S
             put(out, avatar.moveX);
             put(out, avatar.moveY);
             put(out, avatar.speed);
+            put(out, avatar.body);
+            put(out, static_cast<std::uint8_t>(avatar.sprint));
             put(out, avatar.pathHash);
         }
     }
@@ -220,7 +222,7 @@ std::vector<sim::Simulation::Snapshot> getSnapshots(Reader& in) {
             d.id = in.get<std::uint32_t>();
             const auto state = in.get<std::uint8_t>();
             const auto condition = in.get<std::uint8_t>();
-            if (state > static_cast<std::uint8_t>(sim::EntityState::GoingHome) ||
+            if (state > static_cast<std::uint8_t>(sim::EntityState::Confused) ||
                 condition > static_cast<std::uint8_t>(sim::Condition::Dead)) {
                 in.failed = true;
             }
@@ -259,6 +261,8 @@ std::vector<sim::Simulation::Snapshot> getSnapshots(Reader& in) {
             avatar.moveX = in.get<std::int8_t>();
             avatar.moveY = in.get<std::int8_t>();
             avatar.speed = in.get<std::uint16_t>();
+            avatar.body = in.get<std::uint32_t>();
+            avatar.sprint = in.get<std::uint8_t>() != 0;
             avatar.pathHash = in.get<std::uint64_t>();
         }
         if (in.failed) break;

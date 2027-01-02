@@ -56,11 +56,16 @@ void Simulation::apply(std::size_t track, std::size_t number) {
         steer(avatars_[track], command);
         return;
     }
-    judge(track, static_cast<std::uint32_t>(number), act(command));
+    judge(track, static_cast<std::uint32_t>(number), act(track, command));
 }
 
-ActionResult Simulation::act(const Command& command) {
+ActionResult Simulation::act(std::size_t track, const Command& command) {
     ActionResult result;
+    if (command.type == CommandType::Possess) return possess(avatars_[track], static_cast<std::uint32_t>(command.a));
+    if (command.type == CommandType::Leave) {
+        result.done = leaveBody(avatars_[track]);
+        return result;
+    }
     if (command.type == CommandType::Drop) {
         result.at = {command.a, command.b, command.moveX * kFloorHeight};
         result.done = command.c > 0 && obstacles_.size() < kMaxObstacles;
@@ -90,8 +95,9 @@ ActionResult Simulation::act(const Command& command) {
     result.at = positions_[id];
     const bool held = entities_[id].state == EntityState::Held;
     if (command.type == CommandType::Hold) {
-        result.done = !held && entities_[id].condition != Condition::Dead;
-        if (entities_[id].condition != Condition::Dead) halt(id, EntityState::Held, 0);
+        const bool can = entities_[id].condition != Condition::Dead && entities_[id].state != EntityState::Possessed;
+        result.done = !held && can;
+        if (can) halt(id, EntityState::Held, 0);
     } else if (command.type == CommandType::Release) {
         result.done = held;
         if (held) recover(id);
@@ -310,7 +316,12 @@ void Simulation::updateEntity(std::size_t i) {
             if (tick_ >= motion.to.tick + ownDelay(i) && maySearch()) startReturn(i);
             break;
         case EntityState::Held:
+        case EntityState::Possessed:  // moved by whoever is in it
         case EntityState::Displaced: break;
+        case EntityState::Confused:
+            positions_[i] = motion.from.position;
+            if (tick_ >= motion.to.tick && maySearch()) startReturn(i);
+            break;
         case EntityState::Resting: endRest(i); break;
     }
 }

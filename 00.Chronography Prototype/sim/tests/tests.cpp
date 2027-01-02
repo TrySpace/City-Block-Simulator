@@ -369,6 +369,58 @@ void obstaclesWork() {
     CHECK(s.mismatches() == 0 && s.rifts().empty() && s.echoTracks().size() == 2);
 }
 
+// Possession: a body goes where you take it, is left confused, and finds its day again.
+void possessionWorks() {
+    sim::SimConfig config{200, 60, 7, 200};
+    std::uint32_t npc = 0;
+    // Puts the player beside them, as walking there would, and takes them.
+    const auto take = [&](sim::Simulation& world) {
+        const sim::Vec3i at = world.positions()[npc];
+        world.queue(sim::Command::place(at.x, at.y));
+        world.queue(sim::Command::possess(npc));
+        world.step();
+    };
+    sim::Simulation s(config);
+    while (s.entities()[npc].kind != sim::EntityKind::Npc) ++npc;
+    const auto run = [&](std::uint32_t to) {
+        while (s.tick() < to) s.step();
+    };
+    take(s);
+    CHECK(s.entities()[npc].state == sim::EntityState::Possessed && s.avatars().back().body == npc);
+    const sim::Vec3i from = s.positions()[npc];
+    s.queue(sim::Command::move(1, 0));
+    run(91);
+    s.queue(sim::Command::move(0, 0));
+    s.step();
+    CHECK(s.positions()[npc].x > from.x + 3'000 && s.positions()[npc] == s.avatars().back().position);
+    const sim::Vec3i carried = s.positions()[npc];
+    s.seekTo(40);
+    s.seekTo(92);
+    CHECK(s.positions()[npc] == carried && s.avatars().back().body == npc);
+    s.queue(sim::Command::leave());
+    s.step();
+    CHECK(s.entities()[npc].state == sim::EntityState::Confused && s.avatars().back().body == sim::kNoBody);
+    run(93 + 3 * 30 + 5);
+    CHECK(s.entities()[npc].state == sim::EntityState::Returning || s.entities()[npc].state == sim::EntityState::Neutral);
+    while (s.loopsCompleted() == 0) s.step();
+    while (s.loopsCompleted() == 1) s.step();
+    CHECK(s.mismatches() == 0 && s.rifts().empty());
+
+    // Taking what an Echo is about to take opens a rift.
+    CHECK(s.foresee().empty());
+    take(s);
+    const auto coming = s.foresee();
+    CHECK(s.avatars().back().body == sim::kNoBody || !coming.empty());
+
+    // A blast throws you out of what you are in.
+    sim::Simulation hit(config);
+    take(hit);
+    const sim::Vec3i p = hit.positions()[npc];
+    hit.queue(sim::Command::explode(p.x, p.y, 5'000));
+    hit.step();
+    CHECK(hit.avatars().back().body == sim::kNoBody && hit.entities()[npc].state != sim::EntityState::Possessed);
+}
+
 // The map with floors: people get upstairs by the stairs or the lift, and a blast stays on
 // its own floor.
 void floorsWork() {
@@ -1526,6 +1578,7 @@ int main() {
     riftsWork();
     resolvingWorks();
     obstaclesWork();
+    possessionWorks();
     inspectionWorks();
     interferenceReplays();
     holdAndReturn();
