@@ -548,22 +548,54 @@ std::shared_ptr<const Simulation::Snapshot> Simulation::capture() const {
     return snapshot;
 }
 
-void Simulation::rewindTo(std::uint32_t target, std::vector<std::shared_ptr<const Snapshot>>& stops) {
-    constexpr std::uint32_t kEvery = 6;  // ticks between close stops
+namespace {
+constexpr std::uint32_t kCloseStop = 6;  // ticks between the stops kept for going backwards
+}
+
+void Simulation::prepareRewind(Rewind& rewind, std::uint32_t ticks) const {
+    if (!rewind.builder) {
+        if (!rewind.stops.empty() && rewind.stops.front()->tick == 0) return;  // nothing before it
+        const std::uint32_t until = rewind.stops.empty() ? tick_ : rewind.stops.front()->tick - 1;
+        if (tick_ == 0) return;
+        rewind.until = until;
+        rewind.builder = std::make_shared<Simulation>(*this);
+        rewind.builder->jumpTowards(rewind.stops.empty() ? until - 1 : until);
+        rewind.earlier.clear();
+    }
+    Simulation& builder = *rewind.builder;
+    for (; ticks > 0 && builder.tick_ < rewind.until; --ticks) {
+        if (builder.tick_ % kCloseStop == 0 || rewind.earlier.empty()) rewind.earlier.push_back(builder.capture());
+        builder.step();
+    }
+}
+
+void Simulation::rewindTo(std::uint32_t target, Rewind& rewind) {
     if (target >= tick_) return;
     pending_.clear();
+    const std::uint32_t back = tick_ - target;
+    auto& stops = rewind.stops;
     while (!stops.empty() && stops.back()->tick > target) stops.pop_back();
-    if (!stops.empty()) {  // within the stretch replayed last
+    if (stops.empty()) {  // out of the stretch shown last
+        if (rewind.builder && target <= rewind.until) {
+            prepareRewind(rewind, rewind.until);  // whatever of it is left to do
+            stops = std::move(rewind.earlier);
+            while (!stops.empty() && stops.back()->tick > target) stops.pop_back();
+        }
+        rewind.builder.reset();
+        rewind.earlier.clear();
+    }
+    if (stops.empty()) {  // not ready, as after a long step: worked out here and now
+        jumpTowards(target);
+        while (tick_ < target) {
+            if (tick_ % kCloseStop == 0 || stops.empty()) stops.push_back(capture());
+            step();
+        }
+        if (stops.empty()) stops.push_back(capture());
+    } else {
         restore(*stops.back());
         while (tick_ < target) step();
-        return;
     }
-    // The stretch from the snapshot before it, replayed once.
-    jumpTowards(target);
-    while (tick_ < target) {
-        if (tick_ % kEvery == 0) stops.push_back(capture());
-        step();
-    }
+    prepareRewind(rewind, 2 * back);  // twice as fast as it is used up
 }
 
 bool Simulation::adoptSnapshots(std::vector<Snapshot> snapshots) {

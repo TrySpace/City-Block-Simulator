@@ -135,9 +135,17 @@ public:
     // Goes to another tick of the current loop: from the nearest snapshot, then by replaying
     // the input log. Queued commands are discarded. Ticks at or past the loop end are ignored.
     void seekTo(std::uint32_t tick);
-    // Goes back to `tick` for showing the loop backwards, many small steps in a row: keeps close
-    // stops in `stops` so that each is short. Empty `stops` whenever anything else is done.
-    void rewindTo(std::uint32_t tick, std::vector<std::shared_ptr<const Snapshot>>& stops);
+    // What showing the loop backwards keeps between its many small steps: close stops in the
+    // stretch being shown, and those of the one before it, worked out a little at a time on a
+    // copy of the world. Make it new whenever anything else is done.
+    struct Rewind {
+        std::vector<std::shared_ptr<const Snapshot>> stops, earlier;
+        std::shared_ptr<Simulation> builder;  // the copy that fills `earlier`
+        std::uint32_t until = 0;              // and how far it has to get
+    };
+    void rewindTo(std::uint32_t tick, Rewind& rewind);
+    // Does up to `ticks` of the work for the stretch to be shown next.
+    void prepareRewind(Rewind& rewind, std::uint32_t ticks) const;
     // The first half of seekTo, for a caller that steps the rest itself: lands at or before
     // `tick`, jumping forward or back over snapshots. Afterwards tick() <= `tick`.
     void jumpTowards(std::uint32_t tick);

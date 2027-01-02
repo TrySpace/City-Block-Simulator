@@ -484,11 +484,12 @@ void headless(const std::filesystem::path& settings, const char* scenario) {
             viewer::demoCommands(other);
             other.step();
         }
-        std::vector<std::shared_ptr<const sim::Simulation::Snapshot>> stops;
+        sim::Simulation::Rewind rewind;
+        other.prepareRewind(rewind, other.tick());  // the window does this while it waits to turn
         double all = 0, most = 0;
         const std::uint32_t steps = other.tick();
         while (other.tick() > 0) {
-            const double took = timed([&] { other.rewindTo(other.tick() - 1, stops); });
+            const double took = timed([&] { other.rewindTo(other.tick() - 1, rewind); });
             all += took;
             most = std::max(most, took);
         }

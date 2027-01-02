@@ -401,7 +401,7 @@ int run(const Options& options) {
     Uint64 holdUntil = 0, againAt = 0;
     std::tuple<std::size_t, std::uint32_t, bool> told{999, 0, false};  // step, loop, resolving
     bool reversing = false;  // bouncing, and on the way back
-    std::vector<std::shared_ptr<const sim::Simulation::Snapshot>> stops;
+    sim::Simulation::Rewind rewind;
     bool running = true;
     bool paused = options.frames == 0 && !active.autoplay;
     long frame = 0;
@@ -538,7 +538,7 @@ int run(const Options& options) {
         // A step of your own, anything else you do, or the box unticked: forwards from here.
         if (reversing && (!active.bounce || move != std::pair{0, 0} || simulation->hasQueuedCommands())) {
             reversing = false;
-            stops.clear();
+            rewind = {};
             if (move != std::pair{0, 0}) sentMove.reset();
             else sentMove = move;
         }
@@ -575,10 +575,10 @@ int run(const Options& options) {
             // Only what was recorded is shown: nothing is judged, asked or said on the way.
             const auto back = static_cast<std::uint32_t>(owed / kTickNs);
             owed %= kTickNs;
-            simulation->rewindTo(simulation->tick() > back ? simulation->tick() - back : 0, stops);
+            simulation->rewindTo(simulation->tick() > back ? simulation->tick() - back : 0, rewind);
             progress.won = simulation->playState().completed;
             glide.clear();
-            if (simulation->tick() == 0) reversing = false, stops.clear();
+            if (simulation->tick() == 0) reversing = false, rewind = {};
         }
         for (; !reversing && owed >= kTickNs; owed -= kTickNs) {
             // The end of the loop is where a bounce turns, so that the loop is not left.
@@ -1308,7 +1308,7 @@ int run(const Options& options) {
             autoplay.on = false;  // its steps are for the time it was at
             reversing = false;
             againAt = 0;
-            stops.clear();
+            rewind = {};
             // Not past a blast that is still waiting its turn.
             simulation->jumpTowards(std::min(*wanted, scenario.nextTick(*simulation) - 1));
             while (simulation->tick() < *wanted) advance();
@@ -1324,13 +1324,17 @@ int run(const Options& options) {
         // Autoplay off, a click on the map or a step of your own: you stay where you are.
         const bool atEnd = simulation->tick() + 1 >= simulation->loopTicks();
         const bool waiting = active.bounce ? progress.won || atEnd : active.autoplay && progress.won;
-        if (!waiting || (clicked && onMap) || move != std::pair{0, 0}) againAt = 0;
+        if (againAt != 0 && (!waiting || (clicked && onMap) || move != std::pair{0, 0} || simulation->hasQueuedCommands())) {
+            againAt = 0;
+            rewind = {};
+        }
+        // The way back is worked out while waiting to turn, so that the turn does not hitch.
+        if (againAt != 0 && active.bounce) simulation->prepareRewind(rewind, 3);
         if (againAt != 0 && SDL_GetTicksNS() >= againAt) {
             againAt = 0;
             if (active.bounce) {
                 reversing = true;
                 paused = autoplay.on = false;
-                stops.clear();
             } else {
                 playAgain = true;
             }
@@ -1495,7 +1499,7 @@ int run(const Options& options) {
             told = {999, 0, false};
             holdUntil = againAt = 0;
             reversing = false;
-            stops.clear();
+            rewind = {};
             paused = !(autoplay.on || playAgain);
         }
         if (restarted || panel.scenario) {

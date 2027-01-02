@@ -45,4 +45,5 @@ window.BOOKMARKS = [
   { v: "0.55", kind: "new feature", text: "Autoplay pauses to be followed and plays again; tutorial box always there; + and - set the speed; loop bubbles. Full run with sizes to 10,000." },
   { v: "0.56", kind: "new feature", text: "Tutorial 3 is one room: a block covers plate B and your Echo cannot step on it. Symbols grow slower as you zoom in." },
   { v: "0.57", kind: "new feature", text: "Bounce plays backwards and forwards; tests check a loop comes out the same both ways; a backwards row at 1,000 entities." },
+  { v: "0.58", kind: "fix", text: "Four rift bugs fixed, timeline rule tests; playing backwards is worked out ahead, without the hitch." },
 ];

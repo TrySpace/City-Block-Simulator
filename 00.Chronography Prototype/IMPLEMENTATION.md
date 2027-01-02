@@ -433,3 +433,7 @@ Symbol shrink is 32% by default (was 20%), saved under a new key so that old set
 - Bounce turns at the last tick (the loop is then not left by itself) or at a finished level, after the end pause. Backwards nothing is judged or asked and the log is untouched; moving, any action or unticking goes on forwards from there. The forward passes replay the recording, without autoplay's step pauses.
 - Tests play the three tutorials and a 1,000-entity loop with an Echo and blasts forwards, back tick by tick and forwards, comparing `stateChecksum` at every tick; a failure names the first tick and what differs.
 - Benchmark rows `rewind` / `headless` / 1000: `rewind_avg_ms`, `rewind_worst_ms` per backward step over a 60 s loop.
+
+## Backwards without the hitch (0.58)
+
+The stretch before the one being shown is worked out on a copy of the world, two ticks for each tick gone back (`Simulation::Rewind`, `prepareRewind`); while a bounce waits to turn, the first stretch is worked out the same way. Only a long step (a jump past both) replays here and now.

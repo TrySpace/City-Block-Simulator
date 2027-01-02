@@ -1042,10 +1042,10 @@ void backwardsIsTheSame(sim::Simulation s, const char* what) {
                     i < now.positions.size() ? "at position" : "in a state, not a position; positions", i);
         return false;
     };
-    std::vector<std::shared_ptr<const sim::Simulation::Snapshot>> stops;
+    sim::Simulation::Rewind rewind;
     bool back = true, again = true;
     while (back && s.tick() > 0) {
-        s.rewindTo(s.tick() - 1, stops);
+        s.rewindTo(s.tick() - 1, rewind);
         back = same("backwards");
     }
     CHECK(back);

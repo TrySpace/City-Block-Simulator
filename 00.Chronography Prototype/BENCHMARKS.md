@@ -4645,3 +4645,34 @@ data;duration;big bomb;0;seconds;152.5
 data;duration;headless;0;seconds;78.3
 data;duration;total;0;seconds;266.3
 ```
+
+## 0.58, 2027-01-02 20:02, AMD Ryzen 5 1600 Six-Core Processor
+```
+data;big bomb;headless;1000;tick_worst_ms;2.097
+data;big bomb;headless;1000;tick_worst_min_ms;1.910
+data;big bomb;headless;1000;tick_worst_max_ms;4.529
+data;big bomb;headless;1000;cpu_avg_core;0.625
+data;big bomb;headless;1000;cpu_max_core;9.330
+data;big bomb;headless;1000;last_up_s;4.367
+data;big bomb;map only;1000;tick_worst_ms;1.771
+data;big bomb;map only;1000;frame_worst_ms;11.260
+data;big bomb;map only;1000;cpu_avg_core;31.500
+data;big bomb;map only;1000;cpu_max_core;46.900
+data;rewind;headless;1000;rewind_avg_ms;0.200
+data;rewind;headless;1000;rewind_worst_ms;4.929
+data;skip;headless;1000;skip_avg_ms;12.624
+data;skip;headless;1000;skip_worst_ms;60.242
+headless on the map in the settings, 1000 entities
+data;compare;headless;1000;avg_ms;0.083
+data;compare;headless;1000;worst_ms;2.355
+data;compare;headless;1000;x_realtime;400.426
+data;compare;headless;1000;memory_mb;80.835
+data;compare;headless;1000;cpu_avg_core;0.625
+data;compare;headless;1000;cpu_max_core;4.593
+data;compare;headless;1000;cpu_avg_all;0.052
+data;compare;headless;1000;cpu_max_all;0.383
+data;build;rebuild;0;seconds;29.1
+data;duration;big bomb;0;seconds;154.8
+data;duration;headless;0;seconds;79.7
+data;duration;total;0;seconds;274.6
+```
