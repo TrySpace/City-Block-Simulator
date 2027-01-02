@@ -17,6 +17,7 @@ struct Settings {
     bool swapMouse = false;  // right drags the map, the middle button makes explosions
     int uiScale = 100;  // of the interface, percent, on top of the monitor's own scale
     int playerSpeed = 40;  // tenths of a metre per second, 10..150
+    bool timeRifts = true;  // say when what you do changes something for an Echo
     int speed = 1;  // simulation speed multiplier, 1..32
     bool echoPaths = false;  // draw where every Echo walks
     bool allPaths = false;   // draw every NPC's planned route

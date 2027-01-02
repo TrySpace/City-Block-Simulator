@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <tuple>
 #include <array>
+#include "hash.h"
 #include "sim/random.h"
 #include "sim/routes.h"
 
@@ -49,25 +50,39 @@ std::uint32_t Simulation::arrival(std::size_t index) const {
     return ways_[index] ? ways_[index]->back().tick : motions_[index].to.tick;
 }
 
-void Simulation::apply(const Command& command, std::size_t track) {
-    const auto id = static_cast<std::size_t>(command.a);
-    switch (command.type) {
-        case CommandType::Move:
-            steer(avatars_[track], command);
-            break;
-        case CommandType::Hold:
-            if (id >= entities_.size() || entities_[id].condition == Condition::Dead) break;
-            halt(id, EntityState::Held, 0);
-            break;
-        case CommandType::Release:
-            if (id >= entities_.size() || entities_[id].state != EntityState::Held) break;
-            recover(id);
-            break;
-        case CommandType::Explode: explode(command); break;
+void Simulation::apply(std::size_t track, std::size_t number) {
+    const Command& command = (track < echoes_.size() ? echoes_[track] : live_).commands[number];
+    if (!command.touchesWorld()) {
+        steer(avatars_[track], command);
+        return;
     }
+    judge(track, static_cast<std::uint32_t>(number), act(command));
 }
 
-void Simulation::explode(const Command& command) {
+ActionResult Simulation::act(const Command& command) {
+    ActionResult result;
+    if (command.type == CommandType::Explode) {
+        result.struck = explode(command);
+        result.done = result.struck != kHashStart;
+        return result;
+    }
+    const auto id = static_cast<std::size_t>(command.a);
+    if (id >= entities_.size()) return result;
+    result.condition = static_cast<std::uint8_t>(entities_[id].condition);
+    result.at = positions_[id];
+    const bool held = entities_[id].state == EntityState::Held;
+    if (command.type == CommandType::Hold) {
+        result.done = !held && entities_[id].condition != Condition::Dead;
+        if (entities_[id].condition != Condition::Dead) halt(id, EntityState::Held, 0);
+    } else if (command.type == CommandType::Release) {
+        result.done = held;
+        if (held) recover(id);
+    }
+    return result;
+}
+
+std::uint64_t Simulation::explode(const Command& command) {
+    std::uint64_t struck = kHashStart;
     const Vec3i centre{command.a, command.b, 0};
     const int floor = command.moveX;  // an explosion stays on its floor
     const std::int64_t radius = command.c;
@@ -88,9 +103,13 @@ void Simulation::explode(const Command& command) {
                  static_cast<std::int32_t>(std::clamp<std::int64_t>(from.y + dy * push / length, 0, edge)), from.z};
         if (nav_) to = nav_->stopBefore(from, to);  // thrown against a wall, not into it
         knock(i, to);
+        const auto noted = [&] { struck = mix(mix(struck, static_cast<std::uint32_t>(i)), static_cast<std::uint64_t>(entities_[i].condition)); };
 
         // The living are hurt by closeness: the inner third kills, the middle third injures.
-        if (!living(i) || entities_[i].condition == Condition::Dead) continue;
+        if (!living(i) || entities_[i].condition == Condition::Dead) {
+            noted();
+            continue;
+        }
         if (away * 3 > radius) moods_[i] |= kShaken;
         if (away * 3 <= radius) {
             entities_[i].condition = Condition::Dead;
@@ -98,8 +117,10 @@ void Simulation::explode(const Command& command) {
         } else if (away * 3 <= radius * 2) {
             entities_[i].condition = Condition::Injured;
         }
+        noted();
     }
     if (!dead.empty()) reactToDeaths({centre.x, centre.y, floor * kFloorHeight}, radius, dead);
+    return struck;
 }
 
 // Those just outside the blast saw it: they are distressed, and people phone for an

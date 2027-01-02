@@ -264,7 +264,12 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
             draft.playerSpeed = static_cast<int>(playerSpeed * 10 + 0.5f);
         }
         ImGui::PopItemWidth();
-        if (ImGui::Button("Reset to defaults##templates")) draft.playerSpeed = defaults.playerSpeed;
+        ImGui::Checkbox("Time rifts", &draft.timeRifts);
+        ImGui::SetItemTooltip("Says when what you do changes what an Echo did, and stops the clock for a rift.");
+        if (ImGui::Button("Reset to defaults##templates")) {
+            draft.playerSpeed = defaults.playerSpeed;
+            draft.timeRifts = defaults.timeRifts;
+        }
         ImGui::TextDisabled("Scenarios (restart the world):");
         for (int i = 0; i < viewer::kScenarioCount; ++i) {
             if (i % 2 != 0) ImGui::SameLine();

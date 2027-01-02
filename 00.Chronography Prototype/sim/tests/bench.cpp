@@ -323,6 +323,23 @@ void benchRouteCap(const char* scenario, sim::SimConfig config, std::shared_ptr<
     }
 }
 
+// How long it takes to say whether a doing opens a time rift, in the worst case: an Echo's
+// action at the very end of the loop, asked about at its start.
+void benchRiftCheck(const char* scenario, sim::SimConfig config, std::shared_ptr<const sim::Taxonomy> types) {
+    for (const std::uint32_t minutes : {1u, 10u}) {
+        config.loopSeconds = minutes * 60;
+        sim::Simulation s(config, types);
+        sim::Command late = sim::Command::hold(0);
+        late.tick = s.loopTicks() - 1;
+        sim::Track echo;
+        echo.commands = {late};
+        s.load({echo}, {}, 1);
+        s.step();
+        data("rift check", scenario, config.entityCount, minutes == 1 ? "loop_1min_ms" : "loop_10min_ms",
+             timed([&] { s.foresee(); }));
+    }
+}
+
 void suite(const std::filesystem::path& levels) {
     const auto base = sim::Taxonomy::builtin();
     std::ifstream in(levels / "g-cabin-in-the-woods.json", std::ios::binary);
@@ -358,6 +375,9 @@ void suite(const std::filesystem::path& levels) {
         sim::SimConfig config{2000, 60, 1, 200};
         config.map = m.map;
         benchRouteCap(m.name, config, types);
+        config.searchesPerTick = sim::kDefaultSearchesPerTick;
+        config.entityCount = 1000;
+        benchRiftCheck(m.name, config, types);
     }
 }
 

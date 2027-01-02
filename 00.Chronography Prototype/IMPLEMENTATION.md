@@ -189,13 +189,20 @@ Measured for one 30-minute loop (a move command every 2 s, one blast a minute; `
 - Snapshots every 5 s (kept until new input changes what follows them) hold the disturbed entities and the avatars; undisturbed entities follow from their route and the tick, so the full world state is restored from little data.
 - Seeking restores the nearest snapshot and replays. The live log is kept, and plays out again, until you give new input; that drops the live commands from that tick on.
 
-## Time rifts (not built)
-What the design in `../MECHANICS.md` needs, and what is there:
-- Take over an Echo from a tick: its track is copied up to that tick and continued with new input. The original stays, because tracks are never edited. **To build.**
+## Time rifts
+The rules are in `../MECHANICS.md`. Built: spotting a rift and taking back what caused it (`core/src/rifts.cpp`, `viewer/rift_notice.h`). Resolving one is not built yet.
+
+- Every action of yours on the world (hold, release, blast) notes what it came to when first played: whether it did anything, where the one concerned was and how they were, or who a blast caught and how badly. In later loops the Echo's action is held to that.
+- It is a rift when the Echo can no longer do it, or it comes out differently. A spot within 2 m counts as the same (`kSameSpot`).
+- After each thing you do, a copy of the world plays ahead to the last action of any Echo (`Simulation::foresee`). A hold or release, which you can still undo, warns how long there is; anything else opens the rift at once. An open rift stops the clock.
+- "Take it back" drops what you did from that moment on and returns to just before it (`Simulation::takeBack`). The "Time rifts" box turns all this off; test scenarios do not use it.
+- A check costs about 45 ms for each minute of loop still ahead, at 1,000 entities (`sim_bench --suite`, "rift check"): under the 1 s aimed for up to about 20 minutes. Starting from what was recorded, not playing all of it again, is the likely way to shorten it.
+- Not covered: something an Echo relied on without touching it, and an Echo's action merely losing its purpose.
+
+To build for resolving:
+- Take over an Echo from a tick: its track is copied up to that tick and continued with new input. The original stays, because tracks are never edited.
 - Check sync with the recorded future: `avatarPositionAt` gives the position of any track at any tick. **There.**
-- Hand back to the present self: swap the revised track in, replay the loop from tick 0 (old snapshots are invalid) to just before the spit-out tick, and continue the live log. **To build.**
-- Detect that an action changes something for an Echo (bubbles). **To build.**
-- Goal: checking for a rift takes under 1 s if possible. One idea: replay from the snapshot before the interference instead of the whole loop.
+- Hand back to the present self: swap the revised track in, replay the loop from tick 0 (old snapshots are invalid) to just before the spit-out tick, and continue the live log.
 
 ## Checksums
 - State checksum: FNV-style hash of tick, entities and players.

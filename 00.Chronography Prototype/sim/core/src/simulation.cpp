@@ -4,24 +4,12 @@
 #include <tuple>
 #include <array>
 
+#include "hash.h"
 #include "sim/random.h"
 #include "sim/routes.h"
 
 namespace sim {
 namespace {
-
-constexpr std::uint64_t kHashStart = 0xCBF29CE484222325ULL;
-
-// FNV-1a style mixing of one 32-bit value into a hash.
-inline std::uint64_t mix(std::uint64_t hash, std::uint32_t value) {
-    return (hash ^ value) * 0x100000001B3ULL;
-}
-
-inline std::uint64_t mix(std::uint64_t hash, const Vec3i& p) {
-    hash = mix(hash, static_cast<std::uint32_t>(p.x));
-    hash = mix(hash, static_cast<std::uint32_t>(p.y));
-    return mix(hash, static_cast<std::uint32_t>(p.z));
-}
 
 // State, condition and mood as one value for hashing.
 inline std::uint32_t statusBits(const Entity& e, std::uint8_t mood) {
@@ -335,10 +323,7 @@ void Simulation::step() {
     if (!pending_.empty()) {
         auto& log = live_.commands;
         while (!log.empty() && log.back().tick >= tick_) log.pop_back();
-        next_.back() = std::min(next_.back(), log.size());
-        // What was snapshotted from here on belongs to a future that no longer happens.
-        while (!snapshots_.empty() && snapshots_.back()->tick >= tick_) snapshots_.pop_back();
-        forgetRecords(tick_);
+        forgetFuture(tick_);
         for (Command command : pending_) {
             command.tick = tick_;
             log.push_back(command);
@@ -369,7 +354,7 @@ void Simulation::step() {
     for (std::size_t t = 0; t < avatars_.size(); ++t) {
         const Track& track = t < echoes_.size() ? echoes_[t] : live_;
         while (next_[t] < track.commands.size() && track.commands[next_[t]].tick == tick_) {
-            apply(track.commands[next_[t]++], t);
+            apply(t, next_[t]++);
         }
     }
 
@@ -393,7 +378,9 @@ void Simulation::step() {
         avatar.pathHash = mix(avatar.pathHash, avatar.position);
     }
 
-    if (tick_ == loopTicks_) finishLoop();
+    if (tick_ == loopTicks_) {
+        if (!forecasting_) finishLoop();
+    }
     else if (tick_ % kSnapshotInterval == 0) takeSnapshot();
 }
 

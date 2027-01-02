@@ -12,6 +12,7 @@
 
 #include "sim/nav.h"
 #include "sim/player.h"
+#include "sim/rifts.h"
 #include "sim/routes.h"
 #include "sim/taxonomy.h"
 #include "sim/types.h"
@@ -28,6 +29,7 @@ inline constexpr std::uint32_t kStunTicks = 2 * kTicksPerSecond;   // lying stil
 inline constexpr std::uint32_t kCallTicks = 5 * kTicksPerSecond;   // on the phone
 inline constexpr std::int32_t kWitnessReach = 15'000;  // how far outside a blast a death is seen, mm
 inline constexpr std::uint32_t kNoFriend = 0xFFFFFFFF;
+inline constexpr std::int32_t kSameSpot = 2'000;  // how far off an Echo's action may land and still be the same, mm
 
 
 // Something that happens in a day without any player.
@@ -56,6 +58,13 @@ public:
     // Advances one tick: commands, entities, players. On reaching the end of the loop the
     // live input log becomes an Echo and the simulation is back at tick 0.
     void step();
+
+    // Echo actions that came out differently, as far as played.
+    std::span<const Rift> rifts() const { return rifts_; }
+    // Those that would, up to the last thing any Echo does, if the live player did nothing more.
+    std::vector<Rift> foresee() const;
+    // Drops what the live player did from `from` on and goes back to just before it.
+    void takeBack(std::uint32_t from);
 
     // Replaces every version of the player with recorded ones and goes to tick 0 of the
     // loop after `loopsCompleted`. Stepping then replays them. A track with no path hash
@@ -195,7 +204,10 @@ private:
     void restore(const Snapshot&);
     void takeSnapshot();
     void finishLoop();
-    void apply(const Command&, std::size_t track);
+    void apply(std::size_t track, std::size_t command);
+    ActionResult act(const Command&);  // does it to the world
+    void judge(std::size_t track, std::uint32_t command, ActionResult result);  // rifts.cpp
+    void forgetFuture(std::uint32_t from);
     // Reactions. Every way of leaving the plan goes through these, whatever the kind of entity.
     // Free to react: unhurt, and following the plan or on the way back to it.
     bool canAct(std::size_t index) const;
@@ -213,7 +225,7 @@ private:
     }
     Vec3i careTarget(std::size_t index) const;  // where this one takes an injury or illness
     void startReturn(std::size_t index);  // plan the way back from where it is now
-    void explode(const Command&);
+    std::uint64_t explode(const Command&);  // returns who it caught and how badly, hashed
     void makePlaces();               // the buildings of a random world, from the seed
     void makeRooms();                // the inside of every place
     void makeIncidents();            // what happens by itself, from the seed (incidents.cpp)
@@ -301,6 +313,8 @@ private:
     std::vector<Command> pending_;        // queued live commands
     std::vector<std::shared_ptr<const Snapshot>> snapshots_;  // of the current loop, in tick order
 
+    std::vector<Rift> rifts_;             // of this loop; not state
+    bool forecasting_ = false;            // a copy looking ahead: no loop ends
     std::uint64_t trace_ = 0;             // running hash of the loop in progress
     std::optional<std::uint64_t> lastLoop_;
 };

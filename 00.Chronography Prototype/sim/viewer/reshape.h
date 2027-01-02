@@ -17,6 +17,8 @@ inline std::uint32_t moveRecords(const sim::Simulation& from, sim::Simulation& t
     std::vector<sim::Track> echoes(from.echoTracks().begin(), from.echoTracks().end());
     // The Echoes walk as before, but over a loop of another length: check values are remade.
     for (sim::Track& track : echoes) track.pathHash = 0;
+    // Another world: what the actions come to is for it to say anew.
+    for (sim::Track& track : echoes) track.results.clear();
     to.load(std::move(echoes), from.liveTrack(), from.loopsCompleted());
     return std::min(from.tick(), to.loopTicks() - 1);
 }

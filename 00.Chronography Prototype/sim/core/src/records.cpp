@@ -62,6 +62,7 @@ void Simulation::recordChange(std::size_t i) {
 }
 
 void Simulation::forgetRecords(std::uint32_t from) {
+    std::erase_if(rifts_, [&](const Rift& r) { return r.tick >= from; });
     const std::uint32_t day = loopTicks_ / config_.days;
     for (auto& list : changes_) {
         while (!list.empty() && list.back().from >= from) list.pop_back();

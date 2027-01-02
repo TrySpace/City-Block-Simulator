@@ -19,7 +19,7 @@
 //   --hover <index>        show this entity as if the mouse were over it
 //   --zoom <factor>        start zoomed in on the middle of the map
 
-#include "time_bar.h"
+#include "rift_notice.h"
 
 namespace {
 
@@ -219,6 +219,8 @@ int run(const Options& options) {
     std::int32_t sentStep = 0;  // speed of the last movement sent, mm per tick
     ListView list;
     viewer::ScenarioRunner scenario;
+    sim::RiftWatch rifts;
+    bool readyMade = false;  // a test scenario's world: its blasts are meant to hit what they hit
     std::vector<Path> echoPaths;  // one per Echo, as shown
     std::vector<Path> echoWalks;  // all of each, made when first needed
     std::optional<std::pair<std::uint32_t, bool>> shownAt;  // the tick and setting echoPaths are for
@@ -260,11 +262,13 @@ int run(const Options& options) {
         list.rows.clear();
         list.stale = true;
         forget();
+        rifts.reset();
         pickedEvent = -1;
     };
     // A restart: nothing scripted carries over.
     const auto restart = [&](const sim::SimConfig& config) {
         scenario.stop();
+        readyMade = false;
         rebuild(config);
     };
     // A save runs on its own thread, so that a large one does not stall the picture.
@@ -290,6 +294,14 @@ int run(const Options& options) {
                 affected[i] = simulation->tick();
             }
         }
+    };
+    // Looks for a time rift; true while one is open, which stops the clock.
+    const auto riftOpen = [&] {
+        if (!active.timeRifts || readyMade || options.demo != 0) {
+            rifts.reset();
+            return false;
+        }
+        return rifts.update(*simulation).stage == sim::RiftWatch::Stage::Open;
     };
 
     constexpr Uint64 kTickNs = SDL_NS_PER_SECOND / sim::kTicksPerSecond;
@@ -393,7 +405,12 @@ int run(const Options& options) {
             stepMaxMs = std::max(stepMaxMs, ms);
             timings.worstMs = std::max(timings.worstMs, ms);
             ++steps;
+            if (riftOpen()) {
+                owed = 0;
+                break;
+            }
         }
+        if (riftOpen()) paused = true;
 
         int width = 0, height = 0;
         SDL_GetRenderOutputSize(renderer, &width, &height);
@@ -764,6 +781,7 @@ int run(const Options& options) {
                                 IM_COL32(150, 40, 40, 235), ui(6));
             over->AddText(ImGui::GetFont(), size, at, IM_COL32_WHITE, label);
         }
+        const bool takeBack = riftNotice(*simulation, rifts.state(), view.left + view.size / 2, view.top + ui(50));
         ImGui::Render();
         ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), renderer);
 
@@ -791,6 +809,7 @@ int run(const Options& options) {
         active.speed = draft.speed;
         active.swapMouse = draft.swapMouse;
         active.playerSpeed = draft.playerSpeed;
+        active.timeRifts = draft.timeRifts;
         active.echoPaths = draft.echoPaths;
         active.wholePaths = draft.wholePaths;
         active.iconShrink = draft.iconShrink;
@@ -825,6 +844,17 @@ int run(const Options& options) {
             viewer::saveSettings(saved, active);
         }
         if (command) simulation->queue(*command);
+        if (takeBack) {
+            simulation->takeBack(rifts.state().cause);
+            for (std::uint32_t& since : affected) {
+                if (since > simulation->tick()) since = 0;
+            }
+            rifts.reset();
+            paused = true;
+            owed = 0;
+            sentMove = move;  // only a change of keys may overwrite the recording
+            sentStep = step;
+        }
         if (const auto wanted = panel.seek ? panel.seek : seek; wanted && *wanted != simulation->tick()) {
             // Not past a blast that is still waiting its turn.
             simulation->jumpTowards(std::min(*wanted, scenario.nextTick(*simulation) - 1));
@@ -926,6 +956,8 @@ int run(const Options& options) {
                     simulation->jumpTowards(session->tick);
                 }
                 while (simulation->tick() < session->tick) advance();
+                rifts.reset();
+                readyMade = false;
                 if (session->affected.size() == affected.size()) affected = std::move(session->affected);
                 sessionNote = simulation->stateChecksum() == session->checksum
                                   ? "Loaded. The replay matches the save."
@@ -952,6 +984,7 @@ int run(const Options& options) {
                 simulation->load(std::move(next.echoes), {}, echoes);
                 forget();
                 scenario.start(*simulation, std::move(next.commands));
+                readyMade = true;
                 seenLoop = echoes;
                 draft.echoPaths = active.echoPaths = true;  // so that the ready-made Echoes show
                 paused = false;

@@ -70,6 +70,7 @@ Settings loadSettings(const std::filesystem::path& file, const Settings& fallbac
     readFlag("hideEmpty", settings.hideEmpty);
     readFlag("pathHover", settings.pathHover);
     readFlag("highlightWhole", settings.highlightWhole);
+    readFlag("timeRifts", settings.timeRifts);
     readFlag("wholePaths", settings.wholePaths);
     readFlag("comingLater", settings.comingLater);
     return settings;
@@ -91,7 +92,8 @@ bool saveSettings(const std::filesystem::path& file, const Settings& settings) {
         {"comingNext", settings.comingNext},           {"comingLater", settings.comingLater},
         {"mapIcons", settings.mapIcons},               {"relatedBuildings", settings.relatedBuildings},
         {"relatedLines", settings.relatedLines}, {"hideEmpty", settings.hideEmpty}, {"pathHover", settings.pathHover}, {"highlightWhole", settings.highlightWhole},
-        {"wholePaths", settings.wholePaths}};
+        {"wholePaths", settings.wholePaths},
+        {"timeRifts", settings.timeRifts}};
 
     // Write beside the target, then swap in, so a crash cannot leave half a file.
     std::filesystem::path temporary = file;

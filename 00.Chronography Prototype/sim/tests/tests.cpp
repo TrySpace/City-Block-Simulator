@@ -201,6 +201,62 @@ void pathsGoRound() {
 
 // Every predefined map: nobody's plan walks through anything solid, many live in the big
 // buildings, and a loop with a blast replays and survives a save.
+// Time rifts: an Echo holds someone; changing what that comes to opens a rift.
+void riftsWork() {
+    sim::Simulation s(sim::SimConfig{1000, 60, 7, 200});
+    std::uint32_t npc = 0;
+    while (s.entities()[npc].kind != sim::EntityKind::Npc) ++npc;
+    const auto run = [&](std::uint32_t to) {
+        while (s.tick() < to) s.step();
+    };
+    const auto finish = [&] {
+        const auto loop = s.loopsCompleted();
+        while (s.loopsCompleted() == loop) s.step();
+    };
+    run(900);
+    s.queue(sim::Command::hold(npc));
+    finish();
+    CHECK(s.echoTracks().size() == 1 && s.echoTracks()[0].results.size() == 1);
+    CHECK(s.echoTracks()[0].results[0].done);
+
+    // Left alone, nothing is foreseen and nothing happens.
+    sim::RiftWatch watch;
+    run(100);
+    CHECK(s.foresee().empty());
+    CHECK(watch.update(s).stage == sim::RiftWatch::Stage::Calm);
+    const auto untouched = s.stateChecksum();
+
+    // A blast that kills whom the Echo is going to hold opens a rift at once.
+    const sim::Vec3i at = s.positions()[npc];
+    s.queue(sim::Command::explode(at.x, at.y, 6000));
+    s.step();
+    CHECK(!s.foresee().empty());
+    CHECK(watch.update(s).stage == sim::RiftWatch::Stage::Open);
+    CHECK(watch.state().rift.why == sim::RiftWhy::NotDone && watch.state().rift.subject == npc);
+    CHECK(watch.state().cause == 101);
+    s.takeBack(watch.state().cause);
+    CHECK(s.tick() == 100 && s.stateChecksum() == untouched);
+    CHECK(watch.update(s).stage == sim::RiftWatch::Stage::Calm);
+    CHECK(s.foresee().empty());
+
+    // Holding them first can still be undone: a warning, and a rift once it takes effect.
+    s.queue(sim::Command::hold(npc));
+    s.step();
+    CHECK(watch.update(s).stage == sim::RiftWatch::Stage::Coming);
+    CHECK(watch.state().rift.tick == 901 && watch.state().cause == 101);
+    CHECK(s.rifts().empty());
+    while (s.tick() < 901) {
+        s.step();
+        watch.update(s);
+    }
+    CHECK(watch.state().stage == sim::RiftWatch::Stage::Open);
+    CHECK(s.rifts().size() == 1 && s.rifts()[0].track == 0);
+    s.takeBack(watch.state().cause);
+    CHECK(s.tick() == 100 && watch.update(s).stage == sim::RiftWatch::Stage::Calm);
+    finish();
+    CHECK(s.mismatches() == 0 && s.echoTracks().size() == 1);
+}
+
 // The map with floors: people get upstairs by the stairs or the lift, and a blast stays on
 // its own floor.
 void floorsWork() {
@@ -1355,6 +1411,7 @@ int main() {
     buildingsStandApart();
     levelsWork();
     floorsWork();
+    riftsWork();
     inspectionWorks();
     interferenceReplays();
     holdAndReturn();

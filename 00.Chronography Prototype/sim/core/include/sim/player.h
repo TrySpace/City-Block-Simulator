@@ -11,6 +11,15 @@ namespace sim {
 inline constexpr std::int32_t kPlayerStep = 133;     // default speed, mm per tick (4 m/s)
 inline constexpr std::int32_t kMaxPlayerStep = 1000; // fastest accepted speed (30 m/s, sprinting)
 
+// What an action on the world came to, to hold an Echo to it in later loops.
+struct ActionResult {
+    std::uint32_t command = 0;  // number in its track
+    bool done = false;          // it changed something
+    std::uint8_t condition = 0;  // of the one held or let go
+    Vec3i at;                    // where that one was
+    std::uint64_t struck = 0;    // of a blast: who it caught and how badly
+};
+
 // The input log of one loop of play: the source of truth for one version of the player.
 // A finished track is never edited, so that a later redo of part of it can always be
 // compared with, and rejoin, the original.
@@ -19,6 +28,7 @@ struct Track {
     std::vector<Command> commands;   // in tick order
     std::uint64_t pathHash = 0;      // hash of the positions walked, to verify each replay
     std::uint32_t length = 0;        // ticks recorded; 0 while still being recorded
+    std::vector<ActionResult> results;  // of its actions, as first played; by command number
 };
 
 // The body of one version of the player while a loop runs.

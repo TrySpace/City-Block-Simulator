@@ -11,7 +11,7 @@ namespace {
 using Bytes = std::vector<std::uint8_t>;
 
 constexpr std::uint32_t kMagic = 0x53524843;  // "CHRS"
-constexpr std::uint32_t kFormat = 9;
+constexpr std::uint32_t kFormat = 10;
 
 // Integers are written little-endian, byte by byte, so the file does not depend on the machine.
 template <typename T>
@@ -58,6 +58,16 @@ void putTrack(Bytes& out, const sim::Track& track) {
         put(out, c.b);
         put(out, c.c);
     }
+    put(out, static_cast<std::uint32_t>(track.results.size()));
+    for (const sim::ActionResult& r : track.results) {
+        put(out, r.command);
+        put(out, static_cast<std::uint8_t>(r.done));
+        put(out, r.condition);
+        put(out, r.at.x);
+        put(out, r.at.y);
+        put(out, r.at.z);
+        put(out, r.struck);
+    }
 }
 
 sim::Track getTrack(Reader& in) {
@@ -74,11 +84,24 @@ sim::Track getTrack(Reader& in) {
         c.type = static_cast<sim::CommandType>(type);
         // For an explosion this is its floor.
         const int most = c.type == sim::CommandType::Explode ? sim::kMaxFloors - 1 : 1;
-        c.moveX = static_cast<std::int8_t>(std::clamp<int>(in.get<std::int8_t>(), -1, most));
+        const int least = c.type == sim::CommandType::Explode ? -int{sim::kMaxBelow} : -1;
+        c.moveX = static_cast<std::int8_t>(std::clamp<int>(in.get<std::int8_t>(), least, most));
         c.moveY = static_cast<std::int8_t>(std::clamp<int>(in.get<std::int8_t>(), -1, 1));
         c.a = in.get<std::int32_t>();
         c.b = in.get<std::int32_t>();
         c.c = in.get<std::int32_t>();
+    }
+    const std::size_t results = in.count(26);
+    track.results.resize(results);
+    for (sim::ActionResult& r : track.results) {
+        r.command = in.get<std::uint32_t>();
+        r.done = in.get<std::uint8_t>() != 0;
+        r.condition = in.get<std::uint8_t>();
+        r.at.x = in.get<std::int32_t>();
+        r.at.y = in.get<std::int32_t>();
+        r.at.z = in.get<std::int32_t>();
+        r.struck = in.get<std::uint64_t>();
+        if (r.command >= track.commands.size()) in.failed = true;
     }
     return track;
 }
