@@ -25,6 +25,7 @@
 
 #include "reshape.h"
 #include "session.h"
+#include "sim/nav.h"
 #include "sim/random.h"
 #include "sim/simulation.h"
 
@@ -232,6 +233,105 @@ bool stress(std::uint32_t count, std::uint32_t map, std::shared_ptr<const sim::T
     return holds;
 }
 
+// The parts on their own, to see which of them is the slow one. One line per number:
+// data;aspect;scenario;size;metric;value
+void data(const char* aspect, const char* scenario, std::size_t size, const char* metric, double value) {
+    std::printf("data;%s;%s;%zu;%s;%.3f\n", aspect, scenario, size, metric, value);
+}
+
+// Ways found on a map one after another, with nothing else going on.
+void benchPaths(const sim::Simulation& s, const sim::Taxonomy& types, const char* scenario, std::uint32_t count) {
+    const sim::Nav nav(*s.map(), types);
+    sim::Random random(11);
+    const std::int32_t edge = s.config().mapSizeMetres * 1000 - 1;
+    const auto spot = [&] {
+        const std::int32_t x = random.between(0, edge), y = random.between(0, edge);
+        return nav.freeNear({x, y, 0});
+    };
+    double total = 0, worst = 0;
+    std::size_t steps = 0;
+    for (std::uint32_t n = 0; n < count; ++n) {
+        const sim::Vec3i from = spot(), to = spot();
+        const double took = timed([&] { steps += nav.path(from, to).size(); });
+        total += took;
+        worst = std::max(worst, took);
+    }
+    if (!steps) return;
+    data("pathfinding", scenario, count, "total_ms", total);
+    data("pathfinding", scenario, count, "worst_ms", worst);
+}
+
+// A day going on, and then a blast over all of it: everyone changes what they are doing at once.
+void benchCascade(const char* aspect, const char* scenario, sim::SimConfig config,
+                  std::shared_ptr<const sim::Taxonomy> types) {
+    sim::Simulation s(config, types);
+    for (int t = 0; t < 300; ++t) s.step();
+    const std::int32_t edge = s.config().mapSizeMetres * 1000;
+    // Reaching a third of the way past the corners: some die, many are hurt, the rest see it.
+    s.queue(sim::Command::explode(edge / 2, edge / 2, edge * 3 / 4));
+    double blast = timed([&] { s.step(); }), worst = blast, total = blast;
+    for (int t = 0; t < 300; ++t) {
+        const double took = timed([&] { s.step(); });
+        worst = std::max(worst, took);
+        total += took;
+    }
+    data(aspect, scenario, s.entities().size(), "blast_ms", blast);
+    data(aspect, scenario, s.entities().size(), "worst_ms", worst);
+    data(aspect, scenario, s.entities().size(), "total_ms", total);
+}
+
+// The morning after: over three days, everyone who was hurt picks their life up again.
+void benchReplanning(const char* scenario, sim::SimConfig config, std::shared_ptr<const sim::Taxonomy> types) {
+    config.days = sim::kMaxDays;
+    sim::Simulation s(config, types);
+    for (int t = 0; t < 300; ++t) s.step();
+    const std::int32_t edge = s.config().mapSizeMetres * 1000;
+    s.queue(sim::Command::explode(edge / 2, edge / 2, edge * 3 / 4));
+    const std::uint32_t day = s.loopTicks() / sim::kMaxDays;
+    while (s.tick() < 2 * day) s.step();
+    double worst = 0, total = 0;
+    while (s.tick() < 2 * day + 400) {
+        const double took = timed([&] { s.step(); });
+        worst = std::max(worst, took);
+        total += took;
+    }
+    data("replanning", scenario, s.entities().size(), "worst_ms", worst);
+    data("replanning", scenario, s.entities().size(), "total_ms", total);
+}
+
+void suite(const std::filesystem::path& levels) {
+    const auto base = sim::Taxonomy::builtin();
+    std::ifstream in(levels / "g-cabin-in-the-woods.json", std::ios::binary);
+    std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    text.erase(text.find("\"people\""));
+    text.erase(text.find_last_of(','));
+    std::string error;
+    const auto types = sim::Taxonomy::withLevels(*base, {text + "}"}, error);
+    const auto cabin = static_cast<std::uint32_t>(base->maps().size()) + 1;
+    const struct {
+        const char* name;
+        std::uint32_t map;
+    } maps[] = {{"obstacle course", 2}, {"random layout", sim::kRandomMap}, {"cabin", cabin}};
+    for (const auto& m : maps) {
+        sim::SimConfig config{100, 60, 1, 200};
+        config.map = m.map;
+        const sim::Simulation s(config, types);
+        for (const std::uint32_t count : {100u, 1000u}) benchPaths(s, *types, m.name, count);
+    }
+    for (const std::uint32_t count : {1000u, 10000u}) {
+        benchCascade("cascade", "open ground", {count, 60, 1, 200}, types);
+        benchReplanning("open ground", {count, 60, 1, 200}, types);
+    }
+    for (const auto& m : maps) {
+        for (const std::uint32_t count : {1000u, 2000u}) {
+            sim::SimConfig config{count, 60, 1, 200};
+            config.map = m.map;
+            benchCascade("cascade with paths", m.name, config, types);
+            benchReplanning(m.name, config, types);
+        }
+    }
+}
+
 void soak() {
     double start = 0;
     for (int round = 1; round <= 200; ++round) {
@@ -324,6 +424,11 @@ int main(int argc, char** argv) {
             holds = stress(size, map) && holds;
         }
         return holds ? 0 : 1;
+    }
+    // --suite <levels folder>: pathfinding, cascades and replanning, each on its own.
+    if (argc == 3 && std::string_view(argv[1]) == "--suite") {
+        suite(argv[2]);
+        return 0;
     }
     if (argc >= 2 && std::string_view(argv[1]) == "--soak") {
         soak();

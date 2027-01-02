@@ -26,8 +26,12 @@ $core = @(& "$sim\build\Release\sim_bench.exe" --stress @Sizes)
 $core += @(& "$sim\build\Release\sim_bench.exe" --stress-map @MapSizes)
 $core += @(& "$sim\build\Release\sim_bench.exe" --stress-random @MapSizes)
 $core += @(& "$sim\build\Release\sim_bench.exe" --stress-levels "$sim\data\levels" 1000 2000)
+# And the parts on their own: path finding, a blast that changes everyone's day, replanning.
+$core += @(& "$sim\build\Release\sim_bench.exe" --suite "$sim\data\levels")
 $lines += $core
 $buckled += $core | Where-Object { $_ -match 'BUCKLES' }
+# A blast or a morning after that takes a tick over its budget counts too.
+$buckled += $core | Where-Object { $_ -match '^data;(cascade|replanning)[^;]*;[^;]+;\d+;worst_ms;([\d.]+)' -and [double]$Matches[2] -gt 33.3 }
 
 $settings = Join-Path ([IO.Path]::GetTempPath()) "chrono-stress-$PID"
 New-Item -ItemType Directory -Force $settings | Out-Null
@@ -65,4 +69,6 @@ $pc = (Get-CimInstance Win32_Processor).Name.Trim()
 $entry = @('', "## $version, $(Get-Date -Format yyyy-MM-dd), $pc", '```') + $lines + '```'
 Add-Content $file $entry -Encoding utf8
 $lines
+# Every run so far, drawn, in a window of its own.
+& "$sim\report.ps1"
 if ($buckled) { Write-Warning 'Buckled. Lower the default of -Sizes to a size that holds, and say so.'; exit 1 }
