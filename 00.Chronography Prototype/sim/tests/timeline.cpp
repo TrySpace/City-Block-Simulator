@@ -37,7 +37,9 @@ using sim::Vec3i;
 
 // Rules broken by the rules of play as they are now. Add a line only for a bug not yet fixed.
 const std::set<std::string> kKnown = {
-    "walk-rift-noticed",  // an Echo going another way only because of where you stand is not noticed
+    // After resolving, rewinding past what an Echo was redone around can send it another way:
+    // nothing of yours is there to take back, and nothing says so.
+    "uncaused-rift-noticed",
 };
 
 const std::map<std::string, const char*> kRules = {
@@ -55,6 +57,7 @@ const std::map<std::string, const char*> kRules = {
     {"rift-reported", "a rift that has happened and is not resolved is reported"},
     {"no-carry-over", "a loop is not left with a rift open or coming"},
     {"walk-rift-noticed", "a rift is noticed also when only your walking (a plate, a door) caused it"},
+    {"uncaused-rift-noticed", "a rift is noticed also when nothing you did in this loop brought it about"},
     {"rift-notice-rewind", "a rift notice goes when you rewind to before it opened"},
 };
 
@@ -222,8 +225,8 @@ private:
             return c.tick <= s_.tick() && c.touchesWorld();
         });
         for (const sim::Rift& rift : s_.rifts()) {
-            if (rift.tick <= s_.tick() && !acted) {
-                fail("walk-rift-noticed", "rift of Echo " + std::to_string(rift.track + 1) + " at " + at(rift.tick) +
+            if (rift.tick <= s_.tick() && !acted && state.stage != RiftWatch::Stage::Open) {
+                fail(s_.causeOf(rift) == 0 ? "uncaused-rift-noticed" : "walk-rift-noticed", "rift of Echo " + std::to_string(rift.track + 1) + " at " + at(rift.tick) +
                                           ", loop " + std::to_string(s_.loopsCompleted() + 1));
                 continue;
             }
@@ -388,14 +391,21 @@ private:
         const std::uint32_t from = watch_.state().cause;
         if (from == 0) return;
         forget(from);
+        const bool walked = watch_.state().walked;
         s_.takeBack(from);
         watch_.reset();
         look();
+        if (walked) input(Command::move(0, 0));
     }
 
     // Refused, as in the viewer, while a rift is open or coming.
     void endLoop() {
         if (s_.resolving() || watch_.state().stage != RiftWatch::Stage::Calm) return;
+        if (s_.endingWouldRift()) {  // play on instead, up to where it happens
+            input(Command::move(0, 0));
+            for (std::uint32_t n = s_.tick(); n + 1 < s_.loopTicks() && !stuck(); ++n) step();
+            return;
+        }
         const std::uint32_t loop = s_.loopsCompleted();
         s_.queue(Command::move(0, 0));
         s_.queue(Command::endLoop());
@@ -406,7 +416,7 @@ private:
     void resolve() {
         if (s_.resolving() || watch_.state().stage != RiftWatch::Stage::Open) return;
         const RiftWatch::State open = watch_.state();
-        if (!s_.startResolving(open.rift, open.cause, open.opened)) return;
+        if (open.walked || !s_.startResolving(open.rift, open.cause, open.opened)) return;
         if (counting) ++reached.resolving;
         watch_.reset();
     }

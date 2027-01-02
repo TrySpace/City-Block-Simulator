@@ -120,6 +120,10 @@ void Simulation::noteKeptOut(std::size_t track, const Vec3i& tried) {
     const std::int32_t radius = blockRadius();
     const Vec3i block = positions_[static_cast<std::size_t>(level->core)];
     if (radius == kBlockRadius || distance(tried, block) >= radius) return;
+    // Where the recording was kept out as well, nothing has changed.
+    const auto& walked = echoes_[track].walked;
+    const std::size_t next = (tick_ + kWalkSample - 1) / kWalkSample - 1;  // the sample noted by now or next
+    if (next < walked.size() && distance(walked[next], block) >= radius) return;
     const auto same = [&](const Rift& r) { return r.track == track && r.why == RiftWhy::Blocked; };
     if (std::none_of(rifts_.begin(), rifts_.end(), same)) {
         rifts_.push_back({static_cast<std::uint32_t>(track), kNoCommand, tick_, RiftWhy::Blocked, kNobody});

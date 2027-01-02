@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "sim/player.h"
@@ -57,6 +58,7 @@ public:
         Rift rift;                // the earliest one
         std::uint32_t cause = 0;  // the tick of the live action that did it
         std::uint32_t opened = 0;  // the tick on which it opened
+        bool walked = false;       // a step of yours did it, not a doing: it can only be taken back
     };
     // Call after every step, seek or take-back.
     const State& update(const Simulation& sim);
@@ -69,6 +71,7 @@ private:
     std::size_t actions_ = 0;  // live actions played when it was made
     std::uint32_t latest_ = 0;  // tick of the last of them
     std::uint32_t loop_ = 0;
+    std::optional<Rift> notMine_;  // one that nothing of yours in this loop did
 };
 
 }  // namespace sim
