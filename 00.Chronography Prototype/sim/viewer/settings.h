@@ -44,7 +44,7 @@ struct Settings {
     bool bounce = false;    // at the end of the loop, or of a level, play back to the start and again
     bool autoplay = true;   // a world that is loaded (again) runs on, a level playing itself
     float speed = 1;  // of playback: 0.5 (slow motion), or a whole number up to 32
-    bool echoPaths = false;  // draw where every Echo walks
+    bool echoPaths = true;   // draw where every Echo walks
     bool allPaths = false;   // draw every NPC's planned route
     bool creaturePaths = false;
     bool movingPaths = false;  // of moving objects
