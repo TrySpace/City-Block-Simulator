@@ -346,26 +346,89 @@ void Simulation::load(std::vector<Track> echoes, Track live, std::uint32_t loops
     pending_.clear();
     snapshots_.clear();
     forgetRecords(0);  // a new loop, or other inputs
+    forgetMeddling();
     resetToStart();
 }
 
 void Simulation::queue(const Command& command) { pending_.push_back(command); }
 
-void Simulation::step() {
-    ++tick_;
-    searches_ = 0;
-
-    // 1. New live input replaces whatever the live log still held from this tick on.
-    if (!pending_.empty()) {
-        auto& log = controlledTrack().commands;
+// 1. New live input replaces whatever the live log still held from this tick on. A blast is not
+// you doing otherwise: it goes in between, and the recording runs on, checked.
+void Simulation::takeInput() {
+    if (pending_.empty()) return;
+    auto& log = controlledTrack().commands;
+    const std::uint32_t walked = static_cast<std::uint32_t>(controlledTrack().walked.size()) * kWalkSample;
+    const std::uint32_t recorded = std::max(log.empty() ? 0 : log.back().tick, walked);
+    const bool meddling = std::all_of(pending_.begin(), pending_.end(), [](const Command& c) {
+        return c.type == CommandType::Explode;
+    });
+    if (!resolution_ && meddling && recorded >= tick_) {
+        if (!unmeddled_) unmeddled_ = live_, meddled_ = tick_;
+        replayUntil_ = std::max(replayUntil_, recorded);
+        auto at = std::find_if(log.begin(), log.end(), [&](const Command& c) { return c.tick > tick_; });
+        const auto number = static_cast<std::uint32_t>(at - log.begin());
+        for (ActionResult& result : live_.results) {
+            if (result.command >= number) result.command += static_cast<std::uint32_t>(pending_.size());
+        }
+        for (Command& command : pending_) command.tick = tick_;
+        log.insert(at, pending_.begin(), pending_.end());
+        while (!snapshots_.empty() && snapshots_.back()->tick >= tick_) snapshots_.pop_back();
+        forgetRecords(tick_);
+    } else {
+        const bool cut = !log.empty() && log.back().tick >= tick_;
         while (!log.empty() && log.back().tick >= tick_) log.pop_back();
         forgetFuture(tick_);
+        forgetMeddling();
+        // Taking over with something other than a step: stand, do not walk on as recorded.
+        const bool steps = std::any_of(pending_.begin(), pending_.end(),
+                                       [](const Command& c) { return c.type == CommandType::Move; });
+        if (cut && !steps && !resolution_) pending_.insert(pending_.begin(), Command::move(0, 0));
         for (Command command : pending_) {
             command.tick = tick_;
             log.push_back(command);
         }
-        pending_.clear();
     }
+    pending_.clear();
+}
+
+void Simulation::forgetMeddling() {
+    replayUntil_ = meddled_ = 0;
+    unmeddled_.reset();
+    conflict_ = {};
+    broke_ = false;
+}
+
+// The recording stops here: what is left of it is dropped, and you stand.
+void Simulation::stopReplay() {
+    broke_ = false;
+    replayUntil_ = 0;
+    auto& log = live_.commands;
+    while (!log.empty() && log.back().tick > tick_) log.pop_back();
+    Command stand = Command::move(0, 0);
+    stand.tick = tick_ + 1;
+    log.push_back(stand);
+    next_.back() = std::min(next_.back(), log.size() - 1);
+    while (!live_.results.empty() && live_.results.back().command >= log.size() - 1) live_.results.pop_back();
+    live_.walked.resize(std::min<std::size_t>(live_.walked.size(), tick_ / kWalkSample));
+    while (!snapshots_.empty() && snapshots_.back()->tick > tick_) snapshots_.pop_back();
+}
+
+void Simulation::undoMeddling() {
+    if (!unmeddled_) return;
+    const std::uint32_t at = meddled_;
+    live_ = std::move(*unmeddled_);
+    forgetMeddling();
+    snapshots_.clear();
+    forgetRecords(0);
+    resetToStart();
+    seekTo(at - 1);
+}
+
+void Simulation::step() {
+    ++tick_;
+    searches_ = 0;
+
+    takeInput();
 
     // What happens by itself comes first, so that a player's doing of the same tick wins.
     for (std::size_t n = 0; n < incidents_.size(); ++n) {
@@ -421,6 +484,7 @@ void Simulation::step() {
     if (tick_ % kWalkSample == 0) {
         for (std::size_t t = 0; t < avatars_.size(); ++t) noteWalk(t);
     }
+    if (broke_) stopReplay();
 
     if (tick_ == loopTicks_) {
         if (resolution_) giveUp();  // not in time
@@ -430,6 +494,7 @@ void Simulation::step() {
 }
 
 void Simulation::finishLoop() {
+    forgetMeddling();
     // A loop without new interference must repeat the previous loop exactly.
     // In a level you play, walking about changes the world too: plates, doors, what is carried.
     const bool interfered = play() || std::any_of(live_.commands.begin(), live_.commands.end(),
@@ -452,6 +517,7 @@ void Simulation::finishLoop() {
     ++loopsCompleted_;
     snapshots_.clear();
     forgetRecords(0);  // a new loop, or other inputs
+    forgetMeddling();
     resetToStart();
 }
 

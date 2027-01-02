@@ -28,12 +28,16 @@ void Simulation::judge(std::size_t track, std::uint32_t command, ActionResult re
             break;
         }
     }
+    // The present you, while a recording runs on under something new, is held to it as an Echo is.
+    const bool replaying = track == echoes_.size() && tick_ <= replayUntil_;
     auto& results = (echo ? echoes_[track] : live_).results;
     const auto at = std::lower_bound(results.begin(), results.end(), command,
                                      [](const ActionResult& r, std::uint32_t n) { return r.command < n; });
     result.command = command;
     if (at == results.end() || at->command != command) {
         results.insert(at, result);
+    } else if (replaying) {
+        if (!same(*at, result, config_.sameSpot) && !broke_) broke_ = true, conflict_ = {tick_, false};
     } else if (!echo) {
         *at = result;
     } else if (!same(*at, result, config_.sameSpot)) {
@@ -74,6 +78,7 @@ void Simulation::takeBack(std::uint32_t from) {
     auto& log = live_.commands;
     while (!log.empty() && log.back().tick >= from) log.pop_back();
     forgetFuture(from);
+    forgetMeddling();
     seekTo(std::min(from - 1, tick_));
 }
 

@@ -51,7 +51,7 @@ std::string echoAction(const sim::Simulation& sim, const sim::Command& command, 
            (whom < sim.entities().size() ? sim.nameOf(whom) : std::string("someone"));
 }
 
-enum class RiftChoice : std::uint8_t { None, TakeBack, Resolve, GiveUp };
+enum class RiftChoice : std::uint8_t { None, TakeBack, Resolve, GiveUp, Undo, Keep };
 
 double secondsOf(std::uint32_t ticks) { return static_cast<double>(ticks) / sim::kTicksPerSecond; }
 
@@ -112,6 +112,21 @@ RiftChoice riftNotice(const sim::Simulation& sim, const sim::RiftWatch::State& s
                       const MapView& view, float top) {
     const float middle = view.left + view.size / 2;
     if (sim.resolving()) return resolvingNotice(sim, view, middle, top);
+    if (const sim::Conflict conflict = sim.conflict(); conflict.tick != 0 && sim.tick() >= conflict.tick) {
+        const sim::Vec3i at = sim.avatars().back().position;
+        const SDL_FPoint spot = view.toScreen(at);
+        ImGui::GetBackgroundDrawList()->AddCircle({spot.x, spot.y}, ui(18), IM_COL32(255, 110, 100, 255), 0, ui(3));
+        beginRiftWindow(middle, top);
+        ImGui::TextColored({1, 0.45f, 0.4f, 1}, "CONFLICT DETECTED at %.1f s", secondsOf(conflict.tick));
+        ImGui::TextUnformatted(conflict.walk ? "You cannot walk the way you did from here (red ring)."
+                                             : "What you did next can no longer happen (red ring).");
+        RiftChoice choice = RiftChoice::None;
+        if (ImGui::Button("Rewind: undo what caused it (Backspace)") || riftKey(ImGuiKey_Backspace)) choice = RiftChoice::Undo;
+        ImGui::SameLine();
+        if (ImGui::Button("Carry on from here (Enter)") || riftKey(ImGuiKey_Enter)) choice = RiftChoice::Keep;
+        ImGui::End();
+        return choice;
+    }
     if (state.stage == sim::RiftWatch::Stage::Calm) {
         if (note.empty()) return RiftChoice::None;
         beginRiftWindow(middle, top);

@@ -394,7 +394,14 @@ Snapshots grow faster than the time played, because hurt and dead entities pile 
 ## The block, and a rift in a level (0.53)
 
 - A level's block (`play.carry`) is picked up and put down with R (`PickUp` and `PutDown` commands, so Echoes repeat it). Lying, it is an obstacle like a rock and a weight on a plate. A socket (`carry.to`) is optional.
-- Rocks differ: they are dropped and lifted under the pointer from anywhere, the block only where you stand.
+- Rocks use the same key (0.54): put down where you stand, the one next to you picked up.
 - `play.mend`: the exit counts only after a rift has been resolved. `play.sprintFrom`: the first loop you can hurry in.
 - Hint goals `placed`, `resolving`, `mended`; a hint's `calm` text shows while no rift is coming.
 - Autoplay steps `wait`, `pickUp`, `putDown`, `resolve`, `return`; resolving can let go early, and the Echo's remaining steps are skipped.
+
+## A blast in a played stretch (0.54)
+
+- The bug: a blast queued after rewinding cut off the rest of your recording, so you walked on in the last recorded direction.
+- Now a blast goes in between the recorded commands. Up to where the recording reached, the present you is held to it as an Echo is (same results, same walk within `sameSpot`).
+- At the first mismatch the replay stops: `Conflict` says when; the viewer offers to undo the blast (`undoMeddling`) or carry on. No rift resolving.
+- Taking over yourself (moving, possessing) is a new choice: the recording is cut as before; if that was not a step, a stop is added.

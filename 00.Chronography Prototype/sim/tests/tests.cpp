@@ -1077,6 +1077,30 @@ void tutorialsCanBeFinished() {
         }
     }
 
+    // In the third a slow player has about five seconds to spare with the block.
+    {
+        sim::Simulation s = open("Tutorial 3");
+        viewer::Autoplay autoplay;
+        autoplay.on = true;
+        bool waited = false;
+        while (!s.playState().completed) {
+            if (!waited && s.play()->solution[autoplay.step].kind == sim::SolutionStep::Kind::PutDown) {
+                s.queue(sim::Command::move(0, 0));
+                for (int n = 0; n < 9 * 15; ++n) s.step();  // 4.5 s of dithering
+                waited = true;
+            }
+            const auto next = autoplay.drive(s);
+            if (next == viewer::Autoplay::Next::Done) break;
+            if (next == viewer::Autoplay::Next::EndLoop) viewer::endLoop(s, 0, [&] { s.step(); });
+            s.step();
+            if (!s.resolving()) continue;
+            if (const auto back = s.tryReturn()) {
+                while (s.tick() < *back) s.step();
+            }
+        }
+        CHECK(waited && s.playState().completed && s.loopsCompleted() == 1);
+    }
+
     // And not without doing what each one teaches.
     sim::Simulation one = open("Tutorial 1");
     CHECK(one.play() && one.play()->hints.size() == 4 && one.map()->cast.empty());
@@ -1095,14 +1119,74 @@ void tutorialsCanBeFinished() {
 
     // The third: the block is a weight and solid, and the way out wants the rift resolved.
     sim::Simulation three = open("Tutorial 3");
-    CHECK(walkTo(three, 8, 31) && walkTo(three, 13, 31));
+    CHECK(walkTo(three, 8, 31) && walkTo(three, 19, 31));
     three.queue(sim::Command::pickUp());
     three.step();
-    CHECK(three.playState().carrier == 0 && walkTo(three, 16, 31));
+    CHECK(three.playState().carrier == 0 && walkTo(three, 21, 31));
     three.queue(sim::Command::putDown());
     three.step();
     CHECK(three.placed(thing(three, "plateE")) && three.isOpen(thing(three, "exitdoor")) && !three.mended());
-    CHECK(walkTo(three, 12, 31) && !walkTo(three, 20, 31) && three.avatars().back().position.x < 16'000);  // solid
+    CHECK(walkTo(three, 18, 31) && !walkTo(three, 26, 31) && three.avatars().back().position.x < 21'000);  // solid
+}
+
+// Killing the one whose body a recording walks through a staff door with is a conflict at the
+// door, for the recording of the first loop and of a later one, and for an Echo.
+void aBlastIntoARecordingIsAConflict() {
+    const std::string level = R"({"name": "Conflict", "size": 40, "seed": 5, "start": [6, 20], "button": "Conflict",
+      "daySeconds": 30, "play": {"doors": [{"id": "door", "body": "Guard"}]},
+      "things": [{"type": "chamberfloor", "at": [20, 20], "box": [40, 40]},
+        {"type": "chamberwall", "line": [[20, 0], [20, 17]], "width": 0.6},
+        {"type": "chamberwall", "line": [[20, 23], [20, 40]], "width": 0.6},
+        {"type": "labdoor", "line": [[20, 17], [20, 23]], "width": 0.8, "id": "door", "name": "Door"},
+        {"type": "roadend", "at": [7, 20], "box": [3, 3], "id": "post", "name": "Post"}],
+      "people": [{"name": "Guard", "type": "dummy", "home": "post", "day": [{"at": 0.9, "to": "home"}]}],
+      "creatures": [], "objects": [], "events": []})";
+    std::string error;
+    const auto types = sim::Taxonomy::withLevels(*sim::Taxonomy::builtin(), {level}, error);
+    CHECK(error.empty());
+    sim::SimConfig config;
+    config.map = static_cast<std::uint32_t>(types->maps().size());
+    config.mapSizeMetres = 40;
+    config.entityCount = 1;
+    config.loopSeconds = 30;
+    config.startX = 6'000;
+    config.startY = 20'000;
+    const auto borrowAndCross = [](sim::Simulation& s) {
+        s.queue(sim::Command::possess(0));
+        s.queue(sim::Command::move(1, 0));
+        while (s.tick() < 600) s.step();
+    };
+    const auto blast = [](sim::Simulation& s) {
+        s.seekTo(30);
+        s.queue(sim::Command::explode(s.positions()[0].x, s.positions()[0].y, 3'000));
+        while (s.tick() < 600 && s.conflict().tick == 0) s.step();
+    };
+    for (const int loopsBefore : {0, 1}) {
+        sim::Simulation s(config, types);
+        for (int n = 0; n < loopsBefore; ++n) endLoop(s);
+        borrowAndCross(s);
+        const sim::Vec3i across = s.avatars().back().position;
+        CHECK(across.x > 22'000);
+        const std::uint64_t as = s.stateChecksum();
+        blast(s);
+        CHECK(s.conflict().tick > 30 && s.conflict().walk);
+        // It stops there, on this side of the door, and stays.
+        const sim::Vec3i stopped = s.avatars().back().position;
+        for (int n = 0; n < 90; ++n) s.step();
+        CHECK(stopped.x < 20'000 && sim::distance(stopped, s.avatars().back().position) < 500);
+        s.undoMeddling();
+        CHECK(s.conflict().tick == 0);
+        s.seekTo(600);
+        CHECK(s.stateChecksum() == as && s.avatars().back().position.x == across.x);
+    }
+    // An Echo that loses its body cannot walk its way either.
+    sim::Simulation s(config, types);
+    borrowAndCross(s);
+    endLoop(s);
+    while (s.tick() < 30) s.step();
+    s.queue(sim::Command::explode(s.positions()[0].x, s.positions()[0].y, 3'000));
+    while (s.tick() < 600) s.step();
+    CHECK(!s.rifts().empty() && s.rifts().front().why == sim::RiftWhy::Blocked && s.conflict().tick == 0);
 }
 
 // The cabin has heights: birds off the ground, and whoever is in the cellar under it.
@@ -1886,6 +1970,7 @@ int main() {
     possessionWorks();
     tutorialsCanBeFinished();
     cabinHasHeights();
+    aBlastIntoARecordingIsAConflict();
     wallsAreSolid();
     rocksAreWalkedRound();
     for (const std::uint32_t map : {0u, 5u, 7u, 11u}) nobodyWalksIntoRocks(map);

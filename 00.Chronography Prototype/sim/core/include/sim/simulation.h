@@ -23,7 +23,7 @@ namespace sim {
 
 // The version of the rules. A saved session replays its inputs, so raise this whenever the
 // same inputs can give a different result (the reference checksum test shows when).
-inline constexpr std::uint32_t kRulesVersion = 13;
+inline constexpr std::uint32_t kRulesVersion = 14;
 
 inline constexpr std::uint32_t kSnapshotInterval = 5 * kTicksPerSecond;
 inline constexpr std::uint32_t kKnockTicks = kTicksPerSecond / 2;  // flight after an explosion
@@ -47,6 +47,12 @@ struct Incident {
 };
 
 // How far a level you play has got in this loop.
+// What you recorded could not happen any more, and the replay of it stopped there.
+struct Conflict {
+    std::uint32_t tick = 0;  // 0: none
+    bool walk = false;       // you could not walk the way you did, rather than not do what you did
+};
+
 struct PlayState {
     std::uint32_t open = 0;               // one bit per door of Play::gates
     std::uint32_t carrier = kNobody;      // the avatar that has what is carried
@@ -91,6 +97,11 @@ public:
     // from then on. False if it cannot be done.
     bool startResolving(const Rift& rift, std::uint32_t cause, std::uint32_t opened);
     const Resolution* resolving() const { return resolution_ ? &*resolution_ : nullptr; }
+    // A blast put into a stretch you have already played leaves your recording running.
+    // If that no longer works out, this says where it stopped.
+    Conflict conflict() const { return conflict_; }
+    void keepConflict() { conflict_ = {}; }  // carry on from where it stopped
+    void undoMeddling();                     // as it was before the blast
     // Call after every step while resolving. Once the Echo has done what it had to and is back
     // on its way, puts the redone Echo in place, goes to tick 0 and returns the tick to play to.
     std::optional<std::uint32_t> tryReturn();
@@ -386,6 +397,14 @@ private:
     PlayState playState_;
     std::vector<Rift> rifts_;             // of this loop; not state
     std::optional<Resolution> resolution_;
+    std::uint32_t replayUntil_ = 0;  // up to this tick the present you is held to the recording
+    std::uint32_t meddled_ = 0;      // when the blast went in
+    std::optional<Track> unmeddled_;  // the recording before that
+    Conflict conflict_;
+    bool broke_ = false;  // on this tick
+    void takeInput();     // what was queued goes into the log
+    void stopReplay();
+    void forgetMeddling();
     bool forecasting_ = false;            // a copy looking ahead: no loop ends
     std::uint64_t trace_ = 0;             // running hash of the loop in progress
     std::optional<std::uint64_t> lastLoop_;

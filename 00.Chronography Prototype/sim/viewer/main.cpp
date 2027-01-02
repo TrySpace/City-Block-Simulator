@@ -257,7 +257,7 @@ int run(const Options& options) {
     const fs::path sessionFile = options.settingsDir / "session.chrono";
     Uint64 chargeStart = 0;  // when the right button went down on the map, 0 = not charging
     sim::Vec3i chargeAt;
-    bool rockKey = false;  // a rock is to be dropped or picked up under the pointer
+    bool rockKey = false;  // a rock or the block is to be picked up or put down
     bool bodyKey = false;  // the nearest body is to be taken, or the one you are in left
     bool wasInBody = false;
     Camera camera;
@@ -533,7 +533,7 @@ int run(const Options& options) {
         for (; owed >= kTickNs; owed -= kTickNs) {
             const Uint64 start = SDL_GetTicksNS();
             const bool was = simulation->resolving() != nullptr;
-            const bool won = progress.won;
+            const bool won = progress.won, conflicted = simulation->conflict().tick != 0;
             if (speed < 1) glide.keep(*simulation);
             advance();
             const double ms = static_cast<double>(SDL_GetTicksNS() - start) / 1e6;
@@ -546,6 +546,11 @@ int run(const Options& options) {
             if (resolved(was) && !autoplay.on) {
                 paused = true;
                 sentMove.reset();
+                owed = 0;
+                break;
+            }
+            if (!conflicted && simulation->conflict().tick != 0) {  // stop to show it
+                paused = true;
                 owed = 0;
                 break;
             }
@@ -577,7 +582,9 @@ int run(const Options& options) {
         const int lowest = simulation->map() ? simulation->map()->lowest() : 0;
         viewFloor = std::clamp(viewFloor, lowest, lowest + floors - 1);
         const auto fit = [&] {
-            MapView fitted = MapView::fit(static_cast<float>(width), static_cast<float>(height),
+            // Under the map, a strip of its own for what the keys do.
+            const float strip = options.mapOnly ? 0 : ui(kControlsStrip);
+            MapView fitted = MapView::fit(static_cast<float>(width), static_cast<float>(height) - strip,
                                           simulation->config().mapSizeMetres, camera);
             fitted.floor = viewFloor;
             fitted.floors = floors;
@@ -767,21 +774,18 @@ int run(const Options& options) {
                 rockKey = false;
             }
         }
-        // A rock under the pointer: dropped, or the one there picked up.
+        // A rock: the one you are next to is picked up, else one is put down where you stand.
         if (rockKey) {
             rockKey = false;
-            float windowX = 0, windowY = 0, x = 0, y = 0;
-            SDL_GetMouseState(&windowX, &windowY);
-            SDL_RenderCoordinatesFromWindow(renderer, windowX, windowY, &x, &y);
-            if (view.contains(x, y) && !ImGui::GetIO().WantCaptureMouse) {
-                const sim::Vec3i at = view.toMap(x, y);
-                const bool there = std::any_of(
-                    simulation->obstacles().begin(), simulation->obstacles().end(), [&](const sim::Obstacle& o) {
-                        return sim::floorOf(o.at) == sim::floorOf(at) && sim::distance(o.at, at) <= o.radius;
-                    });
-                simulation->queue(there ? sim::Command::lift(at.x, at.y, sim::floorOf(at))
-                                        : sim::Command::drop(at.x, at.y, sim::kRockRadius, sim::floorOf(at)));
-            }
+            const sim::Vec3i at = you(*simulation).position;
+            const auto near = std::find_if(
+                simulation->obstacles().begin(), simulation->obstacles().end(), [&](const sim::Obstacle& o) {
+                    return o.radius == sim::kRockRadius && sim::floorOf(o.at) == sim::floorOf(at) &&
+                           sim::distance(o.at, at) <= o.radius + 1'500;
+                });
+            simulation->queue(near != simulation->obstacles().end()
+                                  ? sim::Command::lift(near->at.x, near->at.y, sim::floorOf(at))
+                                  : sim::Command::drop(at.x, at.y, sim::kRockRadius, sim::floorOf(at)));
         }
         // Explosion: the radius grows 30 m per second of holding, from 2 m.
         if (rightDown && onMap) {
@@ -1078,6 +1082,16 @@ int run(const Options& options) {
         markPlay(*simulation, view);
         const PlayChoice asked = options.mapOnly ? PlayChoice::None : playNotice(*simulation, progress, autoplay.on,
                                                                       rifts.state().stage != sim::RiftWatch::Stage::Calm, view);
+        if (!options.mapOnly) {
+            Usable usableNow;
+            usableNow.sprint = !simulation->play() ||
+                            static_cast<int>(simulation->loopsCompleted()) + 1 >= simulation->play()->sprintFrom;
+            usableNow.body = you(*simulation).body != sim::kNoBody || nearestBody(*simulation).has_value();
+            usableNow.endLoop = simulation->play() && !simulation->resolving();
+            usableNow.rewind = rifts.state().stage != sim::RiftWatch::Stage::Calm || simulation->resolving() ||
+                            simulation->conflict().tick != 0;
+            controlsStrip(view, usableNow, active.swapMouse);
+        }
         const RiftChoice choice = riftNotice(*simulation, rifts.state(), riftNote, view, view.top + ui(50));
         ImGui::Render();
         ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), renderer);
@@ -1164,6 +1178,8 @@ int run(const Options& options) {
         if (choice != RiftChoice::None) {
             if (choice == RiftChoice::TakeBack) simulation->takeBack(rifts.state().cause);
             if (choice == RiftChoice::GiveUp) simulation->giveUp();
+            if (choice == RiftChoice::Undo) simulation->undoMeddling();
+            if (choice == RiftChoice::Keep) simulation->keepConflict();
             if (choice == RiftChoice::Resolve) {
                 const sim::RiftWatch::State open = rifts.state();
                 if (simulation->startResolving(open.rift, open.cause, open.opened)) {

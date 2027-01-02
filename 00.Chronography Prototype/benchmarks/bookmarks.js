@@ -41,4 +41,5 @@ window.BOOKMARKS = [
   { v: "0.52", kind: "benchmark", text: "Full run every fifth version, a short one between; headless CPU use measured rightly again (0.50 and 0.51 were wrong and are left out)." },
   { v: "0.53", kind: "benchmark", text: "Big bomb: median of three 15 s runs (before: one of 30 s). Build and run times recorded." },
   { v: "0.53", kind: "new feature", text: "Tutorials 2 and 3 redone: borrow a body; block, sprint and a time rift to resolve." },
+  { v: "0.54", kind: "fix", text: "A blast in a played stretch leaves the recording running and says where it no longer fits; controls strip; rocks where you stand." },
 ];

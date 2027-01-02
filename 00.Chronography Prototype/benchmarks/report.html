@@ -13,6 +13,8 @@ h1{font-size:20px;margin:0 12px 0 0;display:inline}h2{font-size:21px;margin:30px
 section h2,h2{font-size:28px;margin:38px 0 12px;padding:8px 16px;border-left:6px solid var(--s1);border-radius:6px;background:linear-gradient(90deg,color-mix(in srgb,var(--s1) 18%,transparent),transparent 70%)}
 h2 small,h3 small{font-weight:400;font-size:14px;color:var(--dim);margin-left:10px}h3.sub{margin:16px 0 8px;font-size:19px}
 .mbar{display:grid;grid-template-columns:44px 1fr 90px;gap:8px;align-items:center;margin:5px 0;font-size:13px}.mbar i{display:block;height:18px;border-radius:0 4px 4px 0;background:var(--ink);min-width:2px}.mbar.other i{background:var(--m2)}.mbar b{text-align:right}
+.tip{font-size:12px;line-height:1.35;width:max-content}.tip strong{font-size:13px}.tip .rows{display:grid;grid-template-columns:auto auto;gap:0 10px;white-space:nowrap}.tip .rows.two{grid-template-columns:auto auto auto auto}.tip b{text-align:right}.tip i{display:inline-block;width:8px;height:8px;border-radius:4px;margin-right:4px}.tip small{color:var(--dim)}
+.dot{position:absolute;width:9px;height:9px;margin:-5.5px;border:2px solid var(--card);border-radius:50%;box-shadow:0 0 0 1px var(--ink);pointer-events:none;z-index:6}
 .plot{position:relative}.cursor{position:absolute;top:8px;bottom:24px;width:1px;background:var(--ink);opacity:.45;pointer-events:none;z-index:5}
 @media (max-width:700px){.grid,.grid.two,.grid.three{grid-template-columns:1fr}body{padding:0 20px}}
 #hero .card{display:flex;flex-direction:column}#hero .plot{margin-top:auto}
@@ -31,7 +33,7 @@ table{border-collapse:collapse;width:100%}td,th{padding:3px 8px;border-bottom:1p
 details.card{margin-top:10px}summary{cursor:pointer;font-weight:600}
 .move{display:grid;grid-template-columns:minmax(240px,460px) 1fr 200px;gap:10px;align-items:center;padding:2px 0}
 .track{position:relative;height:12px}.track i{position:absolute;top:0;bottom:0}.track b{position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:var(--dim)}
-.tip{max-width:380px;white-space:normal;font-size:13px}.tip div{white-space:nowrap}.tip p{margin:4px 0 0;max-width:360px}
+
 </style></head><body>
 <h1>Chronography benchmarks</h1><span id="head" class="dim"></span>
 <div id="key"></div>
@@ -327,7 +329,13 @@ function draw(card){
   series.push({type:"scatter",yAxisIndex:1,silent:true,symbol:"diamond",symbolSize:7,animation:false,itemStyle:{color:css("--card"),borderColor:dim,borderWidth:1},data:uniq(marks).map(i=>[i,0.97])});
   card.chart.setOption({
     grid:{left:46,right:14,top:10,bottom:26},
-    tooltip:{trigger:"axis",confine:true,transitionDuration:0,backgroundColor:css("--card"),borderColor:dim,textStyle:{color:ink},
+    // The box stays off the graph: just above it, or below where there is no room, following the mouse sideways.
+    tooltip:{trigger:"axis",appendTo:document.body,confine:false,transitionDuration:0,padding:[4,8],backgroundColor:css("--card"),borderColor:dim,textStyle:{color:ink},
+      position:(point,params,box,rect,size)=>{
+        const plot=card.chart.getDom().getBoundingClientRect(), [w,h]=size.contentSize;
+        const left=Math.max(4,Math.min(document.documentElement.clientWidth-w-4,plot.left+point[0]-w/2));
+        return [left-plot.left, plot.top-h-6>=0||plot.bottom+h+6>innerHeight?-h-6:plot.height+6];
+      },
       axisPointer:{type:"line",snap:true,lineStyle:{color:dim}},formatter:(ps)=>{if(!card.over)return ""; const v=Array.isArray(ps)?ps[0].axisValue:ps.axisValue; return tip(card,d.xv?d.xv.reduce((b,x,i)=>Math.abs(x-v)<Math.abs(d.xv[b]-v)?i:b,0):Math.round(v));}},
     xAxis:{type:"value",min:from-pad,max:to+pad,minInterval:d.xv?1000:1,splitLine:{show:false},axisLine:{lineStyle:{color:grid}},axisPointer:{label:{show:false}},
       axisLabel:{color:dim,hideOverlap:true,formatter:d.xv?(v)=>v.toLocaleString():(i)=>Number.isInteger(i)?X[i]||"":""}},
@@ -365,9 +373,23 @@ function nice(v){const p=Math.pow(10,Math.floor(Math.log10(v))); return [1,1.2,1
 function tip(card,i){
   const d=card.d, X=d.x||V.map(v=>v.v);
   const rows=d.lines.map(l=>({l,r:l.rows[i]})).filter(q=>q.r).sort((a,b)=>b.r[4]-a.r[4]).map(({l,r})=>
-    `<div style="opacity:${isHot(card,l)?1:0.4};font-weight:${card.hot&&isHot(card,l)?600:400}"><span style="color:${card.colour(l.place)}">●</span> ${esc(l.place+(l.measure?", "+l.measure:""))}: <b>${fmt(r[4])}${d.unit}</b>${r.from?` <span class="dim">from ${r.from}</span>`:""}${r[5]&&!(d.xv&&r[4]>d.budget)?"":' <span class="bad">over budget</span>'}</div>`);
-  const marks=d.x?[]:MARKS.filter(m=>m.v===X[i]&&marked(m,d));
-  return `<div class="tip"><b>${d.x?esc(X[i])+(d.title?", "+esc(d.title):""):esc(X[i])+"   "+esc(V[i].date)}</b>${rows.join("")||'<div class="dim">not measured</div>'}${marks.map(m=>`<p>◇ ${esc(said(m))}</p>`).join("")}</div>`;
+    `<span style="opacity:${isHot(card,l)?1:0.4}"><i style="background:${card.colour(l.place)}"></i>${esc(l.place+(l.measure?", "+l.measure:""))}${r.from?` <small>(${r.from})</small>`:""}</span><b class="${r[5]&&!(d.xv&&r[4]>d.budget)?"":"bad"}" style="opacity:${isHot(card,l)?1:0.4}">${fmt(r[4])}${d.unit.startsWith("%")?"%":d.unit}</b>`);
+  return rows.length?`<div class="tip"><strong>${esc(X[i])}</strong><div class="rows${rows.length>6?" two":""}">${rows.join("")}</div></div>`:"";
+}
+// The hovered graph: an upright line at the point and a dot on every line there.
+function spot(card,i){
+  for(const o of card.dots||[])o.remove(); card.dots=[];
+  if(i===null){card.cursor.hidden=true;return;}
+  const d=card.d, x=d.xv?d.xv[i]:i;
+  card.cursor.hidden=false; card.cursor.style.left=card.chart.convertToPixel({xAxisIndex:0},x)+"px";
+  for(const l of d.lines){
+    const r=l.rows[i]; if(!r)continue;
+    // Stacked bars show their parts themselves.
+    if(d.bars||(card.log&&r[4]<=0))continue;
+    const dot=document.createElement("div"); dot.className="dot"; dot.style.background=card.colour(l.place);
+    const [px,py]=card.chart.convertToPixel({gridIndex:0},[x,r[4]]); dot.style.left=px+"px"; dot.style.top=py+"px";
+    card.chart.getDom().appendChild(dot); card.dots.push(dot);
+  }
 }
 const light=(card,test)=>{card.hot=test; draw(card);};
 // Zooming: the wheel scales the range round the version under the mouse, eased over a few frames.
@@ -410,8 +432,13 @@ function zoomable(card){
   window.addEventListener("pointerup",()=>{drag=null;});
   const reset=()=>{if(card.d.xv)return; card.target=[card.lo,card.hi]; ease(card);};
   dom.addEventListener("dblclick",reset);
-  dom.addEventListener("pointermove",(e)=>{card.over=true; const p=at(e); mark(!card.d.x&&card.chart.containPixel({gridIndex:0},p)?Math.round(versionAt(p)):null);});
-  dom.addEventListener("pointerleave",()=>{card.over=false; mark(null);});
+  dom.addEventListener("pointermove",(e)=>{
+    card.over=true; const p=at(e), d=card.d, inside=card.chart.containPixel({gridIndex:0},p);
+    let i=null;
+    if(inside){const v=versionAt(p); i=d.xv?d.xv.reduce((b,x,k)=>Math.abs(x-v)<Math.abs(d.xv[b]-v)?k:b,0):Math.max(0,Math.min((d.x||V).length-1,Math.round(v)));}
+    mark(d.x?null:i); spot(card,i);
+  });
+  dom.addEventListener("pointerleave",()=>{card.over=false; mark(null); spot(card,null);});
 }
 for(const [where,specs] of Object.entries(SPECS))for(const spec of specs){
   const grid=where==="hero"?el("hero"):document.querySelector(`[data-grid="${where}"]`);

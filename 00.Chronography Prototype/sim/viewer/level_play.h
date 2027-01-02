@@ -22,7 +22,7 @@ struct PlayProgress {
                 break;
             }
         }
-        won = won || sim.playState().completed;
+        won = sim.playState().completed;  // going back before you got out takes the box away
     }
 };
 
@@ -90,6 +90,36 @@ void markPlay(const sim::Simulation& sim, const MapView& view) {
 }
 
 enum class PlayChoice : std::uint8_t { None, EndLoop, Restart, Continue, Autoplay, StopAutoplay };
+
+// What the keys do, always in the same place and at the same size; what cannot be used just now
+// is dimmed, not taken away.
+struct Usable {
+    bool sprint = true, body = false, endLoop = false, rewind = false;
+};
+
+constexpr float kControlsStrip = 52;  // its height, before scaling
+
+void controlsStrip(const MapView& view, const Usable& usable, bool swapMouse) {
+    ImGui::SetNextWindowPos({view.left + view.size / 2, view.top + view.size + ui(3)}, ImGuiCond_Always, {0.5f, 0});
+    ImGui::Begin("##controls", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove |
+                     ImGuiWindowFlags_NoInputs);
+    const auto key = [&](const char* name, const char* does, bool can, bool first = false) {
+        if (!first) ImGui::SameLine(0, ui(16));
+        ImGui::TextColored(can ? ImVec4{1, 0.85f, 0.45f, 1} : ImVec4{0.5f, 0.45f, 0.3f, 1}, "%s", name);
+        ImGui::SameLine(0, ui(5));
+        ImGui::TextColored(can ? ImVec4{0.92f, 0.94f, 0.98f, 1} : ImVec4{0.45f, 0.47f, 0.52f, 1}, "%s", does);
+    };
+    key("WASD", "move", true, true);
+    key("Shift", "sprint", usable.sprint);
+    key("E", "possess / leave", usable.body);
+    key("R", "rock / block", true);
+    key("Space", "pause", true);
+    key("Q", "end loop", usable.endLoop, true);
+    key("Backspace", "rewind", usable.rewind);
+    key(swapMouse ? "Hold middle" : "Hold right", "explosion", true);
+    ImGui::End();
+}
 
 PlayChoice playNotice(const sim::Simulation& sim, const PlayProgress& progress, bool playing, bool riftComing,
                       const MapView& view) {

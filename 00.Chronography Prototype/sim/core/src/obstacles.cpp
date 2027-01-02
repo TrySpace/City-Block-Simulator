@@ -165,6 +165,8 @@ void Simulation::noteWalk(std::size_t track) {
     if (sample >= walked.size()) {
         walked.resize(sample, here);
         walked.push_back(here);
+    } else if (track == echoes_.size() && tick_ <= replayUntil_) {
+        if (distance(walked[sample], here) > config_.sameSpot && !broke_) broke_ = true, conflict_ = {tick_, true};
     } else if (!echo) {
         walked[sample] = here;
     } else if (distance(walked[sample], here) > config_.sameSpot) {
