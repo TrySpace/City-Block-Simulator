@@ -87,7 +87,7 @@ sim::Track getTrack(Reader& in) {
     for (sim::Command& c : track.commands) {
         c.tick = in.get<std::uint32_t>();
         const auto type = in.get<std::uint8_t>();
-        if (type > static_cast<std::uint8_t>(sim::CommandType::Leave)) in.failed = true;
+        if (type > static_cast<std::uint8_t>(sim::CommandType::EndLoop)) in.failed = true;
         c.type = static_cast<sim::CommandType>(type);
         // For an explosion this is its floor.
         const bool floored = c.type == sim::CommandType::Explode || c.type == sim::CommandType::Drop ||

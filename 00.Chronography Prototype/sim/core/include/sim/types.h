@@ -114,7 +114,7 @@ PayLevel payOf(Position);
 
 // Something a version of the player did. Commands are the only outside influence on the
 // world, so the config plus all commands reproduce every tick exactly.
-enum class CommandType : std::uint8_t { Move = 0, Hold = 1, Release = 2, Explode = 3, Place = 4, Drop = 5, Lift = 6, Possess = 7, Leave = 8 };
+enum class CommandType : std::uint8_t { Move = 0, Hold = 1, Release = 2, Explode = 3, Place = 4, Drop = 5, Lift = 6, Possess = 7, Leave = 8, EndLoop = 9 };
 
 struct Command {
     std::uint32_t tick = 0;  // the tick it takes effect on; set by the simulation
@@ -124,6 +124,7 @@ struct Command {
     // Explode: x, y, radius (mm). Place: x, y, where a redone Echo is put back on its way.
     // Drop: x, y, radius of a rock. Lift: x, y on the one to take away. Both: floor in moveX.
     // Possess: a = entity id. Leave: nothing. Move: b = 1 while hurrying.
+    // EndLoop: nothing; notes that the rest of the loop was let go by, and does nothing else.
     std::int32_t a = 0, b = 0, c = 0;
 
     static Command move(int x, int y, std::int32_t speed = 0, bool sprint = false) {
@@ -140,6 +141,7 @@ struct Command {
     static Command possess(std::uint32_t id) {
         return {0, CommandType::Possess, 0, 0, static_cast<std::int32_t>(id), 0, 0};
     }
+    static Command endLoop() { return {0, CommandType::EndLoop, 0, 0, 0, 0, 0}; }
     static Command leave() { return {0, CommandType::Leave, 0, 0, 0, 0, 0}; }
     static Command place(std::int32_t x, std::int32_t y) { return {0, CommandType::Place, 0, 0, x, y, 0}; }
     static Command drop(std::int32_t x, std::int32_t y, std::int32_t radius, int floor = 0) {
@@ -153,7 +155,7 @@ struct Command {
         return type == CommandType::Hold || type == CommandType::Release || type == CommandType::Possess;
     }
     // True if the command can change entities (moving the ethereal player cannot).
-    bool touchesWorld() const { return type != CommandType::Move && type != CommandType::Place; }
+    bool touchesWorld() const { return type != CommandType::Move && type != CommandType::Place && type != CommandType::EndLoop; }
 };
 static_assert(sizeof(Command) == 20);
 

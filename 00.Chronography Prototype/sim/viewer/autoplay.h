@@ -69,6 +69,7 @@ struct Autoplay {
 template <typename Advance>
 void endLoop(sim::Simulation& sim, std::int32_t speed, Advance advance) {
     sim.queue(sim::Command::move(0, 0, speed));
+    sim.queue(sim::Command::endLoop());
     const std::uint32_t loop = sim.loopsCompleted();
     while (sim.loopsCompleted() == loop) advance();
 }

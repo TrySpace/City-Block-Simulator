@@ -357,8 +357,12 @@ Snapshots grow faster than the time played, because hurt and dead entities pile 
 - `sim/data/icon/make_icon.py` draws it (needs Pillow) into `app.ico`, 16 to 256 px, each size drawn for itself; `app.rc` puts it in the program, and SDL gives it to the window and the taskbar.
 
 ## Echo lines (0.49)
-- Under the time bar each Echo has a line on the same scale (four on show, the rest scroll): filled up to when it was done (its last doing, after which it stood; the whole loop if it walked to the last), with its world-touching actions in red. The same moments are pink marks on the bar.
+- Under the time bar each Echo has a line on the same scale (four on show, the rest scroll): filled up to when its loop was ended (the End loop moment, noted as a command that does nothing else; otherwise the whole loop), with its world-touching actions in red. The same moments are pink marks on the bar.
 - Clicking a line, or an Echo's row in the All tab of the entity list, follows that Echo: camera, a ring round it, its path thick. Esc, the button over the map or following anything else lets go.
+
+## Benchmarks (0.50)
+- Skipping in the timeline: after half a minute of play, to the start, on, to the middle, a minute ahead and back (`viewer/demo.h`). Headless in `sim_bench --headless`; in a window with the map only by `--skip-sweep 1`, timing each skip with the drawing of where it got to.
+- The graphs in `benchmarks/report.html`: pointing shows the version, its numbers and bookmarks; dragging zooms in on versions, a click makes one wide, double click or "all versions" goes back.
 
 ## Solid things (0.49)
 - `core/src/solids.cpp` keeps the exact shapes you and a possessed body cannot go through, on every map: lines (walls, fences, hedges), water away from bridges, trees and other circles, and buildings (those to go into have walls with doorways; the rest are solid whole). Bucketed by place, so a step costs the same on a large map. Rules version 12.

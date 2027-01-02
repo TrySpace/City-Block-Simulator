@@ -452,6 +452,28 @@ void headless(const std::filesystem::path& settings, const char* scenario) {
     const auto put = [&](const char* metric, double value) {
         data("compare", "headless", config.entityCount, metric, value);
     };
+    // Skipping about the timeline, as the window does it in its own run.
+    double skipped = 0, longest = 0;
+    {
+        sim::Simulation other(config);
+        const auto playTo = [&](std::uint32_t tick) {
+            while (other.tick() < tick) {
+                viewer::demoCommands(other);
+                other.step();
+            }
+        };
+        playTo(viewer::kSkipFrom);
+        for (const std::uint32_t target : viewer::kSkips) {
+            const double took = timed([&] {
+                other.jumpTowards(target);
+                playTo(target);
+            });
+            skipped += took;
+            longest = std::max(longest, took);
+        }
+    }
+    data("skip", "headless", config.entityCount, "skip_avg_ms", skipped / std::size(viewer::kSkips));
+    data("skip", "headless", config.entityCount, "skip_worst_ms", longest);
     std::printf("headless on %s, %u entities\n", scenario, config.entityCount);
     put("avg_ms", total / kTicks);
     put("worst_ms", worst);

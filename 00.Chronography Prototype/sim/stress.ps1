@@ -104,6 +104,12 @@ foreach ($size in $ViewerSizes) {
             cpu_avg_all = $paced.cpu / $paced.cores; cpu_max_all = $paced.cpuMax / $paced.cores }
         $lines += @(Format-Data 'compare' $mode.name $size $values)
     }
+    # Skipping about the timeline in a window with the map only.
+    Copy-Item "$settings\compare.json" "$settings\settings.json" -Force
+    Remove-Item "$settings\running*.marker" -ErrorAction SilentlyContinue
+    $out = & $viewer --settings-dir $settings --demo 1 --frames 1100 --fixed-step 1 --map-only 1 --skip-sweep 1 | Out-String
+    if ($out -notmatch 'avg skip ([\d.]+) ms\s+worst skip ([\d.]+) ms') { throw "No skip times from the viewer: $out" }
+    $lines += @(Format-Data 'skip' 'map view' $size ([ordered]@{ skip_avg_ms = [double]$Matches[1]; skip_worst_ms = [double]$Matches[2] }))
 }
 Remove-Item -Recurse -Force $settings
 

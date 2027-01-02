@@ -10,6 +10,7 @@ Vec3i spawnPoint(const SimConfig& config) {
 }
 
 void steer(Avatar& avatar, const Command& command) {
+    if (command.type == CommandType::EndLoop) return;
     if (command.type == CommandType::Place) {
         avatar.position = {command.a, command.b, 0};
         return;

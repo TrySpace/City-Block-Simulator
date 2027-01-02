@@ -36,4 +36,5 @@ window.BOOKMARKS = [
   { v: "0.47", kind: "new feature", text: "Playable tutorials with walls, plates, doors and messages, autoplay, and more interactions." },
   { v: "0.48", kind: "new feature", text: "An icon of its own, and heights in the cabin: perched birds and a cellar below ground. Slow motion, and the clock keeps running on a time bar click." },
   { v: "0.49", kind: "new feature", text: "A line for each Echo under the time bar, with where it was done; click to follow it. Walls stop you everywhere, and zooming with long paths is smooth." },
+  { v: "0.50", kind: "benchmark", text: "Skipping in the timeline is measured, headless and in a window." },
 ];

@@ -57,13 +57,12 @@ float echoLinesHeight(const sim::Simulation& sim) {
     return rows ? ui(kEchoRow) * static_cast<float>(rows) + ui(6) : 0;
 }
 
-// When an Echo was done: the last thing it did, if after that it only stood; the end of its
-// loop if it was walking to the last.
+// When an Echo's loop was ended: when it was told to, or where the loop ran out.
 std::uint32_t endOf(const sim::Track& track) {
-    if (track.commands.empty()) return 0;
-    const sim::Command& last = track.commands.back();
-    const bool walking = last.type == sim::CommandType::Move && (last.moveX || last.moveY);
-    return walking ? track.length : last.tick;
+    for (const sim::Command& command : track.commands) {
+        if (command.type == sim::CommandType::EndLoop) return command.tick;
+    }
+    return track.length;
 }
 
 constexpr ImU32 kEndMark = IM_COL32(255, 77, 230, 255);
@@ -108,7 +107,7 @@ int echoLines(const sim::Simulation& sim, int followed, float left, float width,
             std::snprintf(name, sizeof name, "Echo %d", e + 1);
             draw->AddText(ImGui::GetFont(), ImGui::GetFontSize() * 0.85f, {left + ui(4), top}, IM_COL32(245, 240, 255, 255), name);
             if (over) {
-                ImGui::SetTooltip("%s: done at %.2f s. Click to %s.", name,
+                ImGui::SetTooltip("%s: loop ended at %.2f s. Click to %s.", name,
                                   static_cast<double>(endOf(track)) / sim::kTicksPerSecond, on ? "let go" : "follow");
             }
         }
@@ -264,7 +263,7 @@ Transport timeBar(const sim::Simulation& sim, bool& paused, float& speed, float 
                           after.c_str());
     }
 
-    // Pink: where each Echo was done.
+    // Pink: where each Echo ended its loop.
     for (const sim::Track& track : sim.echoTracks()) {
         const float px = xAt(endOf(track));
         draw->AddLine({px, barTop}, {px, barBottom}, kEndMark, ui(2));

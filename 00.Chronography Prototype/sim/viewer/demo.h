@@ -10,6 +10,11 @@
 
 namespace viewer {
 
+// Where the skipping benchmark goes after half a minute of play, in ticks, one after another:
+// back to the start, on again, to the middle, a minute ahead of what has been played, and back.
+inline constexpr std::uint32_t kSkipFrom = 900;
+inline constexpr std::uint32_t kSkips[] = {1, 900, 450, 2'700, 100};
+
 // Called before each step.
 inline void demoCommands(sim::Simulation& simulation, std::optional<std::size_t> held = {}) {
     if (simulation.loopsCompleted() != 0) return;

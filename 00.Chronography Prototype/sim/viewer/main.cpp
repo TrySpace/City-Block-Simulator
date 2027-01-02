@@ -12,6 +12,7 @@
 //   --screenshot <file>    with --frames: save the last frame as a BMP
 //   --select <index>       start with this entity selected
 //   --demo 1               feed a fixed script of player commands; 2: only one big blast
+//   --skip-sweep 1         skip about the timeline after half a minute, and say what each took
 //   --zoom-sweep 1         zoom in and out all the time, for what that costs
 //   --follow-echo 1        follow that Echo once there is one
 //   --autoplay 1           play the level by itself, as its button does
@@ -373,6 +374,9 @@ int run(const Options& options) {
     Timings timings;
     double frameTotalMs = 0, stepTotalMs = 0, stepMaxMs = 0;
     std::vector<double> frameTimes;  // for the command line report
+    std::vector<double> skipTimes;   // of the frames a skip was made in
+    std::size_t skips = 0;
+    Uint64 skippedAt = 0;  // when the skip of the frame before was made
     long steps = 0;
 
     while (running) {
@@ -473,6 +477,9 @@ int run(const Options& options) {
         const Uint64 now = SDL_GetTicksNS();
         const double frameMs = static_cast<double>(now - previous) / 1e6;
         if (frame > 0) {
+            // The skip and the drawing of where it got to.
+            if (skippedAt) skipTimes.push_back(static_cast<double>(now - skippedAt) / 1e6);
+            skippedAt = 0;
             Timings::smooth(timings.frameMs, frameMs);
             frameTotalMs += frameMs;
             // Not counting the start. A paced run waits between frames, so its work is timed below.
@@ -1080,8 +1087,13 @@ int run(const Options& options) {
             else sentMove = move;
             sentStep = step;
         }
+        if (options.skipSweep && skips < std::size(viewer::kSkips) &&
+            frame >= static_cast<long>(viewer::kSkipFrom + 30 * skips)) {
+            seek = viewer::kSkips[skips++];
+        }
         if (const auto wanted = panel.seek ? panel.seek : seek;
             wanted && *wanted != simulation->tick() && !simulation->resolving()) {
+            if (options.skipSweep) skippedAt = SDL_GetTicksNS();
             autoplay.on = false;  // its steps are for the time it was at
             // Not past a blast that is still waiting its turn.
             simulation->jumpTowards(std::min(*wanted, scenario.nextTick(*simulation) - 1));
@@ -1270,6 +1282,12 @@ int run(const Options& options) {
 
     viewer::saveSettings(saved, active);
     if (options.frames > 0 && frame > 1) {
+        if (!skipTimes.empty()) {
+            double total = 0;
+            for (const double ms : skipTimes) total += ms;
+            std::printf("skips %zu  avg skip %.2f ms  worst skip %.2f ms\n", skipTimes.size(),
+                        total / static_cast<double>(skipTimes.size()), *std::max_element(skipTimes.begin(), skipTimes.end()));
+        }
         std::sort(frameTimes.begin(), frameTimes.end());
         const auto percentile = [&](std::size_t percent) {
             return frameTimes.empty() ? 0.0 : frameTimes[(frameTimes.size() - 1) * percent / 100];
