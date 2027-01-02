@@ -36,11 +36,7 @@ using sim::Simulation;
 using sim::Vec3i;
 
 // Rules broken by the rules of play as they are now. Add a line only for a bug not yet fixed.
-const std::set<std::string> kKnown = {
-    // After resolving, rewinding past what an Echo was redone around can send it another way:
-    // nothing of yours is there to take back, and nothing says so.
-    "uncaused-rift-noticed",
-};
+const std::set<std::string> kKnown = {};
 
 const std::map<std::string, const char*> kRules = {
     {"past-untouched", "what came before a change is as it was"},
@@ -159,6 +155,8 @@ private:
     Simulation s_;
     RiftWatch watch_;
     std::vector<std::optional<std::uint64_t>> hist_;  // state per tick of this loop, as played
+    std::uint32_t conflict_ = 0;                      // as last seen
+    std::uint32_t redoneFrom_ = 0xFFFFFFFE;           // the earliest tick an Echo was taken over at
 
     void fail(const char* rule, const std::string& seen) { broken.emplace(rule, seen); }
     static std::string at(std::uint32_t tick) { return "tick " + std::to_string(tick); }
@@ -239,16 +237,24 @@ private:
     }
 
     void step() {
-        const std::uint32_t loop = s_.loopsCompleted(), conflict = s_.conflict().tick;
+        const std::uint32_t loop = s_.loopsCompleted();
         const bool was = s_.resolving() != nullptr;
         sim::Resolution before;
         if (was) before = *s_.resolving();
         const std::size_t echoes = s_.echoTracks().size();
         const bool rifted = watch_.state().stage != RiftWatch::Stage::Calm;
         s_.step();
+        if (s_.loopsCompleted() != loop && rifted && !was) {
+            fail("no-carry-over", "loop " + std::to_string(loop + 1) + " left with a rift");
+        }
+        note(loop, was, before, echoes);
+    }
+
+    // What to check and keep after a tick.
+    void note(std::uint32_t loop, bool was, const sim::Resolution& before, std::size_t echoes) {
         if (s_.loopsCompleted() != loop) {
-            if (rifted && !was) fail("no-carry-over", "loop " + std::to_string(loop + 1) + " left with a rift");
             newLoop();
+            redoneFrom_ = s_.loopTicks();
         } else if (was && !s_.resolving()) {  // out of time
             gaveUp(before);
         } else if (was) {
@@ -256,7 +262,8 @@ private:
             if (const auto back = s_.tryReturn()) returned(before, *back, rejoined);
         }
         if (s_.echoTracks().size() < echoes) fail("echo-count", at(s_.tick()));
-        if (s_.conflict().tick != conflict) forget(s_.tick() + 1);
+        if (s_.conflict().tick != conflict_) forget(s_.tick() + 1);
+        conflict_ = s_.conflict().tick;
         const std::uint32_t now = s_.tick();
         if (!s_.resolving() && s_.loopsCompleted() == loop) {
             if (hist_[now] && *hist_[now] != s_.stateChecksum()) fail("replay-same", at(now));
@@ -292,6 +299,7 @@ private:
 
     void returned(const sim::Resolution& before, std::uint32_t back, std::uint32_t rejoined) {
         checkRest(before, rejoined);
+        redoneFrom_ = std::min(redoneFrom_, before.from);
         if (counting) ++reached.returned;
         forget(before.from + 1);
         watch_.reset();
@@ -330,7 +338,19 @@ private:
         checkPast("past-untouched", s_.tick() + 1);
         forget(s_.tick() + 1);
         s_.queue(command);
-        step();
+        // Doing otherwise from before a resolved rift's cause puts that Echo back as it was, which
+        // may rightly change the past from where it had been taken over.
+        std::vector<std::size_t> had;
+        for (const sim::Track& t : s_.echoTracks()) had.push_back(t.commands.size());
+        const std::vector<sim::Track> was(s_.echoTracks().begin(), s_.echoTracks().end());
+        const std::uint32_t loop = s_.loopsCompleted();
+        s_.step();
+        bool putBack = false;
+        for (std::size_t e = 0; s_.loopsCompleted() == loop && e < was.size(); ++e) {
+            putBack |= !sameTrack(was[e], s_.echoTracks()[e]) && !s_.resolving();
+        }
+        if (putBack) forget(redoneFrom_ + 1);
+        note(loop, false, {}, was.size());
     }
 
     void walk(int x, int y, int ticks) {

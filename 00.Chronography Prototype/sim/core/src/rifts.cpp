@@ -113,6 +113,7 @@ void Simulation::takeBack(std::uint32_t from) {
     while (!log.empty() && log.back().tick >= from) log.pop_back();
     forgetFuture(from);
     forgetMeddling();
+    unresolve(from);
     seekTo(std::min(from - 1, tick_));
 }
 
@@ -228,6 +229,8 @@ std::optional<std::uint32_t> Simulation::tryReturn() {
     revised.pathHash = 0;  // another way: worked out anew
 
     const std::uint32_t back = r.back, mismatches = mismatches_;
+    std::vector<Resolved> resolved = std::move(resolved_);
+    resolved.push_back({r.track, r.cause, r.original});
     echoes_[r.track] = std::move(revised);
     // Your record ends where you go back to. What was noted while the present you stood waiting,
     // and anything recorded later and then rewound past, is no part of it.
@@ -237,8 +240,31 @@ std::optional<std::uint32_t> Simulation::tryReturn() {
     live_.walked.resize(std::min(live_.walked.size(), noted));
     resolution_.reset();
     load(std::move(echoes_), std::move(live_), loopsCompleted_);
+    resolved_ = std::move(resolved);
     mismatches_ = mismatches;
     return back > 0 ? back - 1 : 0;
+}
+
+void Simulation::unresolve(std::uint32_t from) {
+    bool any = false;
+    // Newest first, so that an Echo done again twice ends as it was before both.
+    for (std::size_t i = resolved_.size(); i-- > 0;) {
+        if (resolved_[i].cause < from) continue;
+        echoes_[resolved_[i].track] = std::move(resolved_[i].before);
+        resolved_.erase(resolved_.begin() + static_cast<std::ptrdiff_t>(i));
+        any = true;
+    }
+    if (!any) return;
+    ++putBack_;
+    // What has been played so far was played with them: play it again.
+    const std::uint32_t at = std::min(tick_, from - 1);
+    std::vector<Command> queued = std::move(pending_);
+    pending_.clear();
+    snapshots_.clear();
+    forgetRecords(0);
+    resetToStart();
+    seekTo(at);
+    pending_ = std::move(queued);
 }
 
 void Simulation::giveUp() {

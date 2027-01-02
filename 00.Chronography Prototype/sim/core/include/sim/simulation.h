@@ -92,6 +92,8 @@ public:
     std::span<const Rift> rifts() const { return rifts_; }
     // Those that would, up to the last thing any Echo does, if the live player did nothing more.
     std::vector<Rift> foresee() const;
+    // Goes up when a resolved Echo is put back as it was, so that what is drawn of it is redone.
+    std::uint32_t echoesPutBack() const { return putBack_; }
     // The tick of the live player's doing or step that brought a rift about: stopping just before
     // it avoids the rift. 0 if nothing of theirs in this loop did.
     std::uint32_t causeOf(const Rift& rift) const;
@@ -282,6 +284,9 @@ private:
     void walkBody(Avatar& avatar);
     void judge(std::size_t track, std::uint32_t command, ActionResult result);  // rifts.cpp
     void forgetFuture(std::uint32_t from);
+    // Puts back the Echoes that were done again because of something of yours at `from` or later,
+    // which is about to be dropped.
+    void unresolve(std::uint32_t from);  // rifts.cpp
     bool shut(const Vec3i& at, std::int32_t margin) const;  // play.cpp, as are the next two
     Vec3i throughWalls(const Vec3i& from, const Vec3i& to) const;
     ActionResult pickUp(std::size_t track);
@@ -420,6 +425,14 @@ private:
     PlayState playState_;
     std::vector<Rift> rifts_;             // of this loop; not state
     std::optional<Resolution> resolution_;
+    // A rift resolved in this loop: what brought it about, and the Echo as it was before.
+    struct Resolved {
+        std::size_t track;
+        std::uint32_t cause;
+        Track before;
+    };
+    std::vector<Resolved> resolved_;  // oldest first; not kept in a save
+    std::uint32_t putBack_ = 0;
     std::uint32_t replayUntil_ = 0;  // up to this tick the present you is held to the recording
     std::uint32_t meddled_ = 0;      // when the blast went in
     std::optional<Track> unmeddled_;  // the recording before that

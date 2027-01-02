@@ -1201,6 +1201,47 @@ void tutorialsCanBeFinished() {
     endLoop(bumps);
     while (bumps.tick() + 1 < bumps.loopTicks()) bumps.step();
     CHECK(bumps.rifts().empty());
+
+    // Resolved, then rewound past what caused it and done otherwise: the resolving is forgotten
+    // with the rest of that future, and the Echo does what it first did.
+    sim::Simulation undone = open("Tutorial 3");
+    CHECK(walkTo(undone, 34, 14) && walkTo(undone, 10, 28) && walkTo(undone, 34, 14));
+    endLoop(undone);
+    const sim::Track first = undone.echoTracks()[0];
+    CHECK(walkTo(undone, 13, 27));
+    undone.queue(sim::Command::pickUp());
+    undone.step();
+    CHECK(walkTo(undone, 10, 28));
+    undone.queue(sim::Command::putDown());
+    undone.step();
+    sim::RiftWatch watch;
+    while (undone.tick() < 900 && watch.update(undone).stage != sim::RiftWatch::Stage::Open) undone.step();
+    CHECK(undone.startResolving(watch.state().rift, watch.state().cause, watch.state().opened));
+    std::optional<std::uint32_t> back;
+    std::pair<int, int> sent{9, 9};
+    while (undone.resolving() && undone.tick() < 1700 && !back) {
+        const sim::Vec3i p = undone.avatars()[0].position;
+        const auto sign = [](std::int32_t v) { return v > 150 ? 1 : v < -150 ? -1 : 0; };
+        const std::pair move{sign(34'000 - p.x), sign(14'000 - p.y)};
+        if (move != sent) sent = move, undone.queue(sim::Command::move(move.first, move.second));
+        undone.step();
+        back = undone.tryReturn();
+    }
+    CHECK(back.has_value());
+    while (undone.tick() < back.value_or(0)) undone.step();
+    const auto redone = undone.echoTracks()[0].walked;
+    CHECK(redone != first.walked);
+    // Only looking changes nothing.
+    undone.seekTo(5);
+    undone.seekTo(back.value_or(0));
+    CHECK(undone.echoTracks()[0].walked == redone && undone.rifts().empty());
+    // Doing otherwise from early on.
+    undone.seekTo(5);
+    undone.queue(sim::Command::move(0, 0));
+    while (undone.tick() + 1 < undone.loopTicks()) undone.step();
+    CHECK(undone.echoTracks()[0].walked == first.walked);
+    CHECK(undone.echoTracks()[0].commands.size() == first.commands.size());
+    CHECK(undone.rifts().empty());
 }
 
 // Killing the one whose body a recording walks through a staff door with is a conflict at the

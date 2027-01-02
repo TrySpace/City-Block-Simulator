@@ -347,6 +347,7 @@ void Simulation::load(std::vector<Track> echoes, Track live, std::uint32_t loops
     snapshots_.clear();
     forgetRecords(0);  // a new loop, or other inputs
     forgetMeddling();
+    resolved_.clear();
     resetToStart();
 }
 
@@ -425,6 +426,12 @@ void Simulation::undoMeddling() {
 }
 
 void Simulation::step() {
+    // Doing otherwise from before what brought a rift about also undoes how it was resolved. A
+    // blast is not doing otherwise.
+    if (!resolution_ && !resolved_.empty() &&
+        std::any_of(pending_.begin(), pending_.end(), [](const Command& c) { return c.type != CommandType::Explode; })) {
+        unresolve(tick_ + 1);
+    }
     ++tick_;
     searches_ = 0;
 
@@ -515,6 +522,7 @@ void Simulation::finishLoop() {
         live_ = {};
     }
     ++loopsCompleted_;
+    resolved_.clear();  // the loop is over: how it was resolved stays
     snapshots_.clear();
     forgetRecords(0);  // a new loop, or other inputs
     forgetMeddling();

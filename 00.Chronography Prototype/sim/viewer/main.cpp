@@ -320,7 +320,9 @@ int run(const Options& options) {
                 if (since > simulation->tick()) since = 0;
             }
         }
+        const std::uint32_t putBack = simulation->echoesPutBack();
         simulation->step();
+        if (simulation->echoesPutBack() != putBack) echoWalks.clear(), echoPaths.clear(), shownAt.reset();
         progress.note(*simulation);
         if (simulation->tick() == 0) std::fill(affected.begin(), affected.end(), 0);
         for (std::size_t i = 0; i < affected.size(); ++i) {
