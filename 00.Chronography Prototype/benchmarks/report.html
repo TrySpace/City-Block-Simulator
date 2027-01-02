@@ -8,18 +8,19 @@ h1{font-size:22px;margin:0}h2{font-size:16px;margin:28px 0 8px}.dim{color:var(--
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:12px}
 .card{background:var(--card);border:1px solid var(--grid);border-radius:8px;padding:10px 12px}
 table{border-collapse:collapse;width:100%}td,th{padding:3px 8px;border-bottom:1px solid var(--grid);text-align:left}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
-.bad{color:var(--bad)}.good{color:var(--good)}select{font:inherit;padding:2px 6px;margin-right:8px}
+.bad{color:var(--bad)}.good{color:var(--good)}summary{cursor:pointer;color:var(--dim);margin:8px 0}
 .move{display:grid;grid-template-columns:minmax(260px,420px) 1fr 190px;gap:10px;align-items:center;padding:2px 0}
 .track{position:relative;height:12px}.track i{position:absolute;top:0;bottom:0}.track b{position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:var(--dim)}
 svg text{fill:var(--dim);font-size:11px}.key span{display:inline-block;margin-right:12px}.key i{display:inline-block;width:10px;height:10px;border-radius:5px;margin-right:4px}
 #tip{max-width:340px;white-space:pre-wrap!important;position:fixed;pointer-events:none;background:var(--card);border:1px solid var(--dim);border-radius:6px;padding:4px 8px;display:none;white-space:pre}
 </style></head><body>
 <h1>Chronography benchmarks</h1><div id="head" class="dim"></div>
-<h2>Maxes now</h2><div id="maxes" class="card"></div>
+<div class="dim">Graphs first, the ones that have changed most at the top. Then what moved since the last run, the bookmarks, every number, and the maximums.</div>
+<div id="charts"></div>
 <h2>What moved since the last run</h2><div id="moved" class="card"></div>
-<h2>Over the versions</h2><div><select id="aspect"></select><select id="metric"></select></div><div id="note" class="dim"></div><div id="charts" class="grid" style="margin-top:8px"></div>
 <h2>Bookmarks</h2><div class="card"><div class="dim">The numbered marks in the graphs: what changed there. Kept in bookmarks.js.</div><div id="marks"></div></div>
 <h2>Latest numbers</h2><details class="card"><summary>Table of every number of the latest run</summary><div id="table"></div></details>
+<h2>Maxes now</h2><div id="maxes" class="card"></div>
 <div id="tip"></div>
 <script src="history.js"></script>
 <script src="bookmarks.js"></script>
@@ -28,11 +29,12 @@ svg text{fill:var(--dim);font-size:11px}.key span{display:inline-block;margin-ri
 const H=window.HISTORY, V=H.versions, last=V[V.length-1];
 const MARKS=(window.BOOKMARKS||[]).map((m,i)=>({...m,n:i+1}));
 const said=(m)=>`${m.n}. ${m.v}, ${m.kind}${m.likely?" (likely)":""}: ${m.text}`;
-const NAMES={worst_ms:"worst tick (ms)",build_ms:"build (ms)",skip_ms:"worst skip (ms)",avg_ms:"average frame (ms)",p99_ms:"99th percentile frame (ms)",frame_worst_ms:"worst frame (ms)",total_ms:"total (ms)",blast_ms:"the blast tick (ms)"};
+const NAMES={worst_ms:"worst tick (ms)",build_ms:"build (ms)",skip_ms:"worst skip (ms)",avg_ms:"average frame (ms)",p99_ms:"99th percentile frame (ms)",frame_worst_ms:"worst frame (ms)",total_ms:"total (ms)",blast_ms:"the blast tick (ms)",last_up_s:"last one up again (s)"};
 const BUDGET={worst_ms:33.3,avg_ms:16.7,p99_ms:33.3,blast_ms:33.3};
-const NOTE={window:"From 0.29 the window draws whole paths from the start of the loop: numbers before that bookmark are not comparable with those after.","everything together":"Twenty Echoes, blasts and skipping at once. This is the run kept since 0.9.",pathfinding:"Ways found one after another, nothing else running. Size is the number of ways.",cascade:"One blast over a day on open ground: everyone reacts, ways are straight lines.","cascade with paths":"The same blast where ways have to be found round things.",replanning:"The first 400 ticks of day 3, when the hurt pick their lives up again."};
+const NOTE={window:"From 0.29 the window draws whole paths from the start of the loop: numbers before that bookmark are not comparable with those after.","everything together":"Twenty Echoes, blasts and skipping at once. This is the run kept since 0.9.",pathfinding:"Ways found one after another, nothing else running. Size is the number of ways.",cascade:"One blast over a day on open ground: everyone reacts, ways are straight lines.","cascade with paths":"The same blast where ways have to be found round things.",replanning:"The first 400 ticks of day 3, when the hurt pick their lives up again.","route cap":"Across the graph: new paths searched a tick (10000 is no limit). 2,000 entities, one large blast, latest run. A low cap keeps the tick short and makes the last one wait."};
 const el=(id)=>document.getElementById(id);
 const key=(r)=>r.slice(0,4).join("|");
+const unit=(metric)=>metric.endsWith("_s")?" s":" ms";
 const index=V.map(v=>new Map(v.rows.map(r=>[key(r),r])));
 const label=(r)=>`${r[0]}, ${r[1]}${r[2]?", "+r[2]:""}: ${NAMES[r[3]]||r[3]}`;
 const fmt=(x)=>x>=100?Math.round(x).toString():x.toFixed(x>=10?1:2);
@@ -45,7 +47,7 @@ el("head").innerHTML=`Latest: <b>${last.v}</b>, ${last.date}, ${last.pc}. ${V.le
   for(const r of last.rows){const k=r[0]+"|"+r[1];if(!groups.has(k))groups.set(k,[]);groups.get(k).push(r);}
   let rows="";
   for(const [k,list] of groups){
-    const [aspect,scenario]=k.split("|"); if(aspect==="pathfinding")continue;
+    const [aspect,scenario]=k.split("|"); if(aspect==="pathfinding"||aspect==="route cap")continue;
     const sizes=uniq(list.map(r=>r[2])).filter(s=>s!=="").map(Number).sort((a,b)=>a-b); if(!sizes.length)continue;
     const held=sizes.filter(s=>list.filter(r=>+r[2]===s).every(r=>r[5]));
     const main=aspect==="window"?"p99_ms":"worst_ms", top=held.length?held[held.length-1]:sizes[0];
@@ -58,7 +60,7 @@ el("head").innerHTML=`Latest: <b>${last.v}</b>, ${last.date}, ${last.pc}. ${V.le
 {
   const moves=[];
   for(const r of last.rows){
-    if(r[3]==="frame_worst_ms")continue;
+    if(r[3]==="frame_worst_ms"||r[0]==="route cap")continue;
     for(let i=V.length-2;i>=0;i--){const p=index[i].get(key(r));if(p){if(p[4]>0&&Math.max(p[4],r[4])>=1)moves.push({r,was:p[4],d:(r[4]-p[4])/p[4]*100,v:V[i].v});break;}}
   }
   const big=moves.filter(m=>Math.abs(m.d)>=15).sort((a,b)=>Math.abs(b.d)-Math.abs(a.d)).slice(0,20);
@@ -69,9 +71,6 @@ el("head").innerHTML=`Latest: <b>${last.v}</b>, ${last.date}, ${last.pc}. ${V.le
 }
 // Trends: one small chart per scenario, a line per size.
 const all=V.flatMap(v=>v.rows);
-const aspects=uniq(all.map(r=>r[0]));
-el("aspect").innerHTML=aspects.map(a=>`<option>${a}</option>`).join("");
-function metrics(){const m=uniq(all.filter(r=>r[0]===el("aspect").value).map(r=>r[3]));el("metric").innerHTML=m.map(x=>`<option value="${x}">${NAMES[x]||x}</option>`).join("");}
 function chart(scenario,aspect,metric){
   const rows=all.filter(r=>r[0]===aspect&&r[1]===scenario&&r[3]===metric);
   const sizes=uniq(rows.map(r=>r[2])).sort((a,b)=>a-b);
@@ -100,15 +99,48 @@ function chart(scenario,aspect,metric){
     for(const p of points)s+=`<circle cx="${p.x}" cy="${p.y}" r="3.5" fill="${p.holds?colour:"var(--bad)"}" stroke="var(--card)"/><circle cx="${p.x}" cy="${p.y}" r="9" fill="transparent" data-tip="${p.v}  ${size?size+":  ":""}${fmt(p.value)}${p.holds?"":"  over budget"}"/>`;
   });
   const keys=sizes.length>1?`<div class="key dim">${sizes.map((z,n)=>`<span><i style="background:var(--s${n%3+1})"></i>${z}</span>`).join("")}</div>`:`<div class="dim">${sizes[0]?"size "+sizes[0]:"as written"}</div>`;
-  return `<div class="card"><b>${scenario}</b>${keys}${s}</svg></div>`;
+  return `<div class="card"><b>${scenario}</b> <span class="dim">${NAMES[metric]||metric}</span>${keys}${s}</svg></div>`;
 }
-function draw(){
-  const a=el("aspect").value,m=el("metric").value;
-  el("note").textContent=NOTE[a]||"";
-  el("charts").innerHTML=uniq(all.filter(r=>r[0]===a&&r[3]===m).map(r=>r[1])).map(s=>chart(s,a,m)).join("");
+// How much a graph has moved over the versions: the range of its most moving line, after each
+// point is replaced by the median of itself and its neighbours, so that one odd run does not
+// count. Numbers of a few milliseconds count for less.
+function change(aspect,scenario,metric){
+  const lines=new Map();
+  for(const v of V)for(const r of v.rows)if(r[0]===aspect&&r[1]===scenario&&r[3]===metric){if(!lines.has(r[2]))lines.set(r[2],[]);lines.get(r[2]).push(r[4]);}
+  let most=0;
+  for(const values of lines.values()){
+    if(values.length<2)continue;
+    const smooth=values.length<3?values:values.map((x,i)=>[values[Math.max(0,i-1)],x,values[Math.min(values.length-1,i+1)]].sort((a,b)=>a-b)[1]);
+    const low=Math.min(...smooth), high=Math.max(...smooth);
+    if(high>0)most=Math.max(most,(high-low)/high*Math.min(1,high/5));
+  }
+  return most;
 }
-el("aspect").onchange=()=>{metrics();draw();}; el("metric").onchange=draw;
-metrics(); draw();
+// The cap on searches is not a history: its graphs run over the caps tried, from the latest run.
+function capChart(scenario,metric){
+  const points=last.rows.filter(r=>r[0]==="route cap"&&r[1]===scenario&&r[3]===metric).map(r=>({cap:+r[2],value:r[4]})).sort((a,b)=>a.cap-b.cap);
+  const W=360, Ht=170, L=40, R=16, T=8, B=22, top=Math.max(...points.map(p=>p.value),0.001)*1.1;
+  const x=(i)=>L+i*(W-L-R)/Math.max(1,points.length-1), y=(v)=>Ht-B-v/top*(Ht-B-T);
+  let s=`<svg viewBox="0 0 ${W} ${Ht}" width="100%">`;
+  for(const f of [0,0.5,1]){const v=top*f;s+=`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${L-4}" y="${y(v)+4}" text-anchor="end">${fmt(v)}</text>`;}
+  s+=`<polyline fill="none" stroke="var(--s1)" stroke-width="2" points="${points.map((p,i)=>x(i)+","+y(p.value)).join(" ")}"/>`;
+  points.forEach((p,i)=>{const name=p.cap>=10000?"none":p.cap;s+=`<text x="${x(i)}" y="${Ht-6}" text-anchor="middle">${name}</text><circle cx="${x(i)}" cy="${y(p.value)}" r="3.5" fill="var(--s1)" stroke="var(--card)"/><circle cx="${x(i)}" cy="${y(p.value)}" r="9" fill="transparent" data-tip="cap ${name}:  ${fmt(p.value)}${unit(metric)}"/>`;});
+  return `<div class="card"><b>${scenario}</b> <span class="dim">${NAMES[metric]}</span>${s}</svg></div>`;
+}
+// A section per part, each with its graphs from most to least changed; the first six in sight.
+{
+  const SHOWN=6;
+  const sections=uniq(all.map(r=>r[0])).map(aspect=>{
+    const cases=uniq(all.filter(r=>r[0]===aspect).map(r=>r[1]+"|"+r[3])).map(c=>{const [scenario,metric]=c.split("|");return{scenario,metric,score:change(aspect,scenario,metric)};});
+    if(aspect==="route cap"){
+      const now=cases.filter(c=>last.rows.some(r=>r[0]===aspect&&r[1]===c.scenario&&r[3]===c.metric));
+      return{aspect,score:2,cards:now.map(c=>capChart(c.scenario,c.metric))};
+    }
+    cases.sort((a,b)=>b.score-a.score);
+    return{aspect,score:cases.length?cases[0].score:0,cards:cases.map(c=>chart(c.scenario,aspect,c.metric))};
+  }).filter(g=>g.cards.length).sort((a,b)=>b.score-a.score);
+  el("charts").innerHTML=sections.map(g=>`<h2>${g.aspect}</h2><div class="dim">${NOTE[g.aspect]||""}</div><div class="grid" style="margin-top:8px">${g.cards.slice(0,SHOWN).join("")}</div>`+(g.cards.length>SHOWN?`<details><summary>${g.cards.length-SHOWN} more, which changed less</summary><div class="grid">${g.cards.slice(SHOWN).join("")}</div></details>`:"")).join("");
+}
 document.addEventListener("mousemove",(e)=>{const t=e.target.dataset&&e.target.dataset.tip,b=el("tip");b.style.display=t?"block":"none";if(t){b.textContent=t;b.style.left=Math.min(e.clientX+12,innerWidth-360)+"px";b.style.top=e.clientY+12+"px";}});
 el("marks").innerHTML=MARKS.map(m=>`<div>${said(m)}</div>`).join("");
 el("table").innerHTML=`<table><tr><th>Case</th><th class="n">Value</th><th></th></tr>${last.rows.map(r=>`<tr><td>${label(r)}</td><td class="n">${fmt(r[4])}</td><td class="${r[5]?"":"bad"}">${r[5]?"":"▲ over budget"}</td></tr>`).join("")}</table>`;

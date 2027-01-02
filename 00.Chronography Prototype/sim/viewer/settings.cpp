@@ -37,6 +37,7 @@ Settings loadSettings(const std::filesystem::path& file, const Settings& fallbac
     readNumber(json, "entityCount", settings.sim.entityCount, sim::kMinEntities, sim::kMaxEntities);
     readNumber(json, "loopSeconds", settings.sim.loopSeconds, sim::kMinLoopSeconds, sim::kMaxLoopSeconds);
     readNumber(json, "days", settings.sim.days, 1u, sim::kMaxDays);
+    readNumber(json, "searchesPerTick", settings.sim.searchesPerTick, 1u, sim::kMaxSearchesPerTick);
     readNumber(json, "iconShrink", settings.iconShrink, 0, 60);
     readNumber<std::uint64_t>(json, "seed", settings.sim.seed, 0, UINT64_MAX);
     readNumber(json, "mapSizeMetres", settings.sim.mapSizeMetres, sim::kMinMapMetres, sim::kMaxMapMetres);
@@ -68,6 +69,7 @@ Settings loadSettings(const std::filesystem::path& file, const Settings& fallbac
     readFlag("relatedLines", settings.relatedLines);
     readFlag("hideEmpty", settings.hideEmpty);
     readFlag("pathHover", settings.pathHover);
+    readFlag("highlightWhole", settings.highlightWhole);
     readFlag("wholePaths", settings.wholePaths);
     readFlag("comingLater", settings.comingLater);
     return settings;
@@ -76,7 +78,7 @@ Settings loadSettings(const std::filesystem::path& file, const Settings& fallbac
 bool saveSettings(const std::filesystem::path& file, const Settings& settings) {
     const nlohmann::ordered_json json = {
         {"entityCount", settings.sim.entityCount}, {"loopSeconds", settings.sim.loopSeconds},
-        {"days", settings.sim.days}, {"iconShrink", settings.iconShrink},
+        {"days", settings.sim.days}, {"searchesPerTick", settings.sim.searchesPerTick}, {"iconShrink", settings.iconShrink},
         {"seed", settings.sim.seed},               {"mapSizeMetres", settings.sim.mapSizeMetres},
         {"map", settings.sim.map},               {"routine", settings.sim.routine},      {"events", settings.sim.events},
         {"openSections", settings.openSections},
@@ -88,7 +90,7 @@ bool saveSettings(const std::filesystem::path& file, const Settings& settings) {
         {"focusDotSize", settings.focusDotSize}, {"focusPathWidth", settings.focusPathWidth},
         {"comingNext", settings.comingNext},           {"comingLater", settings.comingLater},
         {"mapIcons", settings.mapIcons},               {"relatedBuildings", settings.relatedBuildings},
-        {"relatedLines", settings.relatedLines}, {"hideEmpty", settings.hideEmpty}, {"pathHover", settings.pathHover},
+        {"relatedLines", settings.relatedLines}, {"hideEmpty", settings.hideEmpty}, {"pathHover", settings.pathHover}, {"highlightWhole", settings.highlightWhole},
         {"wholePaths", settings.wholePaths}};
 
     // Write beside the target, then swap in, so a crash cannot leave half a file.

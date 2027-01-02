@@ -709,20 +709,30 @@ void addDashed(ThickLines& lines, SDL_FPoint a, SDL_FPoint b, float width, SDL_C
 
 // An entity's route, its detours dashed, and with the whole of it the line to where one off
 // the plan is heading.
+// The part of a planned path that is still to come, fainter than what has been walked.
+void addAhead(ThickLines& lines, const MapView& view, const sim::Simulation& sim, std::size_t index, SDL_Color colour,
+              float width) {
+    colour.a = static_cast<Uint8>(colour.a * 2 / 5);
+    eachLeg(sim, index, sim.tick(), sim.loopTicks(), true, [&](const sim::Vec3i& a, const sim::Vec3i& b, bool detour) {
+        if (!detour) lines.add(view.toScreen(a), view.toScreen(b), width, colour);
+    });
+}
+
 void drawPath(SDL_Renderer* renderer, const MapView& view, const sim::Simulation& sim, std::size_t index,
-              SDL_Color planned, float width, bool whole) {
+              SDL_Color planned, float width, bool whole, bool ahead) {
     ThickLines lines;
     float gone = 0;
+    if (ahead && !whole) addAhead(lines, view, sim, index, planned, width);
     eachLeg(sim, index, 0, sim.loopTicks(), whole, [&](const sim::Vec3i& a, const sim::Vec3i& b, bool detour) {
         if (detour) addDashed(lines, view.toScreen(a), view.toScreen(b), width, planned, gone);
         else lines.add(view.toScreen(a), view.toScreen(b), width, planned);
     });
     const sim::EntityState state = sim.entities()[index].state;
-    if (whole && (state == sim::EntityState::Returning || state == sim::EntityState::SeekingCare ||
+    if ((whole || ahead) && (state == sim::EntityState::Returning || state == sim::EntityState::SeekingCare ||
                   state == sim::EntityState::GoingHome)) {
-        float ahead = 0;
+        float gap = 0;
         addDashed(lines, view.toScreen(sim.positions()[index]), view.toScreen(sim.motionOf(index).to.position), width,
-                  styleOf(state).colour, ahead);
+                  styleOf(state).colour, gap);
     }
     lines.draw(renderer);
 }
@@ -876,6 +886,8 @@ Path corners(const Path& path) {
 }
 
 // Which extra paths the map shows.
+constexpr std::size_t kMostAhead = 100;  // picked in the legend and still drawn to the end
+
 struct Paths {
     bool allNpcs = false;
     const std::vector<Path>* echoes = nullptr;  // null when switched off
@@ -900,6 +912,7 @@ struct Paths {
     std::optional<std::size_t> object;                // the thing inspected
     bool relatedBuildings = false, relatedLines = false;  // of the selected entity
     bool whole = false;  // paths to their end, not only as far as walked
+    bool highlightWhole = false;  // those of what stands out to their end, the rest of the way fainter
 };
 
 // Who gets to the selected place next, and who only after somewhere else.
@@ -1133,6 +1146,17 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
             if (anew) layer.took(SDL_GetTicksNS() - started);
         }
         layer.end(renderer);
+        // A small pick from the legend also shows where it is still going; a large one would
+        // be a tangle, and is not cached like the walked paths.
+        if (paths.highlightWhole && !paths.whole && paths.filter.active()) {
+            std::vector<std::size_t> picked;
+            for (std::size_t i = 0; i < sim.entities().size() && picked.size() <= kMostAhead; ++i) {
+                if (colourOf(i) && matches(sim, i, paths.filter)) picked.push_back(i);
+            }
+            if (picked.size() <= kMostAhead) {
+                for (const std::size_t i : picked) addAhead(lines, view, sim, i, *colourOf(i), paths.width);
+            }
+        }
         // Detours are few, and drawn over it every time.
         for (std::size_t i = 0; i < sim.entities().size(); ++i) {
             if (sim.trailOf(i).empty()) continue;
@@ -1412,12 +1436,14 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
     }
 
     if (hovered && hovered != selected) {
-        drawPath(renderer, view, sim, *hovered, {255, 255, 255, 255}, paths.width + mapPx(1), paths.whole);
+        drawPath(renderer, view, sim, *hovered, {255, 255, 255, 255}, paths.width + mapPx(1), paths.whole,
+                 paths.highlightWhole);
         SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
         drawCircle(renderer, view.toScreen(sim.positions()[*hovered]), r + mapPx(10));
     }
     if (selected) {
-        drawPath(renderer, view, sim, *selected, {230, 205, 60, 255}, paths.focusWidth, paths.whole);
+        drawPath(renderer, view, sim, *selected, {230, 205, 60, 255}, paths.focusWidth, paths.whole,
+                 paths.highlightWhole);
         SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
         drawEntity(*selected, paths.focusRadius, kFull);  // on top of its path and neighbours
         SDL_SetRenderDrawColor(renderer, 255, 230, 90, 255);
@@ -2612,6 +2638,8 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
         ImGui::Checkbox("Echoes", &draft.echoPaths);
         ImGui::Checkbox("Whole paths, not only as far as walked", &draft.wholePaths);
         ImGui::Checkbox("Highlight a path under the pointer", &draft.pathHover);
+        ImGui::Checkbox("Whole path of what is highlighted", &draft.highlightWhole);
+        ImGui::SetItemTooltip("Followed, pointed at, or a selection of up to 100: the part still to come, fainter.");
         if (draft.echoPaths && sim.echoTracks().empty()) ImGui::TextDisabled("No Echoes yet: finish a loop.");
         ImGui::Checkbox("VSync", &draft.vsync);
         if (ImGui::Button("Reset to defaults##visuals")) {
@@ -2627,6 +2655,7 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
             draft.echoPaths = defaults.echoPaths;
             draft.wholePaths = defaults.wholePaths;
             draft.pathHover = defaults.pathHover;
+            draft.highlightWhole = defaults.highlightWhole;
             draft.iconShrink = defaults.iconShrink;
             draft.vsync = defaults.vsync;
         }
@@ -2717,6 +2746,12 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
         ImGui::SliderScalar("Days", ImGuiDataType_U32, &draft.sim.days, &one, &most, "%u", ImGuiSliderFlags_AlwaysClamp);
         ImGui::SetItemTooltip("In-game days before the loop starts again, each as long as above. Restarts the world.");
         entered |= ImGui::IsItemDeactivatedAfterEdit();
+        ImGui::InputScalar("Routes a tick", ImGuiDataType_U32, &draft.sim.searchesPerTick);
+        ImGui::SetItemTooltip("New paths searched on one tick; the rest wait. It changes what happens, so it restarts the world.");
+        noteEnter();
+        static constexpr std::pair<const char*, std::uint32_t> kRoutes[] = {
+            {"4", 4}, {"12", 12}, {"24", 24}, {"48", 48}, {"no limit", sim::kMaxSearchesPerTick}};
+        entered |= presets("routes", kRoutes, draft.sim.searchesPerTick);
 
         ImGui::BeginDisabled(draft.sim.map != 0 && draft.sim.map != sim::kRandomMap);
         ImGui::InputScalar("Size (m)", ImGuiDataType_S32, &draft.sim.mapSizeMetres);
@@ -3772,7 +3807,7 @@ int run(const Options& options) {
                  &comers, active.comingNext || hoverComing == 1, active.comingLater || hoverComing == 2, showHappened,
                  symbols && camera.zoom > 1.01f && view.pixelsPerMillimetre * 1000 >= mapPx(kIconScale) ? &icons : nullptr,
                  symbols ? &icons : nullptr, growth, object, active.relatedBuildings, active.relatedLines,
-                 active.wholePaths});
+                 active.wholePaths, active.highlightWhole});
         if (chargeStart != 0) {
             SDL_SetRenderDrawColor(renderer, 255, 90, 90, 255);
             drawCircle(renderer, view.toScreen(chargeAt), static_cast<float>(charge) * view.pixelsPerMillimetre);
@@ -3815,6 +3850,7 @@ int run(const Options& options) {
         active.relatedBuildings = draft.relatedBuildings;
         active.relatedLines = draft.relatedLines;
         active.pathHover = draft.pathHover;
+        active.highlightWhole = draft.highlightWhole;
         if (active.hideEmpty != draft.hideEmpty) {
             active.hideEmpty = draft.hideEmpty;
             viewer::saveSettings(saved, active);
@@ -3864,7 +3900,8 @@ int run(const Options& options) {
             if (next.sim.map != old.sim.map) paused = false;  // a newly picked map starts playing
             if (reset || next.sim.seed != old.sim.seed || next.sim.mapSizeMetres != old.sim.mapSizeMetres ||
                 next.sim.map != old.sim.map || next.sim.routine != old.sim.routine ||
-                next.sim.events != old.sim.events || next.sim.days != old.sim.days) {
+                next.sim.events != old.sim.events || next.sim.days != old.sim.days ||
+                next.sim.searchesPerTick != old.sim.searchesPerTick) {
                 if (!(next.sim == old.sim)) {
                     restart(active.sim);
                     restarted = true;

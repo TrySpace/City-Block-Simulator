@@ -14,6 +14,8 @@ inline constexpr std::uint32_t kMinEntities = 1, kMaxEntities = 200'000;
 inline constexpr std::uint32_t kMinLoopSeconds = 1, kMaxLoopSeconds = 3600;  // of one in-game day
 inline constexpr std::uint32_t kMaxDays = 3;  // in one loop
 inline constexpr std::int32_t kMinMapMetres = 10, kMaxMapMetres = 10'000;
+// Paths searched on one tick before whoever else is getting going waits for a later one.
+inline constexpr std::uint32_t kDefaultSearchesPerTick = 12, kMaxSearchesPerTick = 10'000;
 
 // A position in millimetres. x and y span the map from 0; z is height and stays 0 for now.
 struct Vec3i {
@@ -147,6 +149,8 @@ struct SimConfig {
     std::uint32_t events = 0;          // 1: things happen during a daily routine (incidents.cpp)
     std::int32_t startX = -1, startY = -1;  // where players begin, mm; set from the map, -1: the middle
     std::uint32_t days = 1;  // in-game days before the loop starts again
+    // A count and not a time, so that every run and every machine waits the same.
+    std::uint32_t searchesPerTick = kDefaultSearchesPerTick;
     friend bool operator==(const SimConfig&, const SimConfig&) = default;
 };
 

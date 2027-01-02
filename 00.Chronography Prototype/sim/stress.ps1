@@ -66,7 +66,7 @@ if (-not (Test-Path $file)) {
         Set-Content $file -Encoding utf8
 }
 $pc = (Get-CimInstance Win32_Processor).Name.Trim()
-$entry = @('', "## $version, $(Get-Date -Format yyyy-MM-dd), $pc", '```') + $lines + '```'
+$entry = @('', "## $version, $(Get-Date -Format "yyyy-MM-dd HH:mm"), $pc", '```') + $lines + '```'
 Add-Content $file $entry -Encoding utf8
 $lines
 # Every run so far, drawn, in a window of its own.

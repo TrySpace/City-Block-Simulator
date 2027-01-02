@@ -37,6 +37,7 @@ SimConfig clamped(SimConfig config) {
     config.routine = std::min(config.routine, kStressRoutine);
     config.days = std::clamp(config.days, 1u, kMaxDays);
     config.events = std::min(config.events, 1u);
+    config.searchesPerTick = std::clamp(config.searchesPerTick, 1u, kMaxSearchesPerTick);
     config.mapSizeMetres = std::clamp(config.mapSizeMetres, kMinMapMetres, kMaxMapMetres);
     return config;
 }

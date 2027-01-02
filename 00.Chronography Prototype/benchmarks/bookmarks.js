@@ -17,4 +17,7 @@ window.BOOKMARKS = [
   { v: "0.33", kind: "changed benchmark", text: "Path finding, cascades and replanning are measured on their own from here." },
   { v: "0.33", kind: "noise", aspect: "everything together", scenario: "open ground", text: "32.9 ms at 10,000 in this run; three reruns gave 20 to 22." },
   { v: "0.35", kind: "optimization", text: "At most 12 ways searched a tick on a map; the rest wait. A blast with 2,000 on a random layout: worst tick 41 ms to 14 ms, the last one gets up about 3 s later." },
+  { v: "0.36", kind: "refactoring", text: "Reactions written once and shared; behaviour and records in files of their own. Same results tick for tick." },
+  { v: "0.36", kind: "new feature", text: "The cap on paths searched a tick is a world setting (12), and benchmarked over a range." },
+  { v: "0.36", kind: "noise", aspect: "route cap", text: "Obstacle course at a cap of 12 shows 33 ms in this run: a single slow tick. Three reruns gave 7 to 8 ms." },
 ];

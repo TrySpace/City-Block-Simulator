@@ -299,6 +299,32 @@ void benchReplanning(const char* scenario, sim::SimConfig config, std::shared_pt
     data("replanning", scenario, s.entities().size(), "total_ms", total);
 }
 
+// What the cap on searches a tick buys and costs: after one large blast, the worst tick, and
+// how long until the last one thrown is up again. The size column holds the cap.
+void benchRouteCap(const char* scenario, sim::SimConfig config, std::shared_ptr<const sim::Taxonomy> types) {
+    for (const std::uint32_t cap : {4u, 8u, 12u, 24u, 48u, sim::kMaxSearchesPerTick}) {
+        config.searchesPerTick = cap;
+        sim::Simulation s(config, types);
+        for (int t = 0; t < 300; ++t) s.step();
+        const std::int32_t edge = s.config().mapSizeMetres * 1000;
+        s.queue(sim::Command::explode(edge / 2, edge / 2, edge * 3 / 4));
+        double worst = 0;
+        std::uint32_t last = 0;
+        for (std::uint32_t t = 1; t <= 600; ++t) {
+            worst = std::max(worst, timed([&] { s.step(); }));
+            for (const sim::Entity& e : s.entities()) {
+                if (e.state == sim::EntityState::Knocked && e.condition != sim::Condition::Dead &&
+                    !sim::isObject(e.kind)) {
+                    last = t;
+                    break;
+                }
+            }
+        }
+        data("route cap", scenario, cap, "worst_ms", worst);
+        data("route cap", scenario, cap, "last_up_s", static_cast<double>(last) / sim::kTicksPerSecond);
+    }
+}
+
 void suite(const std::filesystem::path& levels) {
     const auto base = sim::Taxonomy::builtin();
     std::ifstream in(levels / "g-cabin-in-the-woods.json", std::ios::binary);
@@ -329,6 +355,11 @@ void suite(const std::filesystem::path& levels) {
             benchCascade("cascade with paths", m.name, config, types);
             benchReplanning(m.name, config, types);
         }
+    }
+    for (const auto& m : maps) {
+        sim::SimConfig config{2000, 60, 1, 200};
+        config.map = m.map;
+        benchRouteCap(m.name, config, types);
     }
 }
 

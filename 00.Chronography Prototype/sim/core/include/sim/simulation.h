@@ -21,9 +21,6 @@ namespace sim {
 // The version of the rules. A saved session replays its inputs, so raise this whenever the
 // same inputs can give a different result (the reference checksum test shows when).
 inline constexpr std::uint32_t kRulesVersion = 10;
-// Ways searched on a map before the rest of those getting up wait a tick. A count and not a
-// time, so that every run and every machine waits the same.
-inline constexpr int kSearchesPerTick = 12;
 
 inline constexpr std::uint32_t kSnapshotInterval = 5 * kTicksPerSecond;
 inline constexpr std::uint32_t kKnockTicks = kTicksPerSecond / 2;  // flight after an explosion
@@ -290,8 +287,8 @@ private:
     }
     // Who is alive and, by the plan, within reach of a spot at a tick.
     std::vector<std::uint32_t> livingNear(const Vec3i& where, std::int64_t reach, std::uint32_t tick) const;
-    mutable int searches_ = 0;  // ways searched on this tick; starts over every step
-    bool maySearch() const { return searches_ < kSearchesPerTick; }
+    mutable std::uint32_t searches_ = 0;  // ways searched on this tick; starts over every step
+    bool maySearch() const { return searches_ < config_.searchesPerTick; }
     std::vector<std::vector<PlanChange>> changes_;  // per entity; not state
     void recordChange(std::size_t index);
     // The tick at which someone resting gets on with their life again, on a later day.

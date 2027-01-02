@@ -36,6 +36,8 @@ struct Settings {
     bool relatedLines = false;     // and draw labelled lines to those
     bool hideEmpty = true;         // legend rows that stand for nothing are left out
     bool pathHover = true;         // the pointer on a drawn path picks out whose it is
+    // Whoever stands out (followed, pointed at, a small pick) has its path drawn to the end.
+    bool highlightWhole = true;
     // Which sections of the right panel are open: a bit each, in the order of Section.
     int openSections = kDefaultSections;
     friend bool operator==(const Settings&, const Settings&) = default;
