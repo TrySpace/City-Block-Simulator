@@ -13,7 +13,8 @@ h1{font-size:20px;margin:0 12px 0 0;display:inline}h2{font-size:21px;margin:30px
 section h2,h2{font-size:28px;margin:38px 0 12px;padding:8px 16px;border-left:6px solid var(--s1);border-radius:6px;background:linear-gradient(90deg,color-mix(in srgb,var(--s1) 18%,transparent),transparent 70%)}
 h2 small,h3 small{font-weight:400;font-size:14px;color:var(--dim);margin-left:10px}h3.sub{margin:16px 0 8px;font-size:19px}
 .mbar{display:grid;grid-template-columns:44px 1fr 90px;gap:8px;align-items:center;margin:5px 0;font-size:13px}.mbar i{display:block;height:18px;border-radius:0 4px 4px 0;background:var(--ink);min-width:2px}.mbar.other i{background:var(--m2)}.mbar b{text-align:right}
-.tip{font-size:12px;line-height:1.35;width:max-content}.tip strong{font-size:13px}.tip .rows{display:grid;grid-template-columns:auto auto;gap:0 10px;white-space:nowrap}.tip .rows.two{grid-template-columns:auto auto auto auto}.tip b{text-align:right}.tip i{display:inline-block;width:8px;height:8px;border-radius:4px;margin-right:4px}.tip small{color:var(--dim)}
+.tip{font-size:12px;line-height:1.35;width:max-content}.tip strong{font-size:13px}.tip p{margin:2px 0 4px;max-width:340px;white-space:normal;color:var(--dim)}
+#vnote{position:absolute;z-index:30;background:var(--card);border:1px solid var(--dim);border-radius:4px;padding:4px 8px;pointer-events:none}.tip .rows{display:grid;grid-template-columns:auto auto;gap:0 10px;white-space:nowrap}.tip .rows.two{grid-template-columns:auto auto auto auto}.tip b{text-align:right}.tip i{display:inline-block;width:8px;height:8px;border-radius:4px;margin-right:4px}.tip small{color:var(--dim)}
 .dot{position:absolute;width:9px;height:9px;margin:-5.5px;border:2px solid var(--card);border-radius:50%;box-shadow:0 0 0 1px var(--ink);pointer-events:none;z-index:6}
 .plot{position:relative}.cursor{position:absolute;top:8px;bottom:24px;width:1px;background:var(--ink);opacity:.45;pointer-events:none;z-index:5}
 @media (max-width:700px){.grid,.grid.two,.grid.three{grid-template-columns:1fr}body{padding:0 20px}}
@@ -368,13 +369,29 @@ function mark(i){
     c.cursor.hidden=!on; if(on)c.cursor.style.left=c.chart.convertToPixel({xAxisIndex:0},i)+"px";
   }
 }
-let scrolled=0; addEventListener("scroll",()=>{scrolled=performance.now(); mark(null);},{passive:true});
+let scrolled=0; addEventListener("scroll",()=>{scrolled=performance.now(); mark(null); note.hidden=true;},{passive:true});
 function nice(v){const p=Math.pow(10,Math.floor(Math.log10(v))); return [1,1.2,1.5,2,2.5,3,4,5,6,8,10].map(k=>k*p).find(k=>k>=v);}
+// What was noted as changed in a version: what concerns this graph, or else all of it.
+function changed(d,v){
+  const noted=MARKS.filter(m=>m.v===v), own=noted.filter(m=>marked(m,d));
+  return (own.length?own:noted).map(m=>`<p>◇ ${esc(m.kind)}${m.likely?" (likely)":""}: ${esc(m.text)}</p>`).join("");
+}
+// Pointing at a version number under a graph says what changed in it.
+const note=document.createElement("div"); note.id="vnote"; note.hidden=true; document.body.appendChild(note);
+function versionNote(card,i,x){
+  if(i===null){note.hidden=true;return;}
+  note.innerHTML=`<div class="tip"><strong>${esc(V[i].v)}</strong> <small>${esc(V[i].date)}</small>${changed(card.d,V[i].v)||"<p>Nothing was noted for this version.</p>"}</div>`;
+  note.hidden=false;
+  const plot=card.chart.getDom().getBoundingClientRect(), w=note.offsetWidth, h=note.offsetHeight;
+  note.style.left=Math.max(4,Math.min(document.documentElement.clientWidth-w-4,x-w/2))+scrollX+"px";
+  // Below the numbers, or above the graph where there is no room.
+  note.style.top=(plot.bottom+h+6<=innerHeight?plot.bottom+4:plot.top-h-6)+scrollY+"px";
+}
 function tip(card,i){
   const d=card.d, X=d.x||V.map(v=>v.v);
   const rows=d.lines.map(l=>({l,r:l.rows[i]})).filter(q=>q.r).sort((a,b)=>b.r[4]-a.r[4]).map(({l,r})=>
     `<span style="opacity:${isHot(card,l)?1:0.4}"><i style="background:${card.colour(l.place)}"></i>${esc(l.place+(l.measure?", "+l.measure:""))}${r.from?` <small>(${r.from})</small>`:""}</span><b class="${r[5]&&!(d.xv&&r[4]>d.budget)?"":"bad"}" style="opacity:${isHot(card,l)?1:0.4}">${fmt(r[4])}${d.unit.startsWith("%")?"%":d.unit}</b>`);
-  return rows.length?`<div class="tip"><strong>${esc(X[i])}</strong><div class="rows${rows.length>6?" two":""}">${rows.join("")}</div></div>`:"";
+  return rows.length?`<div class="tip"><strong>${esc(X[i])}</strong>${d.x?"":changed(d,V[i].v)}<div class="rows${rows.length>6?" two":""}">${rows.join("")}</div></div>`:"";
 }
 // The hovered graph: an upright line at the point and a dot on every line there.
 function spot(card,i){
@@ -437,8 +454,13 @@ function zoomable(card){
     let i=null;
     if(inside){const v=versionAt(p); i=d.xv?d.xv.reduce((b,x,k)=>Math.abs(x-v)<Math.abs(d.xv[b]-v)?k:b,0):Math.max(0,Math.min((d.x||V).length-1,Math.round(v)));}
     mark(d.x?null:i); spot(card,i);
+    // The strip with the version numbers.
+    if(!d.x&&p[1]>dom.clientHeight-26&&p[0]>36){
+      const k=Math.round(versionAt(p)), ok=k>=(card.from??card.lo)-0.5&&k<=(card.to??card.hi)+0.5&&V[k];
+      versionNote(card,ok?k:null,e.clientX); if(ok){mark(k); spot(card,k);}
+    }else versionNote(card,null);
   });
-  dom.addEventListener("pointerleave",()=>{card.over=false; mark(null); spot(card,null);});
+  dom.addEventListener("pointerleave",()=>{card.over=false; mark(null); spot(card,null); versionNote(card,null);});
 }
 for(const [where,specs] of Object.entries(SPECS))for(const spec of specs){
   const grid=where==="hero"?el("hero"):document.querySelector(`[data-grid="${where}"]`);
