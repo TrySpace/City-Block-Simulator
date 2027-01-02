@@ -42,3 +42,11 @@ Something like an explosion does not affect the ethereal versions of you. An Ech
 Chronography is the act of modifying the predetermined chronology/timeline. This includes a newly added Echo.
 - Making sure the path of that version is still the same eventual outcome.
 - When a new event is significant enough to change the eventual outcome a resolution has to be made, if it cannot be resolved you are rewound to before you attempted the interference.
+
+
+# Possessing objects: haunting
+Objects can be possessed too.
+1. At first you cannot move at all.
+2. Later you unlock making the object make a noise.
+3. Later still you can nudge it a little, for example so that it falls off something.
+This is haunting: it affects NPCs, frightening them or making them come and investigate. It is where the idea for the Haunted Cabin Simulator came from.

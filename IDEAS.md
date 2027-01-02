@@ -16,7 +16,7 @@ We could generate a lot of achievements through simulations of solutions.
 
 
 # Feedback Generator
-We generate a complete graph of generated entities that we can feed back into an LLM to analyse which things don't make sense and need to be changed or removed, and what's missing and needs to be added.
+We generate and export a complete graph of generated entities that we can feed back into an LLM to analyse which things don't make sense and need to be changed or removed, and what's missing and needs to be added.
 And generates a comprehensive list of new activities/statuses/entities etc that should be added or changed in the configs and code of the sim if they didnt already exist or existing interfaces can be expanded with it.
 This will be limited and curated for smaller levels where a lot of activities etc arent even possible.
 
@@ -31,3 +31,7 @@ Some Examples:
   - Parkinglot becomes new location type (do animals come there? which ones etc) do people gallavant around parking lots? sometimes maybe.
   - Taxidriver becomes new possible job.
 These should be some clear examples of what is meant by "Feedback Generator"
+
+
+# The Stranded Time Guardian
+A time guardian is stranded and has been looping the same night for years. They have left a logbook of what they saw and tried, which the player can find and learn from.

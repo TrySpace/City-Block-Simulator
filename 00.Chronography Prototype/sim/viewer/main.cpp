@@ -699,7 +699,8 @@ void eachLeg(const sim::Simulation& sim, std::size_t i, std::uint32_t from, std:
         if (p.tick >= std::min(to, now)) break;
         if (p.at == q.at) continue;
         const sim::Vec3i end = q.tick > now ? sim::tween({p.tick, p.at}, {q.tick, q.at}, now) : q.at;
-        leg(p.at, end, true);
+        const sim::Vec3i begin = from > p.tick ? sim::tween({p.tick, p.at}, {q.tick, q.at}, std::min(from, q.tick)) : p.at;
+        if (!(begin == end)) leg(begin, end, true);
     }
 }
 
@@ -783,9 +784,14 @@ public:
     // Nothing for a picture that is quickly drawn; else so long that it is under 1 frame in 100.
     std::uint64_t wait() const { return cost_ < 8'000'000 ? 0 : 300 * cost_; }
     void took(std::uint64_t nanoseconds) { cost_ = nanoseconds, drawnAt_ = SDL_GetTicksNS(); }
-    void end(SDL_Renderer* renderer) {
+    // `strength` fades the picture as a whole: lines drawn into it at full strength then do not
+    // add up where they cross.
+    void end(SDL_Renderer* renderer, int strength = 255) {
         SDL_SetRenderTarget(renderer, before_);
         SDL_SetRenderClipRect(renderer, SDL_RectEmpty(&clip_) ? nullptr : &clip_);
+        const auto faded = static_cast<Uint8>(strength);
+        SDL_SetTextureColorMod(texture_, faded, faded, faded);  // premultiplied, so both
+        SDL_SetTextureAlphaMod(texture_, faded);
         SDL_RenderTexture(renderer, texture_, nullptr, nullptr);
     }
 
@@ -1107,20 +1113,25 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
                                 : kind == sim::EntityKind::MovingObject ? paths.moving
                                                                         : false;
             if (!wanted) return std::nullopt;
-            // With something to highlight, the affected routes are strong and the rest barely show.
-            const int shade = faded(i)                                                  ? alpha / 3
-                              : selected                                                  ? alpha
-                              : !paths.affected && !paths.filter.active()                 ? alpha
-                                                                                          : std::min(255, alpha * 4);
             SDL_Color colour = kind == sim::EntityKind::Npc        ? SDL_Color{120, 200, 255, 255}
                                : kind == sim::EntityKind::Creature ? SDL_Color{130, 230, 130, 255}
                                                                    : SDL_Color{240, 170, 90, 255};
-            colour.a = static_cast<Uint8>(shade);
             return colour;
         };
-        // A long loop is hundreds of thousands of lines. They are kept as a picture: drawn anew
+        // For the few lines drawn over the pictures.
+        const auto strengthOf = [&](std::size_t i) {
+            const bool grouped = paths.filter.active() || paths.affected;
+            if (faded(i) || (selected && !grouped)) return alpha / 2;
+            return grouped ? std::min(255, alpha * 4) : alpha;
+        };
+        // With something to look at, every path is one faint picture, and over it those picked
+        // or affected are another: crossing lines get no brighter however many there are. With
+        // nothing to look at, faint lines add up and show where the traffic is.
+        const bool grouped = paths.filter.active() || paths.affected;
+        const bool focus = grouped || selected.has_value();
+        // A long loop is hundreds of thousands of lines. They are kept as pictures: drawn anew
         // when the view or what is shown changes or time goes back, otherwise only added to.
-        static PathLayer layer;
+        static PathLayer layer, strong;
         std::uint64_t key = 1469598103934665603ull;
         const auto note = [&](std::uint64_t value) { key = (key ^ value) * 1099511628211ull; };
         const SDL_FPoint origin = view.toScreen({0, 0, 0}), unit = view.toScreen({100'000, 100'000, 0});
@@ -1128,33 +1139,75 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
         const sim::SimConfig& config = sim.config();
         for (const std::uint64_t value : {std::uint64_t{config.seed}, std::uint64_t{config.map}, std::uint64_t{config.entityCount},
                                           std::uint64_t{config.loopSeconds}, std::uint64_t{config.days},
-                                          std::uint64_t{sim.loopsCompleted()}, std::uint64_t{paths.whole}}) {
+                                          std::uint64_t{sim.loopsCompleted()}, std::uint64_t{paths.whole},
+                                          std::uint64_t{paths.allNpcs}, std::uint64_t{paths.creatures},
+                                          std::uint64_t{paths.moving}, std::uint64_t{focus}}) {
             note(value);
         }
-        std::uint64_t shades = 1469598103934665603ull;
-        for (std::size_t i = 0; i < sim.entities().size(); ++i) {
-            const auto colour = colourOf(i);
-            shades = (shades ^ (colour ? colour->a + 1u : 0u)) * 1099511628211ull;
-        }
         const std::uint32_t now = paths.whole ? 0 : sim.tick();
-        const bool anew = layer.begin(renderer, key, shades, now);
-        const std::uint64_t started = SDL_GetTicksNS();
-        if (anew || now > layer.drawnTo) {
+        // Adds what has been walked since a picture was last drawn, for those `from` gives a
+        // tick to start at.
+        const auto walked = [&](const auto& from) {
             ThickLines kept;
-            const std::uint32_t from = anew ? 0 : layer.drawnTo;
             for (std::size_t i = 0; i < sim.entities().size(); ++i) {
-                const auto colour = colourOf(i);
+                auto colour = colourOf(i);
                 if (!colour) continue;
-                eachLeg(sim, i, from, sim.loopTicks(), paths.whole, [&](const sim::Vec3i& a, const sim::Vec3i& b, bool detour) {
-                    if (!detour) kept.add(view.toScreen(a), view.toScreen(b), paths.width, *colour);
+                const std::optional<std::uint32_t> since = from(i);
+                if (!since) continue;
+                if (!focus) colour->a = static_cast<Uint8>(alpha);
+                eachLeg(sim, i, *since, sim.loopTicks(), paths.whole, [&](const sim::Vec3i& a, const sim::Vec3i& b, bool detour) {
+                    const SDL_FPoint u = view.toScreen(a), v = view.toScreen(b);
+                    if (!detour) {
+                        kept.add(u, v, paths.width, *colour);
+                    } else if (!paths.whole) {
+                        // The dashes are placed by where the line lies, so that a stretch added
+                        // later carries the pattern on.
+                        const float length = std::hypot(v.x - u.x, v.y - u.y);
+                        if (length <= 0) return;
+                        float gone = std::fmod((u.x * (v.x - u.x) + u.y * (v.y - u.y)) / length, mapPx(12));
+                        if (gone < 0) gone += mapPx(12);
+                        addDashed(kept, u, v, paths.width, *colour, gone);
+                    }
                 });
                 if (kept.size() > 60'000) kept.draw(renderer);
             }
             kept.draw(renderer);
-            layer.drawnTo = now;
-            if (anew) layer.took(SDL_GetTicksNS() - started);
+        };
+        {
+            const bool anew = layer.begin(renderer, key, 0, now);
+            const std::uint64_t started = SDL_GetTicksNS();
+            if (anew || now > layer.drawnTo) {
+                const std::uint32_t since = anew ? 0 : layer.drawnTo;
+                walked([&](std::size_t) { return std::optional<std::uint32_t>{since}; });
+                layer.drawnTo = now;
+                if (anew) layer.took(SDL_GetTicksNS() - started);
+            }
+            layer.end(renderer, focus ? std::min(255, alpha * 3 / 4 + 8) : 255);
         }
-        layer.end(renderer);
+        if (grouped) {
+            // Who is in the upper picture. Someone new is added to it, whole; only when someone
+            // has to come out is it drawn again.
+            static std::vector<char> inside;
+            static std::uint64_t drawnKey = 0, redrawn = 0;
+            inside.resize(sim.entities().size());
+            bool again = drawnKey != key || now < strong.drawnTo;
+            for (std::size_t i = 0; i < inside.size() && !again; ++i) again = inside[i] && faded(i);
+            if (again) ++redrawn, drawnKey = key;
+            const bool anew = strong.begin(renderer, key ^ (redrawn * 1099511628211ull), 0, now);
+            if (anew) std::fill(inside.begin(), inside.end(), char{0});
+            const std::uint32_t since = strong.drawnTo;
+            walked([&](std::size_t i) -> std::optional<std::uint32_t> {
+                if (faded(i)) return std::nullopt;
+                if (!inside[i]) {
+                    inside[i] = 1;
+                    return 0;
+                }
+                if (now > since) return since;
+                return std::nullopt;
+            });
+            strong.drawnTo = now;
+            strong.end(renderer, std::min(255, alpha * 4));
+        }
         // A small pick from the legend also shows where it is still going; a large one would
         // be a tangle, and is not cached like the walked paths.
         if (paths.highlightWhole && !paths.whole && paths.filter.active()) {
@@ -1163,14 +1216,20 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
                 if (colourOf(i) && matches(sim, i, paths.filter)) picked.push_back(i);
             }
             if (picked.size() <= kMostAhead) {
-                for (const std::size_t i : picked) addAhead(lines, view, sim, i, *colourOf(i), paths.width);
+                for (const std::size_t i : picked) {
+                    SDL_Color colour = *colourOf(i);
+                    colour.a = static_cast<Uint8>(strengthOf(i));
+                    addAhead(lines, view, sim, i, colour, paths.width);
+                }
             }
         }
-        // Detours are few, and drawn over it every time.
-        for (std::size_t i = 0; i < sim.entities().size(); ++i) {
+        // With whole paths the pictures are not added to as time goes, so what has been walked
+        // of the detours is drawn over them every time.
+        for (std::size_t i = 0; paths.whole && i < sim.entities().size(); ++i) {
             if (sim.trailOf(i).empty()) continue;
-            const auto colour = colourOf(i);
+            auto colour = colourOf(i);
             if (!colour) continue;
+            colour->a = static_cast<Uint8>(strengthOf(i));
             float gone = 0;
             eachLeg(sim, i, 0, sim.loopTicks(), paths.whole, [&](const sim::Vec3i& a, const sim::Vec3i& b, bool) {
                 addDashed(lines, view.toScreen(a), view.toScreen(b), paths.width, *colour, gone);
@@ -1182,7 +1241,7 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
             const Path& path = (*paths.echoes)[echo];
             // A legend pick fades every path but that of a picked Echo.
             const bool dim = paths.filter.active() && !paths.filter.has({By::Avatar, static_cast<int>(echo)});
-            const SDL_Color colour{190, 140, 255, static_cast<Uint8>(dim ? 45 : 255)};
+            const SDL_Color colour{190, 140, 255, static_cast<Uint8>(dim ? 45 : selected ? 90 : 255)};
             for (std::size_t p = 1; p < path.size(); ++p) {
                 lines.add(view.toScreen(path[p - 1]), view.toScreen(path[p]), paths.echoWidth, colour);
             }
@@ -1697,7 +1756,11 @@ private:
         const bool expanded = ImGui::TreeNodeEx(id, flags, "%s", text.c_str());
         if (pick) {
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", pickEffect(*sim_, filter, *pick).c_str());
-            if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) choose(sim_->types(), filter, *pick);
+            if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
+                choose(sim_->types(), filter, *pick);
+                // A picked row opens; letting go of it leaves it as it is.
+                if (filter.has(*pick)) ImGui::GetStateStorage()->SetInt(ImGui::GetItemID(), 1);
+            }
             pickMark(sim_->types(), filter, *pick);
         }
         return expanded;

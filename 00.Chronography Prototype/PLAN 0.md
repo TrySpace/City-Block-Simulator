@@ -101,13 +101,6 @@ When not possessing you are invisible to the physical world.
 When you leave an NPC it is left there, status confused, takes some time readjusting, and then tries to get back to where it would have been; if that is far away it might run to catch up. If it can never catch up, it adjusts its schedule and still tries to do the things it planned. This is the player affect and conflict resolution layer.
 NPCs show symbols or emotes above their heads for their status. We can start with emojis and later replace them with icons in the style of the game.
 
-### Possessing objects: haunting
-Objects can be possessed too.
-1. At first you cannot move at all.
-2. Later you unlock making the object make a noise.
-3. Later still you can nudge it a little, for example so that it falls off something.
-
-This is haunting: it affects NPCs, frightening them or making them come and investigate. It is where the idea for the Haunted Cabin Simulator came from.
 
 ## Stage Eight - Playtesting
 Play what there is, rifts and possession, and find out what is fun and what is not before building on it. Questions kept for this stage include how precise matching an Echo's result has to be, and how objects are placed (`../MECHANICS.md`, Time Rifts).
