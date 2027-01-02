@@ -27,16 +27,10 @@
   {"type": "labdoor", "line": [[28, 17], [28, 23]], "width": 0.8, "id": "door1", "name": "Exit door"},
   {"type": "plate", "at": [14, 8], "box": [3, 3], "id": "plateA", "name": "Plate A"},
   {"type": "plate", "at": [14, 32], "box": [3, 3], "id": "plateB", "name": "Plate B"},
-  {"type": "exitpad", "at": [34, 20], "box": [4, 4], "id": "exit", "name": "Exit"},
-  {"type": "roadend", "at": [7, 33], "box": [3, 3], "id": "dock", "name": "Dummy dock"},
-  {"type": "pod", "at": [24, 6], "box": [3, 3], "id": "watch", "name": "Observation station"}
+  {"type": "exitpad", "at": [34, 20], "box": [4, 4], "id": "exit", "name": "Exit"}
  ],
- "people": [
-  {"name": "Observer", "type": "dummy", "home": "dock", "day": [{"at": 0.5, "to": "watch"}, {"at": 0.8, "to": "home"}]}
- ],
+ "people": [],
  "creatures": [],
- "objects": [
-  {"type": "etherblock", "at": [20, 26], "name": "Ether block"}
- ],
+ "objects": [],
  "events": []
 }

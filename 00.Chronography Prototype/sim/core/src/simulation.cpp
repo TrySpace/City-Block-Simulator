@@ -44,7 +44,7 @@ Simulation::Simulation(const SimConfig& config, std::shared_ptr<const Taxonomy> 
     config_.startX = begins ? map()->start->x : -1;
     config_.startY = begins ? map()->start->y : -1;
     // A level says who is there and has one daily round; the seed is its own too.
-    if (map() && !map()->cast.empty()) {
+    if (map() && map()->written()) {
         config_.entityCount = static_cast<std::uint32_t>(map()->cast.size());
         config_.seed = map()->seed;
         config_.routine = kDailyRoutine;
@@ -249,7 +249,7 @@ int Simulation::regularPlaceOf(std::size_t index, Role role) const {
 
 void Simulation::makeFriends() {
     friends_.assign(entities_.size(), {kNoFriend, kNoFriend});
-    if (map() && !map()->cast.empty()) {  // as written
+    if (map() && map()->written()) {  // as written
         for (std::size_t i = 0; i < entities_.size(); ++i) {
             const auto& written = map()->cast[i].friends;
             for (std::size_t f = 0; f < written.size() && f < 2; ++f) {
@@ -321,6 +321,7 @@ void Simulation::resetToStart() {
     }
     avatars_.assign(echoes_.size() + 1, Avatar{spawnPoint(config_), 0, 0, kPlayerStep, kHashStart});
     next_.assign(echoes_.size() + 1, 0);
+    layBlock();
 }
 
 void Simulation::load(std::vector<Track> echoes, Track live, std::uint32_t loopsCompleted) {
@@ -581,7 +582,7 @@ std::uint64_t Simulation::stateChecksum() const {
     if (play()) {
         const PlayState& p = playState_;
         hash = mix(mix(hash, p.open), p.carrier);
-        hash = mix(hash, static_cast<std::uint32_t>(p.delivered + 2 * p.completed + 4 * p.clash));
+        hash = mix(hash, static_cast<std::uint32_t>(p.delivered + 2 * p.completed));
     }
     return hash;
 }

@@ -341,11 +341,13 @@ int run(const Options& options) {
     };
     // Looks for a time rift; true while one is open, which stops the clock.
     const auto riftOpen = [&] {
-        if (!active.timeRifts || readyMade || options.demo != 0) {
+        const bool needed = simulation->play() && simulation->play()->mend;
+        if ((!active.timeRifts && !needed) || readyMade || options.demo != 0) {
             rifts.reset();
             return false;
         }
-        return rifts.update(*simulation).stage == sim::RiftWatch::Stage::Open;
+        // Autoplay resolves it by itself.
+        return rifts.update(*simulation).stage == sim::RiftWatch::Stage::Open && !autoplay.on;
     };
 
     // After the world went back: nothing was affected later than now.
@@ -370,7 +372,7 @@ int run(const Options& options) {
         const auto back = simulation->tryReturn();
         if (!back) return false;
         std::fill(affected.begin(), affected.end(), 0);
-        while (simulation->tick() < *back) advance();
+        while (simulation->tick() < *back) tick();  // what you did before, not autoplay again
         forgetLater();
         riftNote = "Rift resolved. You are yourself again.";
         return true;
@@ -444,7 +446,7 @@ int run(const Options& options) {
             if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && !ImGui::GetIO().WantTextInput &&
                 (event.key.scancode == SDL_SCANCODE_W || event.key.scancode == SDL_SCANCODE_A ||
                  event.key.scancode == SDL_SCANCODE_S || event.key.scancode == SDL_SCANCODE_D) &&
-                !finished() && !progress.clash) {
+                !finished()) {
                 paused = false;
             }
             if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE && !event.key.repeat &&
@@ -490,7 +492,9 @@ int run(const Options& options) {
         }
         // Shift doubles the speed. A changed speed only needs sending while moving;
         // otherwise the next movement carries it.
-        const bool sprint = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
+        const bool sprint = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0 &&
+                            (!simulation->play() ||
+                             static_cast<int>(simulation->loopsCompleted()) + 1 >= simulation->play()->sprintFrom);
         const std::int32_t step =
             active.playerSpeed * 100 / static_cast<int>(sim::kTicksPerSecond) * (sprint ? 2 : 1);
         const bool speedChanged = step != sentStep && move != std::pair{0, 0};
@@ -529,7 +533,7 @@ int run(const Options& options) {
         for (; owed >= kTickNs; owed -= kTickNs) {
             const Uint64 start = SDL_GetTicksNS();
             const bool was = simulation->resolving() != nullptr;
-            const bool won = progress.won, clashed = progress.clash;
+            const bool won = progress.won;
             if (speed < 1) glide.keep(*simulation);
             advance();
             const double ms = static_cast<double>(SDL_GetTicksNS() - start) / 1e6;
@@ -538,15 +542,16 @@ int run(const Options& options) {
             stepMaxMs = std::max(stepMaxMs, ms);
             timings.worstMs = std::max(timings.worstMs, ms);
             ++steps;
-            if (resolved(was)) {
+            if (!was && simulation->resolving()) forgetLater();  // autoplay went back to resolve
+            if (resolved(was) && !autoplay.on) {
                 paused = true;
                 sentMove.reset();
                 owed = 0;
                 break;
             }
             if (!paused) riftNote.clear();
-            // Getting out, and taking what an Echo needed, stop the clock for their prompts.
-            if ((progress.won && !won) || (progress.clash && !clashed)) {
+            // Getting out stops the clock for its prompt.
+            if (progress.won && !won) {
                 paused = true;
                 owed = 0;
                 break;
@@ -747,6 +752,19 @@ int run(const Options& options) {
                 simulation->queue(sim::Command::leave());
             } else if (const auto near = nearestBody(*simulation)) {
                 simulation->queue(sim::Command::possess(static_cast<std::uint32_t>(*near)));
+            }
+        }
+        // At a level's block the same key takes it up and puts it down.
+        if (rockKey && simulation->play() && simulation->play()->core >= 0) {
+            const auto block = static_cast<std::size_t>(simulation->play()->core);
+            const std::size_t mine = simulation->resolving() ? simulation->resolving()->track
+                                                             : simulation->avatars().size() - 1;
+            if (simulation->playState().carrier == mine) {
+                simulation->queue(sim::Command::putDown());
+                rockKey = false;
+            } else if (sim::distance(you(*simulation).position, simulation->positions()[block]) <= 1'500) {
+                simulation->queue(sim::Command::pickUp());
+                rockKey = false;
             }
         }
         // A rock under the pointer: dropped, or the one there picked up.
@@ -1058,7 +1076,8 @@ int run(const Options& options) {
             over->AddText(ImGui::GetFont(), size, at, IM_COL32_WHITE, label);
         }
         markPlay(*simulation, view);
-        const PlayChoice asked = options.mapOnly ? PlayChoice::None : playNotice(*simulation, progress, autoplay.on, view);
+        const PlayChoice asked = options.mapOnly ? PlayChoice::None : playNotice(*simulation, progress, autoplay.on,
+                                                                      rifts.state().stage != sim::RiftWatch::Stage::Calm, view);
         const RiftChoice choice = riftNotice(*simulation, rifts.state(), riftNote, view, view.top + ui(50));
         ImGui::Render();
         ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), renderer);
@@ -1205,14 +1224,6 @@ int run(const Options& options) {
             paused = false;
             owed = 0;
             previous = SDL_GetTicksNS();
-        }
-        if (asked == PlayChoice::Rewind) {
-            constexpr std::uint32_t kBack = 3 * sim::kTicksPerSecond;
-            simulation->takeBack(simulation->tick() > kBack ? simulation->tick() - kBack : 1);
-            progress.clash = false;
-            forgetLater();
-            sentMove.reset();  // whatever is held now speaks
-            paused = true;
         }
 
         // Settings changes are applied between frames, and saved before they are used,

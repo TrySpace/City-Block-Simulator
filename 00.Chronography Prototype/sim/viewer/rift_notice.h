@@ -44,6 +44,8 @@ std::string echoAction(const sim::Simulation& sim, const sim::Command& command, 
         return echo + "'s possession of " + (body < sim.entities().size() ? sim.nameOf(body) : std::string("someone"));
     }
     if (command.type == sim::CommandType::Lift) return echo + "'s picking up of a rock";
+    if (command.type == sim::CommandType::PickUp) return echo + "'s picking up of the block";
+    if (command.type == sim::CommandType::PutDown) return echo + "'s putting down of the block";
     const auto whom = static_cast<std::size_t>(command.a);
     return echo + (command.type == sim::CommandType::Hold ? "'s hold on " : "'s release of ") +
            (whom < sim.entities().size() ? sim.nameOf(whom) : std::string("someone"));

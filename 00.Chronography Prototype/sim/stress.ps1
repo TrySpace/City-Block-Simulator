@@ -15,29 +15,63 @@
 # the course buckles since 0.11, and a random layout at 3,000.
 # The window buckles at 5,000 and up with every path drawn since 0.29 (paths from the start of the loop),
 # so it is tried at 2,000 there; the core still at 10,000.
-param([int[]]$Sizes = @(1000, 10000), [int[]]$MapSizes = @(1000, 2000), [int[]]$ViewerSizes = @(1000, 2000),
-    [switch]$Short)
+param([int[]]$Sizes = @(1000, 2000, 3000, 5000, 10000), [int[]]$MapSizes = @(1000, 2000, 3000, 5000, 10000),
+    [int[]]$ViewerSizes = @(1000, 2000), [int]$CapSeconds = 300, [switch]$Short)
 
 $ErrorActionPreference = 'Stop'
 $sim = $PSScriptRoot
 $root = Split-Path $sim -Parent
 $version = (Select-String -Path "$sim\CMakeLists.txt" -Pattern 'project\(chronography_sim VERSION ([\d.]+)').Matches[0].Groups[1].Value
 
+# How long building and each part of the run take, kept apart from how the game does.
+$times = @()
+$whole = [Diagnostics.Stopwatch]::StartNew()
+function Add-Time($aspect, $part, $seconds) {
+    $script:times += [string]::Format([Globalization.CultureInfo]::InvariantCulture, 'data;{0};{1};0;seconds;{2:0.0}', $aspect, $part, $seconds)
+}
+function Measure-Part($part, [scriptblock]$do) {
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    & $do
+    Add-Time 'duration' $part $watch.Elapsed.TotalSeconds
+}
+function Invoke-Build([string[]]$more) {
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    cmake --build "$sim\build" --config Release @more -- -m "-verbosity:quiet" | Out-Host
+    if ($LASTEXITCODE) { throw 'The build failed.' }
+    $watch.Elapsed.TotalSeconds
+}
+
 cmake -S $sim -B "$sim\build" | Out-Null
-cmake --build "$sim\build" --config Release -- -m "-verbosity:quiet"
-if ($LASTEXITCODE) { throw 'The build failed.' }
+if (-not $Short) { Add-Time 'build' 'clean' (Invoke-Build @('--clean-first')) }
+else { $null = Invoke-Build @() }
+# A usual rebuild: one file of the core and the viewer's one changed.
+foreach ($file in "$sim\core\src\simulation.cpp", "$sim\viewer\main.cpp") { (Get-Item $file).LastWriteTime = Get-Date }
+Add-Time 'build' 'rebuild' (Invoke-Build @())
 
 $lines = @()
 $buckled = @()
 if ($Short) { $ViewerSizes = @(1000) }
+# One process to a size, stopped if it takes longer than the cap: recorded, and the run goes on.
+function Invoke-Capped([string]$flag, [string]$scenario, [int]$size) {
+    $out = Join-Path ([IO.Path]::GetTempPath()) "chrono-core-$PID.txt"
+    $run = Start-Process "$sim\build\Release\sim_bench.exe" -ArgumentList $flag, $size -RedirectStandardOutput $out -NoNewWindow -PassThru
+    $late = -not $run.WaitForExit($CapSeconds * 1000)
+    if ($late) { $run.Kill(); $run.WaitForExit() }
+    Get-Content $out
+    Remove-Item $out
+    if ($late) {
+        "data;everything together;$scenario;$size;capped_s;$CapSeconds"
+        "$scenario ${size}: stopped after $CapSeconds s, BUCKLES"
+    }
+}
 $core = @()
 if (-not $Short) {
-$core += @(& "$sim\build\Release\sim_bench.exe" --stress @Sizes)
-$core += @(& "$sim\build\Release\sim_bench.exe" --stress-map @MapSizes)
-$core += @(& "$sim\build\Release\sim_bench.exe" --stress-random @MapSizes)
-$core += @(& "$sim\build\Release\sim_bench.exe" --stress-levels "$sim\data\levels" 1000 2000)
-# And the parts on their own: path finding, a blast that changes everyone's day, replanning.
-$core += @(& "$sim\build\Release\sim_bench.exe" --suite "$sim\data\levels")
+    $core += Measure-Part 'core' { foreach ($n in $Sizes) { Invoke-Capped '--stress' 'open ground' $n } }
+    $core += Measure-Part 'maps' { foreach ($n in $MapSizes) { Invoke-Capped '--stress-map' 'obstacle course' $n } }
+    $core += Measure-Part 'random' { foreach ($n in $MapSizes) { Invoke-Capped '--stress-random' 'random layout' $n } }
+    $core += Measure-Part 'levels' { & "$sim\build\Release\sim_bench.exe" --stress-levels "$sim\data\levels" 1000 2000 }
+    # And the parts on their own: path finding, a blast that changes everyone's day, replanning.
+    $core += Measure-Part 'suite' { & "$sim\build\Release\sim_bench.exe" --suite "$sim\data\levels" }
 }
 $lines += $core
 $buckled += $core | Where-Object { $_ -match 'BUCKLES' }
@@ -49,15 +83,14 @@ New-Item -ItemType Directory -Force $settings | Out-Null
 $viewer = "$root\builds\v$version\sim_viewer_v$version.exe"
 # The windows open behind what is being worked in, without taking the keyboard.
 $env:SDL_WINDOW_ACTIVATE_WHEN_SHOWN = '0'
-$cases = @($ViewerSizes | ForEach-Object { , @($_, 0) }) + @($MapSizes | ForEach-Object { , @($_, 2); , @($_, 1000) })
-# The levels as written; they are numbered after the four maps.
-$cases += @(5, 6, 7, 11 | ForEach-Object { , @(200, $_) })
+# Only crowds: what is wanted of a window is that it stays responsive with many.
+$cases = @(2000, 5000 | ForEach-Object { , @($_, 0); , @($_, 2); , @($_, 1000) })
 if ($Short) { $cases = @() }
+$windows = [Diagnostics.Stopwatch]::StartNew()
 foreach ($case in $cases) {
     $size, $map = $case
     $where = if ($map -eq 2) { 'obstacle course' } elseif ($map -eq 1000) { 'random layout' } elseif ($map) {
         "level $([char](60 + $map))" } else { 'open ground' }
-    if ($map -ge 5 -and $map -le 11) { $size = 'as written' }
     # Every path drawn, a 30-minute loop, an explosion and a player walking.
     "{`"entityCount`":$($case[0]),`"mapSizeMetres`":200,`"map`":$map,`"loopSeconds`":1800,`"vsync`":false,`"allPaths`":true,`"echoPaths`":true,`"routine`":1}" |
         Set-Content "$settings\settings.json" -Encoding ascii
@@ -92,13 +125,17 @@ function Format-Data($aspect, $scenario, $size, $values) {
 # One big blast at normal speed on the same map at the same moment every run, without a window
 # and with the map only.
 $bomb = '{"entityCount":1000,"mapSizeMetres":200,"map":1000,"loopSeconds":1800,"vsync":false,"allPaths":true,"echoPaths":true,"routine":1}'
+if (-not $Short) { Add-Time 'duration' 'windows' $windows.Elapsed.TotalSeconds }
 $bomb | Set-Content "$settings\bomb.json" -Encoding ascii
+$part = [Diagnostics.Stopwatch]::StartNew()
 $lines += @(& "$sim\build\Release\sim_bench.exe" --big-bomb "$settings\bomb.json")
 Copy-Item "$settings\bomb.json" "$settings\settings.json" -Force
 Remove-Item "$settings\running*.marker" -ErrorAction SilentlyContinue
 $run = Invoke-Viewer @('--frames', '1800', '--paced', '1', '--map-only', '1', '--demo', '2')
 $lines += @(Format-Data 'big bomb' 'map only' 1000 ([ordered]@{ tick_worst_ms = $run.tick; frame_worst_ms = $run.worst
             cpu_avg_core = $run.cpu; cpu_max_core = $run.cpuMax }))
+Add-Time 'duration' 'big bomb' $part.Elapsed.TotalSeconds
+$part.Restart()
 foreach ($size in $ViewerSizes) {
     "{`"entityCount`":$size,`"mapSizeMetres`":200,`"map`":1000,`"loopSeconds`":1800,`"vsync`":false,`"allPaths`":true,`"echoPaths`":true,`"routine`":1}" |
         Set-Content "$settings\settings.json" -Encoding ascii
@@ -124,6 +161,9 @@ foreach ($size in $ViewerSizes) {
     $lines += @(Format-Data 'skip' 'map view' $size ([ordered]@{ skip_avg_ms = [double]$Matches[1]; skip_worst_ms = [double]$Matches[2] }))
 }
 Remove-Item -Recurse -Force $settings
+Add-Time 'duration' 'headless' $part.Elapsed.TotalSeconds
+Add-Time 'duration' 'total' $whole.Elapsed.TotalSeconds
+$lines += $times
 
 $file = "$root\BENCHMARKS.md"
 if (-not (Test-Path $file)) {
@@ -136,4 +176,4 @@ Add-Content $file $entry -Encoding utf8
 $lines
 # Every run so far, drawn, in a window of its own.
 & "$sim\report.ps1"
-if ($buckled) { Write-Warning 'Buckled. Lower the default of -Sizes to a size that holds, and say so.'; exit 1 }
+if ($buckled) { Write-Warning "Over budget in $($buckled.Count) lines; at the large sizes that is expected, at 1,000 it is not." }

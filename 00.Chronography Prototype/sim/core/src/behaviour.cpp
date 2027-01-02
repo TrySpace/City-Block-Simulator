@@ -69,6 +69,8 @@ ActionResult Simulation::act(std::size_t track, const Command& command) {
         result.done = leaveBody(avatars_[track]);
         return result;
     }
+    if (command.type == CommandType::PickUp) return pickUp(track);
+    if (command.type == CommandType::PutDown) return putDown(track);
     if (command.type == CommandType::Drop) {
         result.at = {command.a, command.b, command.moveX * kFloorHeight};
         result.done = command.c > 0 && obstacles_.size() < kMaxObstacles;
@@ -78,7 +80,7 @@ ActionResult Simulation::act(std::size_t track, const Command& command) {
     if (command.type == CommandType::Lift) {
         const Vec3i at{command.a, command.b, command.moveX * kFloorHeight};
         const auto found = std::find_if(obstacles_.begin(), obstacles_.end(), [&](const Obstacle& o) {
-            return floorOf(o.at) == command.moveX && distance(o.at, at) <= o.radius;
+            return floorOf(o.at) == command.moveX && distance(o.at, at) <= o.radius && !isBlock(o);
         });
         result.done = found != obstacles_.end();
         if (result.done) {

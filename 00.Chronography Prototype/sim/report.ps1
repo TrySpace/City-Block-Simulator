@@ -27,6 +27,7 @@ foreach ($line in Get-Content (Join-Path $root 'BENCHMARKS.md') -Encoding UTF8) 
     }
     if ($line -match '^data;([^;]+);([^;]+);(\d+);([^;]+);([\d.]+)') {
         $limit = $Matches[4] -ne 'worst_ms' -or $Matches[1] -eq 'pathfinding' -or $Matches[1] -eq 'route cap' -or $Matches[1] -eq 'compare' -or [double]::Parse($Matches[5], $invariant) -le 33.3
+        if ($Matches[4] -eq 'capped_s') { $limit = $false }
         Add-Row $Matches[1] $Matches[2] $Matches[3] $Matches[4] $Matches[5] $limit
     }
     elseif ($line -match '^core (\d+)(?:, (.+?))?: (.*)$') {
@@ -64,5 +65,17 @@ $data = @{ caps = $caps; versions = @($versions.Values | ForEach-Object {
             @{ v = $_.v; date = $_.date; pc = $_.pc; rows = @($_.rows | ForEach-Object {
                         , @($_.aspect, $_.scenario, "$($_.size)", $_.metric, $_.value, [int]$_.holds) }) } }) }
 "window.HISTORY = $($data | ConvertTo-Json -Depth 6 -Compress);" | Set-Content (Join-Path $out 'history.js') -Encoding UTF8
+
+# Runs made on another computer come as a table of their own, not through BENCHMARKS.md.
+$other = Join-Path $out 'history-ME10.csv'
+if (Test-Path $other) {
+    $number = { param($text) [double]::Parse($text, $invariant) }
+    $there = @{ versions = @(Import-Csv $other | Group-Object version | ForEach-Object {
+                $first = $_.Group[0]
+                @{ v = $first.version; date = $first.date; pc = $first.machine; rows = @($_.Group | ForEach-Object {
+                            , @($_.aspect, $_.scenario, $_.size, $_.metric, (& $number $_.value), 1,
+                                (& $number $_.min), (& $number $_.max)) }) } }) }
+    "window.HISTORY_ME10 = $($there | ConvertTo-Json -Depth 6 -Compress);" | Set-Content (Join-Path $out 'history-ME10.js') -Encoding UTF8
+}
 
 if (-not $NoOpen) { Start-Process (Join-Path $out 'report.html') }

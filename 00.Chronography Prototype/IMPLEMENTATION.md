@@ -390,3 +390,11 @@ Snapshots grow faster than the time played, because hurt and dead entities pile 
 - Keys: Q ends the loop (you stand still to its end), F5 resets the level, Enter goes on from a finished one.
 - Autoplay (`viewer/autoplay.h`) plays the `solution` steps (go, loop, take) by ordinary commands; the tests use it too. One toggle in the timeline says whether anything that loads the world again (opening the viewer, picking a level, F5, Restart, Play again, changed world settings) runs on by itself, playing the level's solution at your playback speed; off, it loads paused, except on pressing play on a finished level. A loaded session follows it too, without the solution. Any doing of yours (a movement key, E, R, a click that acts, an interaction button, dragging time) takes over from where it is.
 - Interactions (their own section): scenarios, random blasts, and blasts at you or at the busiest spot, rocks, holding and releasing, going into someone. Player speed, body reach, same spot and time rifts are under Controls.
+
+## The block, and a rift in a level (0.53)
+
+- A level's block (`play.carry`) is picked up and put down with R (`PickUp` and `PutDown` commands, so Echoes repeat it). Lying, it is an obstacle like a rock and a weight on a plate. A socket (`carry.to`) is optional.
+- Rocks differ: they are dropped and lifted under the pointer from anywhere, the block only where you stand.
+- `play.mend`: the exit counts only after a rift has been resolved. `play.sprintFrom`: the first loop you can hurry in.
+- Hint goals `placed`, `resolving`, `mended`; a hint's `calm` text shows while no rift is coming.
+- Autoplay steps `wait`, `pickUp`, `putDown`, `resolve`, `return`; resolving can let go early, and the Echo's remaining steps are skipped.

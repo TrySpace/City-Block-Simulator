@@ -149,7 +149,7 @@ bool readCast(const json& file, const Taxonomy& types, MapData& map, std::string
         }
     }
     map.seed = file.value("seed", std::uint64_t{1});
-    if (!map.cast.empty()) map.entities = static_cast<std::uint32_t>(map.cast.size());
+    if (map.written()) map.entities = static_cast<std::uint32_t>(map.cast.size());
     return true;
 }
 
@@ -191,10 +191,13 @@ bool readPlay(const json& file, MapData& map, std::string& error) {
     if (play.gates.size() > 32) fail("more than 32 doors");
     if (said.contains("carry")) {
         play.core = one(said.at("carry").at("object"));
-        play.socket = thing(said.at("carry").at("to"));
+        if (said.at("carry").contains("to")) play.socket = thing(said.at("carry").at("to"));
     }
     if (said.contains("exit")) play.exit = thing(said.at("exit"));
-    static constexpr const char* kGoals[] = {"pressed", "echoOn", "open", "delivered", "inBody", "near", "completed"};
+    play.mend = said.value("mend", false);
+    play.sprintFrom = said.value("sprintFrom", 1);
+    static constexpr const char* kGoals[] = {"pressed", "echoOn", "open", "delivered", "inBody", "near", "completed",
+                                             "placed", "resolving", "mended"};
     for (const json& entry : said.value("hints", json::array())) {
         Hint hint;
         hint.say = entry.at("say").get<std::string>();
@@ -206,18 +209,32 @@ bool readPlay(const json& file, MapData& map, std::string& error) {
             hint.until.kind = static_cast<Goal::Kind>(k);
             if (hint.until.kind == Goal::Kind::InBody) {
                 hint.until.target = one(until.at(kGoals[k]));
-            } else if (hint.until.kind != Goal::Kind::Delivered && hint.until.kind != Goal::Kind::Completed) {
+            } else if (hint.until.kind != Goal::Kind::Delivered && hint.until.kind != Goal::Kind::Completed && hint.until.kind != Goal::Kind::Resolving &&
+                       hint.until.kind != Goal::Kind::Mended) {
                 hint.until.target = thing(until.at(kGoals[k]));
             }
             if (until.contains("metres")) hint.until.reach = millimetres(until.at("metres"));
         }
         if (!known) fail("a hint waits for nothing known");
+        hint.calm = entry.value("calm", std::string());
         play.hints.push_back(std::move(hint));
     }
     for (const json& entry : said.value("solution", json::array())) {
         SolutionStep step;
         if (entry.contains("go")) {
             step.to = point(entry.at("go"));
+            step.sprint = entry.value("sprint", false);
+        } else if (entry.contains("wait")) {  // a part of the day
+            step.kind = SolutionStep::Kind::Wait;
+            step.tick = static_cast<std::uint32_t>(entry.at("wait").get<double>() * file.value("daySeconds", 60) * kTicksPerSecond);
+        } else if (entry.contains("pickUp")) {
+            step.kind = SolutionStep::Kind::PickUp;
+        } else if (entry.contains("putDown")) {
+            step.kind = SolutionStep::Kind::PutDown;
+        } else if (entry.contains("resolve")) {
+            step.kind = SolutionStep::Kind::Resolve;
+        } else if (entry.contains("return")) {
+            step.kind = SolutionStep::Kind::Return;
         } else if (entry.contains("take")) {
             step.kind = SolutionStep::Kind::Take;
             step.who = one(entry.at("take"));
@@ -228,7 +245,10 @@ bool readPlay(const json& file, MapData& map, std::string& error) {
         }
         play.solution.push_back(step);
     }
-    if (good) map.play = std::move(play);
+    if (good) {
+        map.play = std::move(play);
+        map.entities = static_cast<std::uint32_t>(map.cast.size());
+    }
     return good;
 }
 

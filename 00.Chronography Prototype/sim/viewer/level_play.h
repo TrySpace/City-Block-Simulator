@@ -10,7 +10,7 @@ namespace {
 // How far the messages have got, and whether you are out. Kept across loops.
 struct PlayProgress {
     std::size_t hint = 0;
-    bool won = false, clash = false;
+    bool won = false;
 
     // After every tick: a message goes once its goal, or a later one's, is reached.
     void note(const sim::Simulation& sim) {
@@ -23,7 +23,6 @@ struct PlayProgress {
             }
         }
         won = won || sim.playState().completed;
-        clash = sim.playState().clash;
     }
 };
 
@@ -79,18 +78,21 @@ void markPlay(const sim::Simulation& sim, const MapView& view) {
             draw->AddCircleFilled(a, width * 0.6f, IM_COL32(240, 140, 60, 255));
             draw->AddCircleFilled(b, width * 0.6f, IM_COL32(240, 140, 60, 255));
         }
-        label({(a.x + b.x) / 2, (a.y + b.y) / 2}, door.name + (open ? " (open)" : " (closed)"));
+        // Every other one higher up, so that the names of doors side by side do not run into each other.
+        const float part = (&gate - play->gates.data()) % 2 ? 0.2f : 0.5f;
+        label({a.x + (b.x - a.x) * part, a.y + (b.y - a.y) * part}, door.name + (open ? " (open)" : " (closed)"));
         for (const int plate : gate.plates) surface(plate, sim.pressed(plate), false, "");
     }
     const bool delivered = sim.playState().delivered;
     surface(play->socket, delivered, false, delivered ? " (filled)" : "");
-    const bool dark = play->core >= 0 && !delivered;
+    const bool dark = play->socket >= 0 && !delivered;
     surface(play->exit, false, dark, dark ? " (no power)" : "");
 }
 
-enum class PlayChoice : std::uint8_t { None, EndLoop, Restart, Rewind, Continue, Autoplay, StopAutoplay };
+enum class PlayChoice : std::uint8_t { None, EndLoop, Restart, Continue, Autoplay, StopAutoplay };
 
-PlayChoice playNotice(const sim::Simulation& sim, const PlayProgress& progress, bool playing, const MapView& view) {
+PlayChoice playNotice(const sim::Simulation& sim, const PlayProgress& progress, bool playing, bool riftComing,
+                      const MapView& view) {
     const sim::Play* play = sim.play();
     if (!play) return PlayChoice::None;
     const float middle = view.left + view.size / 2;
@@ -112,15 +114,13 @@ PlayChoice playNotice(const sim::Simulation& sim, const PlayProgress& progress, 
     }
     ImGui::SetNextWindowPos({middle, view.top + view.size - ui(14)}, ImGuiCond_Always, {0.5f, 1});
     ImGui::Begin("##play", nullptr, kFlags);
-    if (progress.clash) {
-        ImGui::TextColored({1, 0.45f, 0.4f, 1}, "TIME RIFT: your Echo needed that.");
-        if (ImGui::Button("Rewind 3 s (Backspace)") || riftKey(ImGuiKey_Backspace)) choice = PlayChoice::Rewind;
-        ImGui::SameLine();
-    } else {
+    {
         if (progress.hint < play->hints.size()) {
             ImGui::TextDisabled("Step %zu of %zu", progress.hint + 1, play->hints.size());
             ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ui(420));
-            ImGui::TextUnformatted(play->hints[progress.hint].say.c_str());
+            const sim::Hint& hint = play->hints[progress.hint];
+            const bool missed = !hint.calm.empty() && !riftComing && !sim.resolving();
+            ImGui::TextUnformatted((missed ? hint.calm : hint.say).c_str());
             ImGui::PopTextWrapPos();
         }
         if (playing) {

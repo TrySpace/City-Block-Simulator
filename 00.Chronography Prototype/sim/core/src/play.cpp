@@ -7,7 +7,8 @@ namespace sim {
 namespace {
 
 constexpr std::int32_t kBodyRadius = 400;  // how wide a player is to a wall, mm
-constexpr std::int32_t kGrabReach = 1'200;  // walking this close picks a thing up, mm
+constexpr std::int32_t kGrabReach = 1'500;  // how near the block has to be to pick it up, mm
+constexpr std::int32_t kBlockRadius = 600;  // and how wide it is to whoever walks at it
 constexpr std::int32_t kDoorReach = 3'000;  // how near its one has to be for a door to open, mm
 
 bool nearLine(const MapThing& thing, const Vec3i& p, std::int32_t reach) {
@@ -80,7 +81,63 @@ bool Simulation::pressed(int thing) const {
     const MapData* level = map();
     if (!level || thing < 0) return false;
     const MapThing& plate = level->things[static_cast<std::size_t>(thing)];
-    return std::any_of(avatars_.begin(), avatars_.end(), [&](const Avatar& a) { return inside(plate, a.position); });
+    return placed(thing) ||
+           std::any_of(avatars_.begin(), avatars_.end(), [&](const Avatar& a) { return inside(plate, a.position); });
+}
+
+bool Simulation::placed(int thing) const {
+    const Play* level = play();
+    if (!level || level->core < 0 || thing < 0 || playState_.carrier != kNobody) return false;
+    return inside(map()->things[static_cast<std::size_t>(thing)], positions_[static_cast<std::size_t>(level->core)]);
+}
+
+// Only coming back from a resolved rift puts a Place into an Echo's record.
+bool Simulation::mended() const {
+    return std::any_of(echoes_.begin(), echoes_.end(), [](const Track& track) {
+        return std::any_of(track.commands.begin(), track.commands.end(),
+                           [](const Command& c) { return c.type == CommandType::Place; });
+    });
+}
+
+void Simulation::layBlock() {
+    const Play* level = play();
+    if (level && level->core >= 0) obstacles_.push_back({positions_[static_cast<std::size_t>(level->core)], kBlockRadius});
+}
+
+bool Simulation::isBlock(const Obstacle& o) const {
+    const Play* level = play();
+    return level && level->core >= 0 && playState_.carrier == kNobody && o.radius == kBlockRadius &&
+           distance(o.at, positions_[static_cast<std::size_t>(level->core)]) == 0;
+}
+
+ActionResult Simulation::pickUp(std::size_t track) {
+    ActionResult result;
+    const Play* level = play();
+    if (!level || level->core < 0 || playState_.delivered || playState_.carrier != kNobody) return result;
+    const auto core = static_cast<std::size_t>(level->core);
+    const Vec3i at = positions_[core];
+    result.at = at;
+    if (floorOf(avatars_[track].position) != floorOf(at) || distance(avatars_[track].position, at) > kGrabReach) return result;
+    std::erase_if(obstacles_, [&](const Obstacle& o) { return isBlock(o); });
+    playState_.carrier = static_cast<std::uint32_t>(track);
+    halt(core, EntityState::Held, 0);
+    result.done = true;
+    return result;
+}
+
+ActionResult Simulation::putDown(std::size_t track) {
+    ActionResult result;
+    const Play* level = play();
+    if (!level || level->core < 0 || playState_.carrier != track) return result;
+    const auto core = static_cast<std::size_t>(level->core);
+    const Vec3i at = avatars_[track].position;
+    playState_.carrier = kNobody;
+    positions_[core] = at;
+    motions_[core] = {{tick_, at}, {tick_, at}};
+    layBlock();
+    result.at = at;
+    result.done = true;
+    return result;
 }
 
 bool Simulation::isOpen(int thing) const {
@@ -110,6 +167,9 @@ bool Simulation::met(const Goal& goal) const {
             });
         case Goal::Kind::Near: return distance(avatars_.back().position, middleOf(thing())) <= goal.reach;
         case Goal::Kind::Completed: return playState_.completed;
+        case Goal::Kind::Placed: return placed(goal.target);
+        case Goal::Kind::Resolving: return resolution_.has_value();
+        case Goal::Kind::Mended: return mended();
     }
     return false;
 }
@@ -137,42 +197,20 @@ void Simulation::updatePlay() {
         playState_.open = open ? playState_.open | bit : playState_.open & ~bit;
     }
 
-    // While you are an Echo, your present self waits and takes no part.
-    const auto waiting = [&](std::size_t t) {
-        return resolution_ && t + 1 == avatars_.size() && tick_ >= resolution_->cause;
-    };
-    if (level->core >= 0 && !playState_.delivered) {
+    // What is carried goes with whoever has it.
+    if (level->core >= 0 && playState_.carrier != kNobody && !playState_.delivered) {
         const auto core = static_cast<std::size_t>(level->core);
-        if (playState_.carrier == kNobody) {
-            for (std::size_t t = 0; t < avatars_.size(); ++t) {
-                if (waiting(t) || floorOf(avatars_[t].position) != floorOf(positions_[core]) ||
-                    distance(avatars_[t].position, positions_[core]) > kGrabReach) {
-                    continue;
-                }
-                playState_.carrier = static_cast<std::uint32_t>(t);
-                halt(core, EntityState::Held, 0);
-                if (t == echoes_.size()) {
-                    live_.took = tick_;
-                    // An Echo was going to pick it up later, and now cannot.
-                    playState_.clash = std::any_of(echoes_.begin(), echoes_.end(),
-                                                   [&](const Track& echo) { return echo.took > tick_; });
-                }
-                break;
-            }
+        Vec3i at = avatars_[playState_.carrier].position;
+        if (level->socket >= 0 && inside(things[static_cast<std::size_t>(level->socket)], at)) {
+            playState_.delivered = true;
+            at = things[static_cast<std::size_t>(level->socket)].at;
         }
-        if (playState_.carrier != kNobody) {
-            Vec3i at = avatars_[playState_.carrier].position;
-            if (level->socket >= 0 && inside(things[static_cast<std::size_t>(level->socket)], at)) {
-                playState_.delivered = true;
-                at = things[static_cast<std::size_t>(level->socket)].at;
-            }
-            positions_[core] = at;
-            motions_[core] = {{tick_, at}, {tick_, at}};
-        }
+        positions_[core] = at;
+        motions_[core] = {{tick_, at}, {tick_, at}};
     }
 
-    const bool powered = level->core < 0 || playState_.delivered;
-    if (level->exit >= 0 && powered && !resolution_ &&
+    const bool powered = level->socket < 0 || playState_.delivered;
+    if (level->exit >= 0 && powered && (!level->mend || mended()) && !resolution_ &&
         inside(things[static_cast<std::size_t>(level->exit)], avatars_.back().position)) {
         playState_.completed = true;
     }

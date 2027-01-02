@@ -54,7 +54,10 @@ std::vector<Rift> Simulation::foresee() const {
         }
     }
     // A rock, there or coming, may stop an Echo anywhere along its walk.
-    const auto rocks = [](const Command& c) { return c.type == CommandType::Drop || c.type == CommandType::Lift; };
+    const auto rocks = [](const Command& c) {
+        return c.type == CommandType::Drop || c.type == CommandType::Lift || c.type == CommandType::PickUp ||
+               c.type == CommandType::PutDown;
+    };
     const auto any = [&](const Track& t) { return std::any_of(t.commands.begin(), t.commands.end(), rocks); };
     if (!echoes_.empty() && (any(live_) || std::any_of(echoes_.begin(), echoes_.end(), any))) last = loopTicks_;
     if (last <= tick_ || resolution_) return {};
@@ -81,7 +84,6 @@ void Simulation::forgetFuture(std::uint32_t from) {
     next_[controlled()] = std::min(next_[controlled()], commands);
     while (!track.results.empty() && track.results.back().command >= commands) track.results.pop_back();
     track.walked.resize(std::min<std::size_t>(track.walked.size(), from > 0 ? (from - 1) / kWalkSample : 0));
-    if (track.took >= from) track.took = 0;
     while (!snapshots_.empty() && snapshots_.back()->tick >= from) snapshots_.pop_back();
     forgetRecords(from);
 }

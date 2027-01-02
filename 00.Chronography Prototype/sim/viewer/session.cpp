@@ -11,7 +11,7 @@ namespace {
 using Bytes = std::vector<std::uint8_t>;
 
 constexpr std::uint32_t kMagic = 0x53524843;  // "CHRS"
-constexpr std::uint32_t kFormat = 16;
+constexpr std::uint32_t kFormat = 17;
 
 // Integers are written little-endian, byte by byte, so the file does not depend on the machine.
 template <typename T>
@@ -48,7 +48,6 @@ void putTrack(Bytes& out, const sim::Track& track) {
     put(out, track.loop);
     put(out, track.pathHash);
     put(out, track.length);
-    put(out, track.took);
     put(out, static_cast<std::uint32_t>(track.commands.size()));
     for (const sim::Command& c : track.commands) {
         put(out, c.tick);
@@ -81,7 +80,6 @@ sim::Track getTrack(Reader& in) {
     track.loop = in.get<std::uint32_t>();
     track.pathHash = in.get<std::uint64_t>();
     track.length = in.get<std::uint32_t>();
-    track.took = in.get<std::uint32_t>();
     const std::size_t commands = in.count(19);
     track.commands.resize(commands);
     for (sim::Command& c : track.commands) {
@@ -170,8 +168,7 @@ Bytes encodeSnapshots(const std::vector<std::shared_ptr<const sim::Simulation::S
         put(out, snapshot->trace);
         put(out, snapshot->play.open);
         put(out, snapshot->play.carrier);
-        put(out, static_cast<std::uint8_t>(snapshot->play.delivered + 2 * snapshot->play.completed +
-                                           4 * snapshot->play.clash));
+        put(out, static_cast<std::uint8_t>(snapshot->play.delivered + 2 * snapshot->play.completed));
         put(out, static_cast<std::uint32_t>(snapshot->disturbed.size()));
         for (const auto& d : snapshot->disturbed) {
             put(out, d.id);
@@ -228,7 +225,6 @@ std::vector<sim::Simulation::Snapshot> getSnapshots(Reader& in) {
         const auto reached = in.get<std::uint8_t>();
         snapshot.play.delivered = reached & 1;
         snapshot.play.completed = reached & 2;
-        snapshot.play.clash = reached & 4;
         if (snapshot.play.carrier != sim::kNobody && snapshot.play.carrier > 100'000) in.failed = true;
         snapshot.disturbed.resize(in.count(43));
         for (auto& d : snapshot.disturbed) {

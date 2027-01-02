@@ -836,7 +836,7 @@ void levelsWork() {
         sim::Simulation s(config, types);
         CHECK(s.entities().size() == level.cast.size());
         // Nothing walls a door in: from the first door there is a free way to every other.
-        const sim::Vec3i from = s.places().front().position;
+        const sim::Vec3i from = s.places().empty() ? *level.start : s.places().front().position;
         for (const sim::Place& place : s.places()) {
             sim::Vec3i here = from;
             bool open = true;
@@ -855,7 +855,7 @@ void levelsWork() {
         for (const sim::Place& place : s.places()) {
             ++found[static_cast<std::size_t>(sim::floorOf(place.position) - level.lowest())];
         }
-        for (const int places : found) CHECK(places > 0);
+        for (const int places : found) CHECK(places > 0 || level.cast.empty());
         CHECK(s.config().seed == level.seed);
         CHECK(s.incidents().size() == static_cast<std::size_t>(std::count_if(level.events.begin(), level.events.end(),
                                                                      [](const sim::LevelEvent& e) { return e.day == 0; })));
@@ -1058,8 +1058,14 @@ void tutorialsCanBeFinished() {
                 if (next == viewer::Autoplay::Next::Done) break;
                 if (next == viewer::Autoplay::Next::EndLoop) viewer::endLoop(s, 0, [&] { s.step(); });
                 s.step();
+                if (!s.resolving()) continue;
+                if (const auto back = s.tryReturn()) {
+                    while (s.tick() < *back) s.step();  // on to where you were
+                }
             }
-            CHECK(s.playState().completed && !s.playState().clash && s.mismatches() == 0);
+            if (!s.playState().completed) std::printf("%s: stopped at step %zu, tick %u\n", button, autoplay.step, s.tick());
+            CHECK(s.playState().completed && s.mismatches() == 0);
+            CHECK(s.loopsCompleted() == 1);  // two loops, as meant
             if (run == 0) first = s.stateChecksum();
             CHECK(s.stateChecksum() == first);
             // Going back and forth in time comes out the same.
@@ -1073,27 +1079,30 @@ void tutorialsCanBeFinished() {
 
     // And not without doing what each one teaches.
     sim::Simulation one = open("Tutorial 1");
-    CHECK(one.play() && one.play()->hints.size() == 4);
+    CHECK(one.play() && one.play()->hints.size() == 4 && one.map()->cast.empty());
     CHECK(!walkTo(one, 34, 20) && one.avatars().back().position.x < 28'000);  // the door
     one = open("Tutorial 1");
     CHECK(walkTo(one, 14, 8) && one.pressed(thing(one, "plateA")) && !one.isOpen(thing(one, "door1")));
 
     sim::Simulation two = open("Tutorial 2");
-    CHECK(walkTo(two, 10, 28) && two.isOpen(thing(two, "shutter")));
-    CHECK(!walkTo(two, 24, 18) && two.avatars().back().position.x < 20'000);  // it shuts behind you
+    CHECK(walkTo(two, 8, 30) && two.isOpen(thing(two, "shutter")));
+    CHECK(!walkTo(two, 20, 20) && two.avatars().back().position.x < 14'000);  // it shuts behind you
     two = open("Tutorial 2");
-    CHECK(walkTo(two, 10, 28));
+    CHECK(walkTo(two, 8, 30));
     endLoop(two);
-    CHECK(walkTo(two, 8, 20) && walkTo(two, 16, 18) && walkTo(two, 23, 18));
-    CHECK(!walkTo(two, 34, 18) && two.avatars().back().position.x < 27'500);  // the water
-    // Taking what an Echo was still going to is a rift.
-    two = open("Tutorial 2");
-    CHECK(walkTo(two, 10, 28) && walkTo(two, 8, 20) && two.playState().carrier == 0);
-    endLoop(two);
-    CHECK(walkTo(two, 8, 20) && two.playState().clash);
+    CHECK(walkTo(two, 10, 20) && walkTo(two, 20, 20));
+    CHECK(!walkTo(two, 34, 20) && two.avatars().back().position.x < 28'000);  // staff only
 
+    // The third: the block is a weight and solid, and the way out wants the rift resolved.
     sim::Simulation three = open("Tutorial 3");
-    CHECK(!walkTo(three, 34, 20) && three.avatars().back().position.x < 28'000);  // staff only
+    CHECK(walkTo(three, 8, 31) && walkTo(three, 13, 31));
+    three.queue(sim::Command::pickUp());
+    three.step();
+    CHECK(three.playState().carrier == 0 && walkTo(three, 16, 31));
+    three.queue(sim::Command::putDown());
+    three.step();
+    CHECK(three.placed(thing(three, "plateE")) && three.isOpen(thing(three, "exitdoor")) && !three.mended());
+    CHECK(walkTo(three, 12, 31) && !walkTo(three, 20, 31) && three.avatars().back().position.x < 16'000);  // solid
 }
 
 // The cabin has heights: birds off the ground, and whoever is in the cellar under it.

@@ -318,7 +318,7 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
             if (ImGui::Button(maps[m - 1].button.c_str())) pick(m);
         }
         // A level says who is there and brings its own seed.
-        const bool level = draft.sim.map > 0 && draft.sim.map <= maps.size() && !maps[draft.sim.map - 1].cast.empty();
+        const bool level = draft.sim.map > 0 && draft.sim.map <= maps.size() && maps[draft.sim.map - 1].written();
         if (level) ImGui::TextDisabled("A level: people and seed are in its file.");
         ImGui::BeginDisabled(level);
         ImGui::PushItemWidth(ui(140));

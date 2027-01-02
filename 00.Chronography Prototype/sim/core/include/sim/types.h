@@ -114,7 +114,7 @@ PayLevel payOf(Position);
 
 // Something a version of the player did. Commands are the only outside influence on the
 // world, so the config plus all commands reproduce every tick exactly.
-enum class CommandType : std::uint8_t { Move = 0, Hold = 1, Release = 2, Explode = 3, Place = 4, Drop = 5, Lift = 6, Possess = 7, Leave = 8, EndLoop = 9 };
+enum class CommandType : std::uint8_t { Move = 0, Hold = 1, Release = 2, Explode = 3, Place = 4, Drop = 5, Lift = 6, Possess = 7, Leave = 8, EndLoop = 9, PickUp = 10, PutDown = 11 };
 
 struct Command {
     std::uint32_t tick = 0;  // the tick it takes effect on; set by the simulation
@@ -141,6 +141,9 @@ struct Command {
     static Command possess(std::uint32_t id) {
         return {0, CommandType::Possess, 0, 0, static_cast<std::int32_t>(id), 0, 0};
     }
+    // A level's block: taken up when you are at it, put down where you stand.
+    static Command pickUp() { return {0, CommandType::PickUp, 0, 0, 0, 0, 0}; }
+    static Command putDown() { return {0, CommandType::PutDown, 0, 0, 0, 0, 0}; }
     static Command endLoop() { return {0, CommandType::EndLoop, 0, 0, 0, 0, 0}; }
     static Command leave() { return {0, CommandType::Leave, 0, 0, 0, 0, 0}; }
     static Command place(std::int32_t x, std::int32_t y) { return {0, CommandType::Place, 0, 0, x, y, 0}; }

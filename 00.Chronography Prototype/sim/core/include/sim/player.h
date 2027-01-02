@@ -41,7 +41,6 @@ struct Track {
     std::uint32_t length = 0;        // ticks recorded; 0 while still being recorded
     std::vector<ActionResult> results;  // of its actions, as first played; by command number
     std::vector<Vec3i> walked;          // where it got to, every kWalkSample ticks, as first played
-    std::uint32_t took = 0;             // in a level: when it picked up what is carried, 0 if never
 };
 
 inline constexpr std::uint32_t kNoBody = 0xFFFFFFFF;

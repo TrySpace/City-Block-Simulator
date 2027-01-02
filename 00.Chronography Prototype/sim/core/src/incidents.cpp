@@ -34,7 +34,7 @@ void Simulation::sortIncidents() {
 void Simulation::makeIncidents() {
     incidents_.clear();
     if (config_.events == 0 || config_.routine != kDailyRoutine) return;
-    if (map() && !map()->cast.empty()) {
+    if (map() && map()->written()) {
         writtenIncidents();
         return;
     }

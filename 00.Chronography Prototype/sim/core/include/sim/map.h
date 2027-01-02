@@ -78,7 +78,7 @@ struct Gate {
     int body = -1;            // or: open while someone is in this one, near it
 };
 struct Goal {
-    enum class Kind : std::uint8_t { Pressed, EchoOn, Open, Delivered, InBody, Near, Completed };
+    enum class Kind : std::uint8_t { Pressed, EchoOn, Open, Delivered, InBody, Near, Completed, Placed, Resolving, Mended };
     Kind kind = Kind::Completed;
     int target = -1;         // a thing, or for InBody one of the cast
     std::int32_t reach = 0;  // Near: how close, mm
@@ -87,19 +87,26 @@ struct Goal {
 struct Hint {
     std::string say;
     Goal until;
+    std::string calm;  // said instead while no rift is coming: the moment for one has passed
 };
 // A step of the way a level is meant to be solved, for playing it by itself.
 struct SolutionStep {
-    enum class Kind : std::uint8_t { Go, Loop, Take };  // walk there, end the loop, borrow a body
+    // walk there, end the loop, borrow a body, wait for a time of day, the block, resolve the rift
+    // and come back from it
+    enum class Kind : std::uint8_t { Go, Loop, Take, Wait, PickUp, PutDown, Resolve, Return };
     Kind kind = Kind::Go;
     Vec3i to;
     int who = -1;  // one of the cast
+    bool sprint = false;      // Go: hurrying
+    std::uint32_t tick = 0;   // Wait: until this tick of the loop
 };
 struct Play {
     std::vector<Gate> gates;
-    int core = -1;    // one of the cast, picked up by walking over it
+    int core = -1;    // one of the cast: a block that can be picked up and put down
     int socket = -1;  // where it has to go before the exit counts
     int exit = -1;
+    bool mend = false;   // the exit counts only once a time rift has been resolved
+    int sprintFrom = 1;  // the loop from which you can hurry
     std::vector<Hint> hints;
     std::vector<SolutionStep> solution;
 };
@@ -111,6 +118,8 @@ struct MapData {
     std::vector<MapThing> things;
     // A level: who is there and what happens, written out. Empty for a plain map.
     std::vector<CastMember> cast;
+    // Whether who is there is written out: a played level is, even with nobody in it.
+    bool written() const { return play.has_value() || !cast.empty(); }
     std::vector<LevelEvent> events;
     std::optional<Play> play;  // walls stop the player, and there is a way to finish
     std::string button;        // the label of its button for picking it; none if empty

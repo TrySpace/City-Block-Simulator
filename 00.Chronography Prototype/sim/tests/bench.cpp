@@ -7,6 +7,7 @@
 // With --soak it repeats building, playing and seeking, and reports whether memory grows.
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -489,28 +490,41 @@ void headless(const std::filesystem::path& settings, const char* scenario) {
 
 // One blast over nearly everything, at normal speed: the worst tick, the CPU asked for, and
 // how long until nobody lies where it threw them.
+// The big blast, three times over at normal speed: one worst tick jumps about from run to run, so
+// the middle one is recorded, with the lowest and highest.
 void bigBomb(const std::filesystem::path& settings) {
-    sim::Simulation s(viewer::loadSettings(settings).sim);
-    viewer::CpuMeter cpu;
-    double worst = 0;
-    std::uint32_t blast = 0, last = 0;
-    auto due = Clock::now();
-    for (std::uint32_t t = 1; t <= 900; ++t) {  // 30 s, the blast after 5
-        viewer::bigBombCommands(s);
-        if (s.hasQueuedCommands()) blast = t;
-        worst = std::max(worst, timed([&] { s.step(); }));
-        if (blast != 0 && viewer::anyoneDown(s)) last = t;
-        cpu.sample();
-        due += std::chrono::microseconds(1'000'000 / sim::kTicksPerSecond);
-        std::this_thread::sleep_until(due);
+    const sim::SimConfig config = viewer::loadSettings(settings).sim;
+    std::array<double, 3> worst{}, average{}, up{};
+    double most = 0;
+    std::uint32_t entities = 0;
+    for (std::size_t run = 0; run < worst.size(); ++run) {
+        sim::Simulation s(config);
+        entities = s.config().entityCount;
+        viewer::CpuMeter cpu;
+        std::uint32_t blast = 0, last = 0;
+        auto due = Clock::now();
+        for (std::uint32_t t = 1; t <= 450; ++t) {  // 15 s, the blast after 5
+            viewer::bigBombCommands(s);
+            if (s.hasQueuedCommands()) blast = t;
+            worst[run] = std::max(worst[run], timed([&] { s.step(); }));
+            if (blast != 0 && viewer::anyoneDown(s)) last = t;
+            cpu.sample();
+            due += std::chrono::microseconds(1'000'000 / sim::kTicksPerSecond);
+            std::this_thread::sleep_until(due);
+        }
+        average[run] = cpu.average();
+        most = std::max(most, cpu.maximum());
+        up[run] = last > blast ? static_cast<double>(last - blast) / sim::kTicksPerSecond : 0;
     }
-    const auto put = [&](const char* metric, double value) {
-        data("big bomb", "headless", s.config().entityCount, metric, value);
-    };
-    put("tick_worst_ms", worst);
-    put("cpu_avg_core", cpu.average());
-    put("cpu_max_core", cpu.maximum());
-    put("last_up_s", last > blast ? static_cast<double>(last - blast) / sim::kTicksPerSecond : 0);
+    std::sort(worst.begin(), worst.end());
+    std::sort(average.begin(), average.end());
+    const auto put = [&](const char* metric, double value) { data("big bomb", "headless", entities, metric, value); };
+    put("tick_worst_ms", worst[1]);
+    put("tick_worst_min_ms", worst[0]);
+    put("tick_worst_max_ms", worst[2]);
+    put("cpu_avg_core", average[1]);
+    put("cpu_max_core", most);
+    put("last_up_s", up[1]);
 }
 
 }  // namespace

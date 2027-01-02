@@ -23,7 +23,7 @@ namespace sim {
 
 // The version of the rules. A saved session replays its inputs, so raise this whenever the
 // same inputs can give a different result (the reference checksum test shows when).
-inline constexpr std::uint32_t kRulesVersion = 12;
+inline constexpr std::uint32_t kRulesVersion = 13;
 
 inline constexpr std::uint32_t kSnapshotInterval = 5 * kTicksPerSecond;
 inline constexpr std::uint32_t kKnockTicks = kTicksPerSecond / 2;  // flight after an explosion
@@ -52,7 +52,6 @@ struct PlayState {
     std::uint32_t carrier = kNobody;      // the avatar that has what is carried
     bool delivered = false;               // it is where it belongs
     bool completed = false;               // you got out
-    bool clash = false;                   // you took what an Echo was still going to
 };
 
 class Simulation {
@@ -72,7 +71,10 @@ public:
     // The level you play, or null: walls stop you, and it can be finished.
     const Play* play() const;
     const PlayState& playState() const { return playState_; }
-    bool pressed(int thing) const;  // someone stands on it
+    bool pressed(int thing) const;
+    // Whether the level's block lies on a thing, and whether a rift has been resolved.
+    bool placed(int thing) const;
+    bool mended() const;  // someone stands on it
     bool isOpen(int thing) const;   // a door
     bool met(const Goal&) const;    // a hint's goal
 
@@ -252,6 +254,10 @@ private:
     void forgetFuture(std::uint32_t from);
     bool shut(const Vec3i& at, std::int32_t margin) const;  // play.cpp, as are the next two
     Vec3i throughWalls(const Vec3i& from, const Vec3i& to) const;
+    ActionResult pickUp(std::size_t track);
+    ActionResult putDown(std::size_t track);
+    void layBlock();                           // it lies solid, as a rock does
+    bool isBlock(const Obstacle& o) const;     // the obstacle it then is
     void updatePlay();
     bool obstructed(const Vec3i& at) const;  // obstacles.cpp, as are the next ones
     void reroute(std::size_t index);         // an entity with something in its way looks for another
