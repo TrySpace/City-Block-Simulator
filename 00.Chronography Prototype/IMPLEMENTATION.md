@@ -412,3 +412,14 @@ Snapshots grow faster than the time played, because hurt and dead entities pile 
 - Viewer only: under autoplay the clock holds 2 s at each new step, loop and rift change (Space or a click skips), with a ring round what the step is about. A finished level plays again after 3 s while the autoplay toggle is on.
 - A pink bubble marks a loop ending and beginning, and an Echo reaching its loop's end.
 - `+` and `-` step the speed through 0.5, 1, 2 ... 32.
+
+## Tutorial 3 as one room (0.56)
+
+Level fields, all in `play`:
+- `carry.from`: the loop the block can first be picked up in (an Echo by the loop it was recorded in).
+- `carry.snaps` / `carry.never`: a plate the block settles in the middle of and covers whole, and one it cannot be put on.
+- `mendOn`: a blocked-way rift is resolved by standing on this plate when the recording did, not by nearness to the old path.
+- `strict`: hints advance one at a time; the loop can be ended only at the `echoOn` step, on that plate.
+
+An Echo kept out by a settled block is a rift at once. Too late for one, "Try loop again (Q)" takes back this loop's recording and keeps the Echoes (`takeBack(1)`).
+Symbol shrink is 32% by default (was 20%), saved under a new key so that old settings take it.

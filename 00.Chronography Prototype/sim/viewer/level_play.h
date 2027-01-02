@@ -16,10 +16,19 @@ struct PlayProgress {
     void note(const sim::Simulation& sim) {
         const sim::Play* play = sim.play();
         if (!play) return;
-        for (std::size_t k = play->hints.size(); k-- > hint;) {
-            if (sim.met(play->hints[k].until)) {
-                hint = k + 1;
-                break;
+        if (play->strict) {  // one step at a time, and back to the rift if it was given up
+            using Kind = sim::Goal::Kind;
+            if (hint < play->hints.size() && play->hints[hint].until.kind == Kind::Mended && !sim.resolving() &&
+                !sim.met(play->hints[hint].until) && hint > 0) {
+                --hint;
+            }
+            if (hint < play->hints.size() && sim.met(play->hints[hint].until)) ++hint;
+        } else {
+            for (std::size_t k = play->hints.size(); k-- > hint;) {
+                if (sim.met(play->hints[k].until)) {
+                    hint = k + 1;
+                    break;
+                }
             }
         }
         won = sim.playState().completed;  // going back before you got out takes the box away
@@ -89,7 +98,7 @@ void markPlay(const sim::Simulation& sim, const MapView& view) {
     surface(play->exit, false, dark, dark ? " (no power)" : "");
 }
 
-enum class PlayChoice : std::uint8_t { None, EndLoop, Restart, Continue, Autoplay, StopAutoplay };
+enum class PlayChoice : std::uint8_t { None, EndLoop, Restart, Continue, Autoplay, StopAutoplay, RetryLoop };
 
 // What the keys do, always in the same place and at the same size; what cannot be used just now
 // is dimmed, not taken away.
@@ -130,6 +139,18 @@ void drawPop(const MapView& view, const sim::Vec3i& at, float age) {
     ImDrawList* draw = ImGui::GetBackgroundDrawList();
     draw->AddCircleFilled({s.x, s.y}, size, IM_COL32(255, 77, 230, fade / 2));
     draw->AddCircle({s.x, s.y}, size, IM_COL32(255, 140, 240, fade), 0, ui(2.5f));
+}
+
+// A strict level has its loop ended only at the step that says so, on the plate it means.
+bool mayEndLoop(const sim::Simulation& sim, const PlayProgress& progress) {
+    const sim::Play* play = sim.play();
+    if (!play || !play->strict) return true;
+    if (progress.hint >= play->hints.size()) return false;
+    const sim::Goal& goal = play->hints[progress.hint].until;
+    if (goal.kind != sim::Goal::Kind::EchoOn) return false;
+    const sim::MapThing& plate = sim.map()->things[static_cast<std::size_t>(goal.target)];
+    const sim::Vec3i at = sim.avatars().back().position;
+    return std::abs(at.x - plate.at.x) <= plate.half.x && std::abs(at.y - plate.at.y) <= plate.half.y;
 }
 
 // A ring round what the message is about, while autoplay holds the clock for it to be read.
@@ -183,6 +204,7 @@ PlayChoice playNotice(const sim::Simulation& sim, const PlayProgress& progress, 
     ImGui::Begin("##play", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar);
     const float buttons = size.y - ImGui::GetFrameHeight() - ImGui::GetStyle().WindowPadding.y;
+    bool missed = false;  // the moment for a rift has passed: this loop can be had again
     if (progress.won) {
         ImGui::TextColored({0.5f, 0.95f, 0.6f, 1}, "Level complete");
         if (playingAgain) ImGui::TextUnformatted("Playing it again in a moment. Click the map to stay.");
@@ -190,16 +212,20 @@ PlayChoice playNotice(const sim::Simulation& sim, const PlayProgress& progress, 
         ImGui::TextDisabled("Step %zu of %zu", progress.hint + 1, play->hints.size());
         ImGui::PushTextWrapPos(0);
         const sim::Hint& hint = play->hints[progress.hint];
-        const bool missed = !hint.calm.empty() && !riftComing && !sim.resolving();
+        missed = !hint.calm.empty() && !riftComing && !sim.resolving();
         ImGui::TextUnformatted((missed ? hint.calm : hint.say).c_str());
         ImGui::PopTextWrapPos();
     }
     ImGui::SetCursorPosY(buttons);
     if (playing) {
         if (ImGui::Button("Stop autoplay", button)) choice = PlayChoice::StopAutoplay;
+    } else if (missed && sim.loopsCompleted() > 0) {
+        if (ImGui::Button("Try loop again (Q)", button) || riftKey(ImGuiKey_Q)) choice = PlayChoice::RetryLoop;
+        ImGui::SetItemTooltip("Back to the start of this loop. Your Echoes stay.");
     } else {
-        ImGui::BeginDisabled(progress.won);
-        if (ImGui::Button("End the loop (Q)", button) || (!progress.won && riftKey(ImGuiKey_Q))) choice = PlayChoice::EndLoop;
+        const bool may = !progress.won && mayEndLoop(sim, progress);
+        ImGui::BeginDisabled(!may);
+        if (ImGui::Button("End the loop (Q)", button) || (may && riftKey(ImGuiKey_Q))) choice = PlayChoice::EndLoop;
         ImGui::EndDisabled();
     }
     ImGui::SameLine();

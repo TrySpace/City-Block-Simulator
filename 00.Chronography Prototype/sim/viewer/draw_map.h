@@ -782,7 +782,7 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
         }
         if (paths.siteIcons && !(*paths.siteIcons)[place.type].empty()) {
             drawSymbol((*paths.siteIcons)[place.type], view.toScreen(place.position),
-                       symbolSize(std::max(mapPx(18), 4000 * view.pixelsPerMillimetre)), colour);
+                       symbolSize(std::max(mapPx(18), 4000 * view.pixelsPerMillimetre * gIconShrink)), colour);
             continue;
         }
         drawPattern(renderer, placeMark(type.role), view.toScreen(place.position), size, colour);

@@ -101,12 +101,39 @@ bool Simulation::mended() const {
 
 void Simulation::layBlock() {
     const Play* level = play();
-    if (level && level->core >= 0) obstacles_.push_back({positions_[static_cast<std::size_t>(level->core)], kBlockRadius});
+    if (level && level->core >= 0) obstacles_.push_back({positions_[static_cast<std::size_t>(level->core)], blockRadius()});
+}
+
+std::int32_t Simulation::blockRadius() const {
+    const Play* level = play();
+    if (!level || level->core < 0 || level->snaps < 0) return kBlockRadius;
+    const MapThing& plate = map()->things[static_cast<std::size_t>(level->snaps)];
+    const Vec3i at = positions_[static_cast<std::size_t>(level->core)];
+    if (distance(at, plate.at) != 0) return kBlockRadius;
+    return static_cast<std::int32_t>(distance(at, {at.x + plate.half.x, at.y + plate.half.y, at.z})) + 1;
+}
+
+void Simulation::noteKeptOut(std::size_t track, const Vec3i& tried) {
+    const Play* level = play();
+    const bool redone = resolution_ && track == resolution_->track;
+    if (!level || level->core < 0 || track >= echoes_.size() || redone || playState_.carrier != kNobody) return;
+    const std::int32_t radius = blockRadius();
+    const Vec3i block = positions_[static_cast<std::size_t>(level->core)];
+    if (radius == kBlockRadius || distance(tried, block) >= radius) return;
+    const auto same = [&](const Rift& r) { return r.track == track && r.why == RiftWhy::Blocked; };
+    if (std::none_of(rifts_.begin(), rifts_.end(), same)) {
+        rifts_.push_back({static_cast<std::uint32_t>(track), kNoCommand, tick_, RiftWhy::Blocked, kNobody});
+    }
+}
+
+bool Simulation::onMendPlate(const Vec3i& at) const {
+    const Play* level = play();
+    return !level || level->mendOn < 0 || inside(map()->things[static_cast<std::size_t>(level->mendOn)], at);
 }
 
 bool Simulation::isBlock(const Obstacle& o) const {
     const Play* level = play();
-    return level && level->core >= 0 && playState_.carrier == kNobody && o.radius == kBlockRadius &&
+    return level && level->core >= 0 && playState_.carrier == kNobody && o.radius == blockRadius() &&
            distance(o.at, positions_[static_cast<std::size_t>(level->core)]) == 0;
 }
 
@@ -114,6 +141,9 @@ ActionResult Simulation::pickUp(std::size_t track) {
     ActionResult result;
     const Play* level = play();
     if (!level || level->core < 0 || playState_.delivered || playState_.carrier != kNobody) return result;
+    // By the loop it was first tried in: what failed then fails for its Echo too.
+    const std::uint32_t loop = track < echoes_.size() ? echoes_[track].loop : loopsCompleted_;
+    if (loop + 1 < static_cast<std::uint32_t>(level->carryFrom)) return result;
     const auto core = static_cast<std::size_t>(level->core);
     const Vec3i at = positions_[core];
     result.at = at;
@@ -130,7 +160,10 @@ ActionResult Simulation::putDown(std::size_t track) {
     const Play* level = play();
     if (!level || level->core < 0 || playState_.carrier != track) return result;
     const auto core = static_cast<std::size_t>(level->core);
-    const Vec3i at = avatars_[track].position;
+    Vec3i at = avatars_[track].position;
+    const auto on = [&](int plate) { return plate >= 0 && inside(map()->things[static_cast<std::size_t>(plate)], at); };
+    if (on(level->never)) return result;
+    if (on(level->snaps)) at = map()->things[static_cast<std::size_t>(level->snaps)].at;
     playState_.carrier = kNobody;
     positions_[core] = at;
     motions_[core] = {{tick_, at}, {tick_, at}};

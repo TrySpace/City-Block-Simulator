@@ -192,9 +192,14 @@ bool readPlay(const json& file, MapData& map, std::string& error) {
     if (said.contains("carry")) {
         play.core = one(said.at("carry").at("object"));
         if (said.at("carry").contains("to")) play.socket = thing(said.at("carry").at("to"));
+        play.carryFrom = said.at("carry").value("from", 1);
+        if (said.at("carry").contains("snaps")) play.snaps = thing(said.at("carry").at("snaps"));
+        if (said.at("carry").contains("never")) play.never = thing(said.at("carry").at("never"));
     }
     if (said.contains("exit")) play.exit = thing(said.at("exit"));
     play.mend = said.value("mend", false);
+    if (said.contains("mendOn")) play.mendOn = thing(said.at("mendOn"));
+    play.strict = said.value("strict", false);
     play.sprintFrom = said.value("sprintFrom", 1);
     static constexpr const char* kGoals[] = {"pressed", "echoOn", "open", "delivered", "inBody", "near", "completed",
                                              "placed", "resolving", "mended"};

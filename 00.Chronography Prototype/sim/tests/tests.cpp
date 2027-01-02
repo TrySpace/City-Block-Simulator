@@ -855,7 +855,7 @@ void levelsWork() {
         for (const sim::Place& place : s.places()) {
             ++found[static_cast<std::size_t>(sim::floorOf(place.position) - level.lowest())];
         }
-        for (const int places : found) CHECK(places > 0 || level.cast.empty());
+        for (const int places : found) CHECK(places > 0 || level.cast.size() <= 1);  // nobody there, or only a thing
         CHECK(s.config().seed == level.seed);
         CHECK(s.incidents().size() == static_cast<std::size_t>(std::count_if(level.events.begin(), level.events.end(),
                                                                      [](const sim::LevelEvent& e) { return e.day == 0; })));
@@ -1077,30 +1077,6 @@ void tutorialsCanBeFinished() {
         }
     }
 
-    // In the third a slow player has about five seconds to spare with the block.
-    {
-        sim::Simulation s = open("Tutorial 3");
-        viewer::Autoplay autoplay;
-        autoplay.on = true;
-        bool waited = false;
-        while (!s.playState().completed) {
-            if (!waited && s.play()->solution[autoplay.step].kind == sim::SolutionStep::Kind::PutDown) {
-                s.queue(sim::Command::move(0, 0));
-                for (int n = 0; n < 9 * 15; ++n) s.step();  // 4.5 s of dithering
-                waited = true;
-            }
-            const auto next = autoplay.drive(s);
-            if (next == viewer::Autoplay::Next::Done) break;
-            if (next == viewer::Autoplay::Next::EndLoop) viewer::endLoop(s, 0, [&] { s.step(); });
-            s.step();
-            if (!s.resolving()) continue;
-            if (const auto back = s.tryReturn()) {
-                while (s.tick() < *back) s.step();
-            }
-        }
-        CHECK(waited && s.playState().completed && s.loopsCompleted() == 1);
-    }
-
     // And not without doing what each one teaches.
     sim::Simulation one = open("Tutorial 1");
     CHECK(one.play() && one.play()->hints.size() == 4 && one.map()->cast.empty());
@@ -1117,16 +1093,32 @@ void tutorialsCanBeFinished() {
     CHECK(walkTo(two, 10, 20) && walkTo(two, 20, 20));
     CHECK(!walkTo(two, 34, 20) && two.avatars().back().position.x < 28'000);  // staff only
 
-    // The third: the block is a weight and solid, and the way out wants the rift resolved.
+    // The third: no block in the first loop; in the second it covers B, keeping the Echo out,
+    // which is a rift, made good only by standing on A again.
     sim::Simulation three = open("Tutorial 3");
-    CHECK(walkTo(three, 8, 31) && walkTo(three, 19, 31));
+    const int a = thing(three, "plateA"), b = thing(three, "plateB");
+    CHECK(walkTo(three, 13, 27));
     three.queue(sim::Command::pickUp());
     three.step();
-    CHECK(three.playState().carrier == 0 && walkTo(three, 21, 31));
+    CHECK(three.playState().carrier == sim::kNobody);
+    CHECK(walkTo(three, 34, 14) && walkTo(three, 10, 28) && walkTo(three, 34, 14));
+    endLoop(three);
+    CHECK(walkTo(three, 13, 27));
+    three.queue(sim::Command::pickUp());
+    three.step();
+    CHECK(three.playState().carrier == 1);
+    CHECK(walkTo(three, 10, 28));
     three.queue(sim::Command::putDown());
     three.step();
-    CHECK(three.placed(thing(three, "plateE")) && three.isOpen(thing(three, "exitdoor")) && !three.mended());
-    CHECK(walkTo(three, 18, 31) && !walkTo(three, 26, 31) && three.avatars().back().position.x < 21'000);  // solid
+    CHECK(three.placed(b) && !three.isOpen(thing(three, "exitdoor")));
+    CHECK(walkTo(three, 10, 24) && !walkTo(three, 10, 28) && !three.pressed(a));  // covered whole
+    CHECK(!three.foresee().empty() || !three.rifts().empty());
+    // The same loop again, with the Echo kept and the block back where it was.
+    three.takeBack(1);
+    CHECK(three.tick() == 0 && three.loopsCompleted() == 1 && three.avatars().size() == 2 && !three.placed(b));
+    CHECK(walkTo(three, 34, 14));
+    three.queue(sim::Command::putDown());
+    CHECK(three.playState().carrier == sim::kNobody);
 }
 
 // Killing the one whose body a recording walks through a staff door with is a conflict at the

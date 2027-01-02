@@ -152,7 +152,10 @@ void Simulation::walkAvatar(Avatar& avatar) {
     const Vec3i before = avatar.position;
     walk(config_, avatar);
     avatar.position = throughWalls(before, avatar.position);
-    if (!obstacles_.empty() && obstructed(avatar.position) && !obstructed(before)) avatar.position = before;
+    if (!obstacles_.empty() && obstructed(avatar.position) && !obstructed(before)) {
+        noteKeptOut(static_cast<std::size_t>(&avatar - avatars_.data()), avatar.position);
+        avatar.position = before;
+    }
 }
 
 // The first play of a track says where it gets to; from then on an Echo is held to that.

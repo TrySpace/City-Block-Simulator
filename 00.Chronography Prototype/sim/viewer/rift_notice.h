@@ -89,7 +89,11 @@ RiftChoice resolvingNotice(const sim::Simulation& sim, const MapView& view, floa
 
     beginRiftWindow(middle, top);
     ImGui::TextColored({0.75f, 0.6f, 1, 1}, "You are Echo %u. Space plays.", resolution.track + 1);
-    if (resolution.command == sim::kNoCommand) {
+    const sim::Play* play = sim.play();
+    if (resolution.command == sim::kNoCommand && play && play->mendOn >= 0) {
+        ImGui::Text("Go back to %s and stand on it, as it did.",
+                    sim.map()->things[static_cast<std::size_t>(play->mendOn)].name.c_str());
+    } else if (resolution.command == sim::kNoCommand) {
         ImGui::TextUnformatted("Get round what is in its way, then catch up with where it went.");
     }
     if (!resolution.actions.empty()) ImGui::TextUnformatted("Do again what it did:");

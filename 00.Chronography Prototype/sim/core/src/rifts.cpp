@@ -130,7 +130,12 @@ std::optional<std::uint32_t> Simulation::tryReturn() {
         if (c.type == CommandType::Leave) body = kNoBody;
     }
     if (avatars_[r.track].body != body) return std::nullopt;
-    if (distance(avatars_[r.track].position, there) > config_.sameSpot) return std::nullopt;
+    // Where a level names a plate, a blocked way is made good by standing on it as before.
+    if (r.command == kNoCommand && play() && play()->mendOn >= 0) {
+        if (!onMendPlate(avatars_[r.track].position) || !onMendPlate(there)) return std::nullopt;
+    } else if (distance(avatars_[r.track].position, there) > config_.sameSpot) {
+        return std::nullopt;
+    }
 
     // The redone track: what you did up to now, a step back onto the old way, and the rest of it.
     Track revised = echoes_[r.track];

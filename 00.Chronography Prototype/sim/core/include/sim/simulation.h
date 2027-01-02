@@ -23,7 +23,7 @@ namespace sim {
 
 // The version of the rules. A saved session replays its inputs, so raise this whenever the
 // same inputs can give a different result (the reference checksum test shows when).
-inline constexpr std::uint32_t kRulesVersion = 14;
+inline constexpr std::uint32_t kRulesVersion = 15;
 
 inline constexpr std::uint32_t kSnapshotInterval = 5 * kTicksPerSecond;
 inline constexpr std::uint32_t kKnockTicks = kTicksPerSecond / 2;  // flight after an explosion
@@ -269,6 +269,10 @@ private:
     ActionResult putDown(std::size_t track);
     void layBlock();                           // it lies solid, as a rock does
     bool isBlock(const Obstacle& o) const;     // the obstacle it then is
+    std::int32_t blockRadius() const;          // wider where it has settled over a plate
+    // An Echo that the block over its plate keeps out is a rift, however near it got.
+    void noteKeptOut(std::size_t track, const Vec3i& tried);
+    bool onMendPlate(const Vec3i& at) const;  // true where a level names none
     void updatePlay();
     bool obstructed(const Vec3i& at) const;  // obstacles.cpp, as are the next ones
     void reroute(std::size_t index);         // an entity with something in its way looks for another

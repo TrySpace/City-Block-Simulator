@@ -319,10 +319,16 @@ function draw(card){
   const y=card.log?{type:"log",min:Math.pow(10,Math.floor(Math.log10(low))),max:Math.pow(10,Math.ceil(Math.log10(top)))}:{type:"value",min:0,max:nice(top*1.08)};
   const marks=d.x?[]:MARKS.filter(m=>marked(m,d)).map(m=>V.findIndex(v=>v.v===m.v)).filter(i=>i>=0);
   const series=d.lines.map(l=>{const c=card.colour(l.place), on=isHot(card,l);
-    return {type:"line",name:l.place+(l.measure?", "+l.measure:""),connectNulls:true,triggerLineEvent:true,showAllSymbol:true,symbol:"circle",symbolSize:on&&card.hot?7:5,z:on?3:2,animation:false,
+    return {type:"line",name:l.place+(l.measure?", "+l.measure:""),connectNulls:false,triggerLineEvent:true,showAllSymbol:true,symbol:"circle",symbolSize:on&&card.hot?7:5,z:on?3:2,animation:false,
       emphasis:{disabled:true},areaStyle:{origin:"start",opacity:card.log||!on?0:card.hot?1:d.lines.length>4?0.35:0.8,color:{type:"linear",x:0,y:0,x2:0,y2:1,colorStops:[{offset:0,color:c+"55"},{offset:1,color:c+"00"}]}},
       lineStyle:{color:c,width:card.hot&&on?3.5:card.thin(l)?1.4:2,type:card.dash(l),opacity:on?1:0.15},itemStyle:{color:c,opacity:on?1:0.15},
-      data:l.rows.map((r,i)=>r?{value:[at(i),card.log&&r[4]<=0?null:r[4]],itemStyle:r[5]&&!(d.xv&&r[4]>d.budget)?{}:{color:bad}}:[at(i),null])};});
+      data:l.rows.flatMap((r,i)=>{
+        if(!r)return d.bars?[[at(i),null]]:[];
+        const point={value:[at(i),card.log&&r[4]<=0?null:r[4]],itemStyle:r[5]&&!(d.xv&&r[4]>d.budget)?{}:{color:bad}};
+        // A line runs on to the next full run, but not across a long stretch that was not measured.
+        let before=i-1; while(before>=0&&!l.rows[before])before--;
+        return !d.bars&&!d.x&&before>=0&&i-before>6?[[at(i-1),null],point]:[point];
+      })};});
   // Parts that add up are stacked bars, one per version that measured them.
   if(d.bars)series.forEach((q,n)=>{const c=card.colour(d.lines[n].place), on=isHot(card,d.lines[n]);
     Object.assign(q,{type:"bar",stack:"parts",barMaxWidth:28,areaStyle:undefined,itemStyle:{opacity:on?1:0.15,color:{type:"linear",x:0,y:0,x2:0,y2:1,colorStops:[{offset:0,color:c},{offset:1,color:c+"77"}]}}});});

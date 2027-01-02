@@ -40,7 +40,7 @@ Settings loadSettings(const std::filesystem::path& file, const Settings& fallbac
     readNumber(json, "searchesPerTick", settings.sim.searchesPerTick, 1u, sim::kMaxSearchesPerTick);
     readNumber(json, "sameSpot", settings.sim.sameSpot, sim::kMinSameSpot, sim::kMaxSameSpot);
     readNumber(json, "possessReach", settings.sim.possessReach, sim::kMinPossessReach, sim::kMaxPossessReach);
-    readNumber(json, "iconShrink", settings.iconShrink, 0, 60);
+    readNumber(json, "symbolShrink", settings.iconShrink, 0, 60);
     readNumber<std::uint64_t>(json, "seed", settings.sim.seed, 0, UINT64_MAX);
     readNumber(json, "mapSizeMetres", settings.sim.mapSizeMetres, sim::kMinMapMetres, sim::kMaxMapMetres);
     readNumber<std::uint32_t>(json, "map", settings.sim.map, 0, sim::kRandomMap);
@@ -86,7 +86,7 @@ Settings loadSettings(const std::filesystem::path& file, const Settings& fallbac
 bool saveSettings(const std::filesystem::path& file, const Settings& settings) {
     const nlohmann::ordered_json json = {
         {"entityCount", settings.sim.entityCount}, {"loopSeconds", settings.sim.loopSeconds},
-        {"days", settings.sim.days}, {"searchesPerTick", settings.sim.searchesPerTick}, {"iconShrink", settings.iconShrink},
+        {"days", settings.sim.days}, {"searchesPerTick", settings.sim.searchesPerTick}, {"symbolShrink", settings.iconShrink},
         {"seed", settings.sim.seed},               {"mapSizeMetres", settings.sim.mapSizeMetres},
         {"map", settings.sim.map},               {"routine", settings.sim.routine},      {"events", settings.sim.events},
         {"openSections", settings.openSections},

@@ -2,23 +2,27 @@
  "name": "Tutorial 3 - The rift",
  "size": 40,
  "seed": 103,
- "start": [5, 3],
+ "start": [10, 20],
  "button": "Tutorial 3",
- "daySeconds": 40,
+ "daySeconds": 60,
  "play": {
-  "doors": [{"id": "shutter", "plates": ["plateS"]}, {"id": "staffdoor", "body": "Guard"}, {"id": "exitdoor", "plates": ["plateE"]}],
-  "carry": {"object": "Block"},
+  "doors": [{"id": "exitdoor", "plates": ["plateA", "plateB"]}],
+  "carry": {"object": "Block", "from": 2, "snaps": "plateB", "never": "plateA"},
   "exit": "exit",
   "mend": true,
-  "sprintFrom": 2,
-  "solution": [{"go": [8, 31]}, {"go": [26, 31]}, {"loop": true}, {"go": [8, 31], "sprint": true}, {"go": [18, 31.5], "sprint": true}, {"pickUp": true}, {"go": [21, 31], "sprint": true}, {"putDown": true}, {"resolve": true}, {"go": [8, 31]}, {"go": [20, 29.3]}, {"go": [24, 29.3]}, {"go": [26, 31]}, {"return": true}, {"go": [8, 31]}, {"go": [8, 15]}, {"go": [16, 15]}, {"go": [22, 15]}, {"wait": 0.6}, {"take": "Guard"}, {"go": [26, 15]}, {"go": [30, 15]}, {"go": [35, 15]}],
+  "mendOn": "plateA",
+  "sprintFrom": 99,
+  "strict": true,
+  "solution": [{"go": [34, 14]}, {"go": [10, 28]}, {"go": [34, 14]}, {"loop": true}, {"go": [13.2, 27]}, {"pickUp": true}, {"go": [10, 28]}, {"putDown": true}, {"go": [10, 24]}, {"resolve": true}, {"go": [34, 14]}, {"return": true}, {"go": [8, 12]}, {"go": [3, 12]}],
   "hints": [
-   {"say": "Walk to the far plate. Note what the middle one does.", "until": {"pressed": "plateS"}},
-   {"say": "End the loop (Q).", "until": {"echoOn": "plateS"}},
-   {"say": "Sprint ahead (Shift). Pick up the block (R) and put it on the middle plate (R) before your Echo gets there.", "until": {"placed": "plateE"}},
-   {"say": "Time rift! Your Echo's path changed. Enter to resolve.", "until": {"resolving": true}, "calm": "Your Echo already passed. Reset (F5)."},
-   {"say": "You are your Echo. Go round the block to your plate.", "until": {"mended": true}},
-   {"say": "Rift closed. Borrow the guard and leave.", "until": {"completed": true}}
+   {"say": "Step on A.", "until": {"pressed": "plateA"}},
+   {"say": "Now step on B.", "until": {"pressed": "plateB"}},
+   {"say": "The door needs both at once. Go back to A.", "until": {"pressed": "plateA"}},
+   {"say": "End the loop (Q).", "until": {"echoOn": "plateA"}},
+   {"say": "Put the block on B (R: pick up, put down).", "until": {"placed": "plateB"}},
+   {"say": "Time rift! Enter to resolve.", "calm": "Your Echo already passed. Try this loop again (Q).", "until": {"resolving": true}},
+   {"say": "You are your Echo. Go back to A.", "until": {"mended": true}},
+   {"say": "Rift closed. Leave through the door.", "until": {"completed": true}}
   ]
  },
  "things": [
@@ -27,30 +31,15 @@
   {"type": "chamberwall", "line": [[38, 2], [38, 38]], "width": 0.6},
   {"type": "chamberwall", "line": [[38, 38], [2, 38]], "width": 0.6},
   {"type": "chamberwall", "line": [[2, 38], [2, 2]], "width": 0.6},
-  {"type": "chamberwall", "line": [[10, 27], [28, 27]], "width": 0.6},
-  {"type": "chamberwall", "line": [[10, 35], [28, 35]], "width": 0.6},
-  {"type": "chamberwall", "line": [[18, 2], [18, 12]], "width": 0.6},
-  {"type": "chamberwall", "line": [[18, 18], [18, 27]], "width": 0.6},
-  {"type": "chamberwall", "line": [[28, 2], [28, 12]], "width": 0.6},
-  {"type": "chamberwall", "line": [[28, 18], [28, 38]], "width": 0.6},
-  {"type": "chamberwall", "line": [[32, 2], [32, 12]], "width": 0.6},
-  {"type": "chamberwall", "line": [[32, 18], [32, 38]], "width": 0.6},
-  {"type": "labdoor", "line": [[18, 12], [18, 18]], "width": 0.8, "id": "shutter", "name": "Shutter"},
-  {"type": "labdoor", "line": [[28, 12], [28, 18]], "width": 0.8, "id": "staffdoor", "name": "Staff door"},
-  {"type": "labdoor", "line": [[32, 12], [32, 18]], "width": 0.8, "id": "exitdoor", "name": "Exit door"},
-  {"type": "plate", "at": [21, 31], "box": [3, 3], "id": "plateE", "name": "Middle plate"},
-  {"type": "plate", "at": [26, 31], "box": [3, 3], "id": "plateS", "name": "Far plate"},
-  {"type": "staffzone", "at": [23, 14.5], "box": [9, 24], "name": "Staff zone"},
-  {"type": "exitpad", "at": [35, 15], "box": [4, 4], "id": "exit", "name": "Exit"},
-  {"type": "roadend", "at": [30, 30], "box": [3, 3], "id": "dockG", "name": "Dummy dock"},
-  {"type": "pod", "at": [23, 15], "box": [3, 3], "id": "post", "name": "Guard post"}
+  {"type": "chamberwall", "line": [[5, 2], [5, 10]], "width": 0.6},
+  {"type": "chamberwall", "line": [[5, 14], [5, 38]], "width": 0.6},
+  {"type": "labdoor", "line": [[5, 10], [5, 14]], "width": 0.8, "id": "exitdoor", "name": "Exit door"},
+  {"type": "plate", "at": [34, 14], "box": [2, 2], "id": "plateA", "name": "A"},
+  {"type": "plate", "at": [10, 28], "box": [2, 2], "id": "plateB", "name": "B"},
+  {"type": "exitpad", "at": [3.5, 12], "box": [2, 4], "id": "exit", "name": "Exit"}
  ],
- "people": [
-  {"name": "Guard", "type": "dummy", "home": "dockG", "day": [{"at": 0.3, "to": "post"}, {"at": 0.9, "to": "home"}]}
- ],
+ "people": [],
  "creatures": [],
- "objects": [
-  {"type": "core", "at": [19, 32], "name": "Block"}
- ],
+ "objects": [{"type": "core", "at": [14, 27], "name": "Block"}],
  "events": []
 }

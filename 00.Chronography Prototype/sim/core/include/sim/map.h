@@ -106,6 +106,11 @@ struct Play {
     int socket = -1;  // where it has to go before the exit counts
     int exit = -1;
     bool mend = false;   // the exit counts only once a time rift has been resolved
+    int mendOn = -1;     // a plate the Echo has to stand on again for a blocked way to be resolved
+    int carryFrom = 1;   // the loop from which the block can be picked up
+    int snaps = -1;      // a plate the block settles in the middle of, and covers whole
+    int never = -1;      // and one it cannot be put on
+    bool strict = false;  // the hints come one at a time, and the loop is ended where they say
     int sprintFrom = 1;  // the loop from which you can hurry
     std::vector<Hint> hints;
     std::vector<SolutionStep> solution;

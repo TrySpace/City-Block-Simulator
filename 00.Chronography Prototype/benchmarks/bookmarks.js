@@ -43,4 +43,5 @@ window.BOOKMARKS = [
   { v: "0.53", kind: "new feature", text: "Tutorials 2 and 3 redone: borrow a body; block, sprint and a time rift to resolve." },
   { v: "0.54", kind: "fix", text: "A blast in a played stretch leaves the recording running and says where it no longer fits; controls strip; rocks where you stand." },
   { v: "0.55", kind: "new feature", text: "Autoplay pauses to be followed and plays again; tutorial box always there; + and - set the speed; loop bubbles. Full run with sizes to 10,000." },
+  { v: "0.56", kind: "new feature", text: "Tutorial 3 is one room: a block covers plate B and your Echo cannot step on it. Symbols grow slower as you zoom in." },
 ];

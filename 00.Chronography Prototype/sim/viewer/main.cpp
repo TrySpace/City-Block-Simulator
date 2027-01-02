@@ -1151,7 +1151,7 @@ int run(const Options& options) {
             usableNow.sprint = !simulation->play() ||
                             static_cast<int>(simulation->loopsCompleted()) + 1 >= simulation->play()->sprintFrom;
             usableNow.body = you(*simulation).body != sim::kNoBody || nearestBody(*simulation).has_value();
-            usableNow.endLoop = simulation->play() && !simulation->resolving();
+            usableNow.endLoop = simulation->play() && !simulation->resolving() && mayEndLoop(*simulation, progress);
             usableNow.rewind = rifts.state().stage != sim::RiftWatch::Stage::Calm || simulation->resolving() ||
                             simulation->conflict().tick != 0;
             controlsStrip(view, usableNow, active.swapMouse);
@@ -1298,6 +1298,19 @@ int run(const Options& options) {
             loaded = nextLevel(*simulation);
             chooseMap(draft, *simulation, defaults, loaded);
             panel.apply = true;
+        }
+        if (asked == PlayChoice::RetryLoop) {
+            // This loop again from its start, with what you had already recorded before it.
+            simulation->takeBack(1);
+            const auto& hints = simulation->play()->hints;
+            for (progress.hint = 0; progress.hint < hints.size();) {
+                if (hints[progress.hint++].until.kind == sim::Goal::Kind::EchoOn) break;
+            }
+            forgetLater();
+            riftNote.clear();
+            sentMove = std::pair{0, 0};
+            paused = true;
+            owed = 0;
         }
         if (asked == PlayChoice::EndLoop && !simulation->resolving()) {
             // Stand still, and let the rest of the loop happen: what you did becomes an Echo.
