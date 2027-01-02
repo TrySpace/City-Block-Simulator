@@ -194,6 +194,7 @@ What the design in `../MECHANICS.md` needs, and what is there:
 - Check sync with the recorded future: `avatarPositionAt` gives the position of any track at any tick. **There.**
 - Hand back to the present self: swap the revised track in, replay the loop from tick 0 (old snapshots are invalid) to just before the spit-out tick, and continue the live log. **To build.**
 - Detect that an action changes something for an Echo (bubbles). **To build.**
+- Goal: checking for a rift takes under 1 s if possible. One idea: replay from the snapshot before the interference instead of the whole loop.
 
 ## Checksums
 - State checksum: FNV-style hash of tick, entities and players.
