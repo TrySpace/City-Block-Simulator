@@ -204,6 +204,12 @@
     {"id": "dispenser", "parent": "prop", "name": "Dispenser", "weight": 0, "fixed": true},
     {"id": "sprinkler", "parent": "prop", "name": "Sprinkler", "weight": 0, "fixed": true},
     {"id": "dummy", "parent": "npc", "name": "Test dummy", "weight": 0, "colour": [200, 170, 255]},
-    {"id": "crawler", "parent": "creature", "name": "Crawler", "weight": 0, "colour": [180, 120, 230], "speed": [15, 60]}
+    {"id": "crawler", "parent": "creature", "name": "Crawler", "weight": 0, "colour": [180, 120, 230], "speed": [15, 60]},
+    {"id": "room", "parent": "surface", "name": "Room", "weight": 0, "colour": [168, 124, 84], "role": "leisure"},
+    {"id": "homeroom", "parent": "room", "name": "Bedroom or living room", "weight": 0, "colour": [182, 136, 92], "role": "home"},
+    {"id": "labroom", "parent": "homeroom", "name": "Cellar laboratory", "weight": 0, "colour": [112, 88, 128]},
+    {"id": "logwall", "parent": "terrain", "name": "Log wall", "weight": 0, "colour": [74, 50, 34], "solid": true},
+    {"id": "coil", "parent": "prop", "name": "Experiment coil", "weight": 0, "colour": [120, 240, 255], "fixed": true},
+    {"id": "crystal", "parent": "item", "name": "Tuning crystal", "weight": 0, "colour": [190, 240, 255]}
   ]
 }
