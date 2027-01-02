@@ -37,6 +37,9 @@ enum class EntityKind : std::uint8_t {
     MovingObject = 3,  // moves by itself in a fixed pattern
 };
 
+// Things, as against whoever is alive: thrown, they stay where they land.
+constexpr bool isObject(EntityKind kind) { return kind == EntityKind::StaticObject || kind == EntityKind::MovingObject; }
+
 // What someone is about according to their plan, whatever is happening to them right now.
 enum class Activity : std::uint8_t { AtHome = 0, Working = 1, Studying = 2, Shopping = 3, FreeTime = 4 };
 inline constexpr int kActivityCount = 5;

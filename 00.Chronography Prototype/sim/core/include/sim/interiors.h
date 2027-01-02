@@ -2,6 +2,7 @@
 // Laid out from the building's footprint alone, so nothing of it needs saving.
 #pragma once
 
+#include <span>
 #include <cstdint>
 #include <vector>
 
@@ -53,5 +54,12 @@ int chamberFor(const Interior&, RoomKind wanted, std::uint64_t choice);
 // The way between two points of one building: out of a room by its door, along the corridor
 // and in by the other door. Ends at `to`.
 std::vector<Vec3i> wayInside(const Interior&, const Vec3i& from, const Vec3i& to);
+
+// The inside of a place, or null where it has no rooms of its own (or there is no such place).
+inline const Interior* interiorAt(std::span<const Interior> interiors, int place) {
+    if (place < 0 || static_cast<std::size_t>(place) >= interiors.size()) return nullptr;
+    const Interior& inside = interiors[static_cast<std::size_t>(place)];
+    return inside.chambers.empty() ? nullptr : &inside;
+}
 
 }  // namespace sim

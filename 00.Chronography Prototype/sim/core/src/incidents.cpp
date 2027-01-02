@@ -17,6 +17,20 @@ constexpr std::size_t kMostSick = 8;          // from one bad lunch
 
 }  // namespace
 
+std::vector<std::uint32_t> Simulation::livingNear(const Vec3i& where, std::int64_t reach, std::uint32_t tick) const {
+    std::vector<std::uint32_t> found;
+    for (std::size_t i = 0; i < entities_.size(); ++i) {
+        if (living(i) && withinReach(plannedPosition(i, tick), where, reach)) found.push_back(static_cast<std::uint32_t>(i));
+    }
+    return found;
+}
+
+// The order things happen in; those of one tick keep the order they were made in.
+void Simulation::sortIncidents() {
+    std::stable_sort(incidents_.begin(), incidents_.end(),
+                     [](const Incident& a, const Incident& b) { return a.tick < b.tick; });
+}
+
 void Simulation::makeIncidents() {
     incidents_.clear();
     if (config_.events == 0 || config_.routine != kDailyRoutine) return;
@@ -34,16 +48,6 @@ void Simulation::makeIncidents() {
     };
     const auto at = [&](int low, int high) { return dawn + span(low, high); };
     const auto planned = [&](std::size_t i, std::uint32_t tick) { return plannedPosition(i, tick); };
-    // Who the plan has within reach of a spot, on its floor.
-    const auto around = [&](const Vec3i& where, std::int64_t reach, std::uint32_t tick) {
-        std::vector<std::uint32_t> found;
-        for (std::size_t i = 0; i < entities_.size(); ++i) {
-            if (!living(i)) continue;
-            const Vec3i p = planned(i, tick);
-            if (floorOf(p) == floorOf(where) && distance(p, where) <= reach) found.push_back(static_cast<std::uint32_t>(i));
-        }
-        return found;
-    };
     std::vector<std::uint32_t> people;
     for (std::size_t i = 0; i < entities_.size(); ++i) {
         if (entities_[i].kind == EntityKind::Npc) people.push_back(static_cast<std::uint32_t>(i));
@@ -57,7 +61,7 @@ void Simulation::makeIncidents() {
             if (role != first && role != second) continue;
             if (!types_->isA(places_[p].type, types_->find("building"))) continue;  // not a park
             const Room& room = rooms_[p];
-            const std::size_t inside = around(room.centre, std::max(room.halfX, room.halfY) + 1'000, tick).size();
+            const std::size_t inside = livingNear(room.centre, std::max(room.halfX, room.halfY) + 1'000, tick).size();
             if (inside > most) most = inside, best = static_cast<int>(p);
         }
         return best;
@@ -72,13 +76,13 @@ void Simulation::makeIncidents() {
     std::size_t crashing = entities_.size(), most = 0;
     for (std::size_t i = 0; i < entities_.size() && car != kNoType; ++i) {
         if (!types_->isA(entities_[i].type, car)) continue;
-        const std::size_t near = around(planned(i, crashAt), kCrashReach, crashAt).size();
+        const std::size_t near = livingNear(planned(i, crashAt), kCrashReach, crashAt).size();
         if (crashing == entities_.size() || near > most) crashing = i, most = near;
     }
     if (crashing != entities_.size()) {
         const Vec3i where = planned(crashing, crashAt);
         incidents_.push_back({crashAt, IncidentKind::CarCrash, where, kCrashReach, -1,
-                              static_cast<std::uint32_t>(crashing), around(where, kCrashReach, crashAt)});
+                              static_cast<std::uint32_t>(crashing), livingNear(where, kCrashReach, crashAt)});
     }
 
     // Gas goes up in a busy shop or cafe.
@@ -86,7 +90,7 @@ void Simulation::makeIncidents() {
     if (const int place = busiest(gasAt, Role::Shop, Role::Leisure); place >= 0) {
         const Vec3i where = rooms_[static_cast<std::size_t>(place)].centre;
         incidents_.push_back({gasAt, IncidentKind::GasExplosion, where, kGasReach, place, kNobody,
-                              around(where, kGasReach, gasAt)});
+                              livingNear(where, kGasReach, gasAt)});
     }
 
     // Something was off at lunch.
@@ -94,7 +98,7 @@ void Simulation::makeIncidents() {
     if (const int place = busiest(lunchAt, Role::Leisure, Role::Leisure); place >= 0) {
         const Room& room = rooms_[static_cast<std::size_t>(place)];
         const std::int32_t reach = std::max(room.halfX, room.halfY) + 1'000;
-        auto eaters = around(room.centre, reach, lunchAt);
+        auto eaters = livingNear(room.centre, reach, lunchAt);
         if (eaters.size() > kMostSick) eaters.resize(kMostSick);
         // It shows a while after the meal.
         incidents_.push_back({std::min(loopTicks_ - 1, lunchAt + span(40, 60)), IncidentKind::FoodPoisoning,
@@ -113,8 +117,7 @@ void Simulation::makeIncidents() {
     incidents_.push_back({callAt, IncidentKind::BadNews, planned(called, callAt), 0, -1, called, {called}});
     }
 
-    std::stable_sort(incidents_.begin(), incidents_.end(),
-                     [](const Incident& a, const Incident& b) { return a.tick < b.tick; });
+    sortIncidents();
 }
 
 // A level's events: the ones it writes, at its times.
@@ -143,25 +146,14 @@ void Simulation::writtenIncidents() {
         if (reach == 0) {
             incident.involved = {subject};
         } else {
-            for (std::size_t i = 0; i < entities_.size(); ++i) {
-                const Vec3i p = plannedPosition(i, tick);
-                if (living(i) && floorOf(p) == floorOf(incident.where) && distance(p, incident.where) <= reach) {
-                    incident.involved.push_back(static_cast<std::uint32_t>(i));
-                }
-            }
+            incident.involved = livingNear(incident.where, reach, tick);
         }
         incidents_.push_back(std::move(incident));
     }
-    std::stable_sort(incidents_.begin(), incidents_.end(),
-                     [](const Incident& a, const Incident& b) { return a.tick < b.tick; });
+    sortIncidents();
 }
 
 void Simulation::happen(const Incident& incident) {
-    const auto free = [&](std::size_t i) {
-        const Entity& e = entities_[i];
-        return e.condition == Condition::Healthy &&
-               (e.state == EntityState::Neutral || e.state == EntityState::Returning);
-    };
     const std::size_t subject = incident.subject;
     switch (incident.kind) {
         case IncidentKind::CarCrash: {
@@ -177,36 +169,31 @@ void Simulation::happen(const Incident& incident) {
         case IncidentKind::FoodPoisoning:
             for (const std::uint32_t i : incident.involved) {
                 // Only those who really were there for it.
-                if (!free(i) || distance(positions_[i], incident.where) > incident.radius + 30'000) continue;
+                if (!canAct(i) || distance(positions_[i], incident.where) > incident.radius + 30'000) continue;
                 moods_[i] |= kSick;
                 seekCare(i);
             }
             break;
         case IncidentKind::Collapse: {
-            if (!free(subject)) break;
+            if (!canAct(subject)) break;
             const Vec3i here = positions_[subject];
             entities_[subject].condition = Condition::Injured;
-            entities_[subject].state = EntityState::Knocked;
             moods_[subject] |= kSick;
-            ways_[subject].reset();
-            motions_[subject] = {{tick_, here}, {tick_ + kKnockTicks, here}};
+            knock(subject, here);
             int helpers = 0;
             for (std::size_t i = 0; i < entities_.size() && helpers < 2; ++i) {
-                if (i == subject || !free(i) || !(*types_)[entities_[i].type].phones) continue;
-                if (floorOf(positions_[i]) != floorOf(here) || distance(positions_[i], here) > kHelpReach) continue;
+                if (i == subject || !canAct(i) || !(*types_)[entities_[i].type].phones) continue;
+                if (!withinReach(positions_[i], here, kHelpReach)) continue;
                 ++helpers;
                 moods_[i] |= kDistressed;
-                entities_[i].state = EntityState::CallingAmbulance;
-                ways_[i].reset();
-                motions_[i] = {{tick_, positions_[i]}, {tick_ + kCallTicks, positions_[i]}};
+                halt(i, EntityState::CallingAmbulance, kCallTicks);
             }
             break;
         }
         case IncidentKind::BadNews:
-            if (!free(subject)) break;
+            if (!canAct(subject)) break;
             moods_[subject] |= kGrieving;
-            walkTo(subject, routeOf(subject).front().position, (*types_)[entities_[subject].type].catchUp,
-                   EntityState::GoingHome);
+            goHome(subject);
             break;
     }
 }

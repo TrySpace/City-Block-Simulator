@@ -29,8 +29,6 @@ inline std::uint32_t statusBits(const Entity& e, std::uint8_t mood) {
            static_cast<std::uint32_t>(mood) << 16;
 }
 
-bool isObject(EntityKind kind) { return kind == EntityKind::StaticObject || kind == EntityKind::MovingObject; }
-
 }  // namespace
 
 SimConfig clamped(SimConfig config) {
@@ -228,47 +226,6 @@ void Simulation::makePlaces() {
     }
 }
 
-std::vector<Vec3i> Simulation::wayBetween(const Vec3i& from, const Vec3i& to) const {
-    if (!nav_) return {to};
-    ++searches_;
-    return wayOnGround(ground(), from, to, nav_->anchorNear(to, 3'000));
-}
-
-void Simulation::send(std::size_t index, std::vector<Vec3i> way, std::int64_t speed, std::uint32_t arrive) {
-    const Vec3i here = positions_[index];
-    ways_[index].reset();
-    if (way.size() == 1) {
-        const auto needed = static_cast<std::uint32_t>(distance(here, way[0]) / speed + 1);
-        motions_[index] = {{tick_, here}, {std::max(tick_ + needed, arrive), way[0]}};
-        return;
-    }
-    auto points = std::make_shared<std::vector<Waypoint>>();
-    points->push_back({tick_, here});
-    std::int64_t walked = 0;
-    Vec3i last = here;
-    for (const Vec3i& p : way) {
-        walked += distance(last, p);
-        last = p;
-        const auto at = static_cast<std::uint32_t>(tick_ + walked / speed + 1);
-        if (at > points->back().tick) points->push_back({at, p});
-        else points->back().position = p;
-    }
-    if (arrive > points->back().tick) points->push_back({arrive, last});
-    ways_[index] = std::move(points);
-    followWay(index);
-}
-
-void Simulation::followWay(std::size_t index) {
-    const auto& way = *ways_[index];
-    std::size_t s = 1;
-    while (s + 1 < way.size() && way[s].tick <= tick_) ++s;
-    motions_[index] = {way[s - 1], way[s]};
-}
-
-std::uint32_t Simulation::arrival(std::size_t index) const {
-    return ways_[index] ? ways_[index]->back().tick : motions_[index].to.tick;
-}
-
 std::string Simulation::nameOf(std::size_t index) const {
     static constexpr std::array<const char*, 16> kNames = {
         "Ada", "Bram", "Cleo", "Dov", "Esme", "Finn", "Gita", "Hugo",
@@ -363,230 +320,11 @@ void Simulation::load(std::vector<Track> echoes, Track live, std::uint32_t loops
     lastLoop_.reset();
     pending_.clear();
     snapshots_.clear();
-    cutTrails(0);  // a new loop, or other inputs
+    forgetRecords(0);  // a new loop, or other inputs
     resetToStart();
 }
 
 void Simulation::queue(const Command& command) { pending_.push_back(command); }
-
-void Simulation::apply(const Command& command, std::size_t track) {
-    const auto id = static_cast<std::size_t>(command.a);
-    switch (command.type) {
-        case CommandType::Move:
-            steer(avatars_[track], command);
-            break;
-        case CommandType::Hold:
-            if (id >= entities_.size() || entities_[id].condition == Condition::Dead) break;
-            entities_[id].state = EntityState::Held;
-            ways_[id].reset();
-            motions_[id] = {{tick_, positions_[id]}, {tick_, positions_[id]}};
-            break;
-        case CommandType::Release:
-            if (id >= entities_.size() || entities_[id].state != EntityState::Held) break;
-            if (entities_[id].condition == Condition::Injured) seekCare(id);
-            else startReturn(id);
-            break;
-        case CommandType::Explode: explode(command); break;
-    }
-}
-
-void Simulation::explode(const Command& command) {
-    const Vec3i centre{command.a, command.b, 0};
-    const int floor = command.moveX;  // an explosion stays on its floor
-    const std::int64_t radius = command.c;
-    const std::int32_t edge = config_.mapSizeMetres * 1000;
-    std::vector<std::size_t> dead;  // killed by this blast
-    for (std::size_t i = 0; i < entities_.size(); ++i) {
-        const Vec3i from = positions_[i];
-        const std::int64_t away = distance(centre, from);
-        if (away > radius || floorOf(from) != floor) continue;
-        const TypeInfo& type = (*types_)[entities_[i].type];
-        if (type.fixed) continue;  // too heavy to be thrown
-        // Thrown outwards, further the closer to the centre, at most 5 metres.
-        const std::int64_t push = std::min<std::int64_t>(radius - away, 5000);
-        const std::int64_t dx = away == 0 ? 1 : static_cast<std::int64_t>(from.x) - centre.x;
-        const std::int64_t dy = away == 0 ? 0 : static_cast<std::int64_t>(from.y) - centre.y;
-        const std::int64_t length = away == 0 ? 1 : away;
-        Vec3i to{static_cast<std::int32_t>(std::clamp<std::int64_t>(from.x + dx * push / length, 0, edge)),
-                 static_cast<std::int32_t>(std::clamp<std::int64_t>(from.y + dy * push / length, 0, edge)), from.z};
-        if (nav_) to = nav_->stopBefore(from, to);  // thrown against a wall, not into it
-        ways_[i].reset();
-        entities_[i].state = EntityState::Knocked;
-        motions_[i] = {{tick_, from}, {tick_ + kKnockTicks, to}};
-
-        // The living are hurt by closeness: the inner third kills, the middle third injures.
-        if (!living(i) || entities_[i].condition == Condition::Dead) continue;
-        if (away * 3 > radius) moods_[i] |= kShaken;
-        if (away * 3 <= radius) {
-            entities_[i].condition = Condition::Dead;
-            dead.push_back(i);
-        } else if (away * 3 <= radius * 2) {
-            entities_[i].condition = Condition::Injured;
-        }
-    }
-    if (!dead.empty()) reactToDeaths({centre.x, centre.y, floor * kFloorHeight}, radius, dead);
-}
-
-// Those just outside the blast saw it: they are distressed, and people phone for an
-// ambulance or a friend. Friends of the dead get the bad news wherever they are, grieve and
-// go home. Only those the blast itself left alone act on it. Which of these someone can do
-// is set by their type.
-void Simulation::reactToDeaths(const Vec3i& centre, std::int64_t radius, const std::vector<std::size_t>& dead) {
-    const auto free = [&](std::size_t i) {
-        const Entity& e = entities_[i];
-        return e.condition == Condition::Healthy &&
-               (e.state == EntityState::Neutral || e.state == EntityState::Returning);
-    };
-    for (const std::size_t victim : dead) {
-        for (const std::uint32_t other : friends_[victim]) {
-            if (other == kNoFriend || entities_[other].condition == Condition::Dead) continue;
-            const TypeInfo& type = (*types_)[entities_[other].type];
-            if (!type.grieves) continue;
-            moods_[other] |= kGrieving;
-            if (free(other)) {
-                walkTo(other, routeOf(other).front().position, type.catchUp, EntityState::GoingHome);
-            }
-        }
-    }
-    for (std::size_t i = 0; i < entities_.size(); ++i) {
-        if (!living(i) || entities_[i].condition == Condition::Dead) continue;
-        const std::int64_t away = distance(centre, positions_[i]);
-        if (away <= radius || away > radius + kWitnessReach || floorOf(positions_[i]) != floorOf(centre)) continue;
-        moods_[i] |= kDistressed;
-        if (!(*types_)[entities_[i].type].phones || !free(i)) continue;
-        entities_[i].state = i % 3 == 0 ? EntityState::CallingAmbulance : EntityState::CallingFriend;
-        ways_[i].reset();
-        motions_[i] = {{tick_, positions_[i]}, {tick_ + kCallTicks, positions_[i]}};
-    }
-}
-
-void Simulation::walkTo(std::size_t index, const Vec3i& target, std::int64_t speed, EntityState state) {
-    entities_[index].state = state;
-    send(index, wayBetween(positions_[index], target), speed, 0);
-}
-
-// The injured who seek medical help go to the hospital, to the nearest clinic, or home for a
-// plaster: which of the three is fixed per entity by the seed. Others go home. Limping is
-// half walking speed.
-void Simulation::seekCare(std::size_t index) {
-    Vec3i target = routeOf(index).front().position;
-    const auto choice = Random(config_.seed ^ (index * 0x2545F4914F6CDD1DULL)).next() % 3;
-    const TypeInfo& type = (*types_)[entities_[index].type];
-    if (type.medical && choice != 2) {
-        const Role wanted = choice == 0 ? Role::Hospital : Role::Clinic;
-        std::int64_t best = -1;
-        for (const Place& place : places_) {
-            const std::int64_t away = distance(positions_[index], place.position);
-            if ((*types_)[place.type].role == wanted && (best < 0 || away < best)) {
-                best = away;
-                // Inside, if the building can be gone into.
-                const auto p = static_cast<std::size_t>(&place - places_.data());
-                target = rooms_.empty() ? place.position : rooms_[p].centre;
-                if (p < interiors_.size() && !interiors_[p].chambers.empty()) {
-                    // The room that what is wrong with them calls for.
-                    const bool sick = (moods_[index] & kSick) != 0;
-                    const bool hurt = entities_[index].condition == Condition::Injured;
-                    const RoomKind kind = hurt ? (sick ? RoomKind::IntensiveCare : RoomKind::Emergency)
-                                          : sick ? RoomKind::Ward
-                                                 : RoomKind::Reception;
-                    const Interior& in = interiors_[p];
-                    const Chamber& c = in.chambers[static_cast<std::size_t>(chamberFor(in, kind, index))];
-                    // Each their own spot in it.
-                    const auto spread = [&](std::int32_t half, std::uint64_t salt) {
-                        return half == 0 ? 0 : static_cast<std::int32_t>(Random(index * salt).next() % (2 * half + 1)) - half;
-                    };
-                    target = {c.centre.x + spread(c.halfX, 0x9E3779B1), c.centre.y + spread(c.halfY, 0x85EBCA6B), c.centre.z};
-                }
-            }
-        }
-    }
-    walkTo(index, target, std::max(1, type.catchUp / 2), EntityState::SeekingCare);
-}
-
-// Finds the earliest tick on which the entity can be where its plan says, running there, and
-// sends it. A way round things is longer than the straight line, so a meeting point that
-// turns out too far is tried again later. If it cannot even get home before the loop ends,
-// it heads for home and stays "Returning" until the loop restarts.
-void Simulation::startReturn(std::size_t index) {
-    constexpr std::uint32_t kStride = 5;  // how finely meeting times are tried
-    const Vec3i here = positions_[index];
-    const std::int64_t speed = (*types_)[entities_[index].type].catchUp;
-    const auto route = routeOf(index);
-    entities_[index].state = EntityState::Returning;
-
-    std::uint32_t segment = segmentAt(route, tick_);
-    int searches = 0;
-    for (std::uint32_t meet = tick_; meet < loopTicks_ && searches < 4;) {
-        meet = std::min(meet + kStride, loopTicks_);
-        while (route[segment + 1].tick < meet) ++segment;
-        const Vec3i there = tween(route[segment], route[segment + 1], meet);
-        if (distance(here, there) > speed * (meet - tick_)) continue;
-        std::vector<Vec3i> way = wayBetween(here, there);
-        ++searches;
-        std::int64_t length = 0;
-        Vec3i last = here;
-        for (const Vec3i& p : way) {
-            length += distance(last, p);
-            last = p;
-        }
-        if (length <= speed * (meet - tick_)) {
-            send(index, std::move(way), speed, meet);
-            // Being there exactly on time is what lets the plan take over.
-            if (arrival(index) == meet) return;
-        }
-        meet = std::max(meet, tick_ + static_cast<std::uint32_t>(length / speed));
-    }
-    const Vec3i home = route.back().position;
-    send(index, wayBetween(here, home), speed, loopTicks_ + 1);
-}
-
-void Simulation::updateEntity(std::size_t i) {
-    Entity& entity = entities_[i];
-    const Motion& motion = motions_[i];
-    // Along a way round things, move on to the next piece when the current one is done.
-    if (ways_[i] && entity.state != EntityState::Neutral && tick_ > motion.to.tick) followWay(i);
-    switch (entity.state) {
-        case EntityState::Neutral: {
-            const Waypoint* route = waypoints_.data() + entity.firstWaypoint;
-            std::uint32_t cursor = cursors_[i];
-            // Move on to the next segment once its end tick is reached (never past the last one).
-            if (tick_ >= route[cursor + 1].tick && cursor + 2 < entity.waypointCount) cursors_[i] = ++cursor;
-            positions_[i] = tween(route[cursor], route[cursor + 1], tick_);
-            break;
-        }
-        case EntityState::Returning:
-            positions_[i] = tick_ < motion.to.tick ? tween(motion.from, motion.to, tick_) : motion.to.position;
-            if (tick_ == arrival(i)) {
-                entity.state = EntityState::Neutral;
-                ways_[i].reset();
-                cursors_[i] = segmentAt(routeOf(i), tick_);
-            }
-            break;
-        case EntityState::Knocked:
-            positions_[i] = tick_ < motion.to.tick ? tween(motion.from, motion.to, tick_) : motion.to.position;
-            if (isObject(entity.kind) || entity.condition == Condition::Dead) {
-                if (tick_ >= motion.to.tick) entity.state = EntityState::Displaced;
-            } else if (tick_ >= motion.to.tick + kStunTicks + entity.id % kTicksPerSecond && maySearch()) {
-                // Not all on the same tick: each one getting up may need a way found.
-                if (entity.condition == Condition::Injured) seekCare(i);
-                else startReturn(i);
-            }
-            break;
-        case EntityState::SeekingCare:
-        case EntityState::GoingHome:
-            positions_[i] = tick_ < motion.to.tick ? tween(motion.from, motion.to, tick_) : motion.to.position;
-            if (tick_ == arrival(i)) entity.state = EntityState::Resting;
-            break;
-        case EntityState::CallingAmbulance:
-        case EntityState::CallingFriend:
-            // Nor do they all hang up on the same tick, for the same reason.
-            if (tick_ >= motion.to.tick + entity.id % kTicksPerSecond && maySearch()) startReturn(i);
-            break;
-        case EntityState::Held:
-        case EntityState::Displaced: break;
-        case EntityState::Resting: restOver(i); break;
-    }
-}
 
 void Simulation::step() {
     ++tick_;
@@ -599,7 +337,7 @@ void Simulation::step() {
         next_.back() = std::min(next_.back(), log.size());
         // What was snapshotted from here on belongs to a future that no longer happens.
         while (!snapshots_.empty() && snapshots_.back()->tick >= tick_) snapshots_.pop_back();
-        cutTrails(tick_);
+        forgetRecords(tick_);
         for (Command command : pending_) {
             command.tick = tick_;
             log.push_back(command);
@@ -658,101 +396,6 @@ void Simulation::step() {
     else if (tick_ % kSnapshotInterval == 0) takeSnapshot();
 }
 
-void Simulation::recordTrail(std::size_t index, const Vec3i& was) {
-    const bool off = entities_[index].state != EntityState::Neutral;
-    auto& trail = trails_[index];
-    const bool running = !trail.empty() && trail.back().tick + 1 == tick_ && !trail.back().ends;
-    if (!off && !running) return;
-    if (!trail.empty() && trail.back().tick >= tick_) return;  // played before
-    if (!running) trail.push_back({tick_ - 1, was, true, false});
-    const TrailPoint next{tick_, positions_[index], false, !off};
-    // Straight on, or still standing: the last corner moves along instead of a new one.
-    if (trail.size() >= 2 && !trail.back().starts) {
-        const Vec3i a = trail[trail.size() - 2].at, b = trail.back().at, c = next.at;
-        const std::int64_t abx = b.x - a.x, aby = b.y - a.y, bcx = c.x - b.x, bcy = c.y - b.y;
-        const bool still = a == b && b == c;
-        const bool straight = a.z == b.z && b.z == c.z && abx * bcy == aby * bcx && abx * bcx + aby * bcy > 0;
-        if (still || straight) {
-            trail.back() = next;
-            return;
-        }
-    }
-    trail.push_back(next);
-}
-
-// With more than one day to a loop, rest ends: whoever is hurt or ill stays off the next day
-// too and comes back the one after, whoever had bad news is back the next morning. Not all on
-// one tick, as each may need a way found.
-void Simulation::restOver(std::size_t i) {
-    if (config_.days < 2) return;
-    const std::uint32_t day = loopTicks_ / config_.days;
-    const std::uint32_t spread = std::max(1u, std::min(day / 4, 300u));
-    if (tick_ % day != i % spread) return;
-    Entity& entity = entities_[i];
-    const std::uint32_t off = entity.condition == Condition::Injured || (moods_[i] & kSick) ? 2 : 1;
-    if (tick_ / day < motions_[i].from.tick / day + off) return;
-    entity.condition = Condition::Healthy;
-    moods_[i] = 0;
-    startReturn(i);
-}
-
-void Simulation::recordChange(std::size_t i) {
-    if (!living(i)) return;
-    const Entity& entity = entities_[i];
-    auto& list = changes_[i];
-    if (!list.empty() && list.back().from >= tick_) return;  // played before
-    PlanChange* open = !list.empty() && !list.back().over ? &list.back() : nullptr;
-    const bool dead = entity.condition == Condition::Dead;
-    if (entity.state == EntityState::Neutral && !dead) {
-        if (open) open->over = true, open->until = tick_;
-        return;
-    }
-    Upset why = Upset::Held;
-    if (dead) why = Upset::Died;
-    else if (entity.condition == Condition::Injured) why = Upset::Hurt;
-    else if (entity.state == EntityState::Returning && open) why = open->why;  // still getting back
-    else if (moods_[i] & kSick) why = Upset::Ill;
-    else if (entity.state == EntityState::GoingHome || entity.state == EntityState::Resting) why = Upset::BadNews;
-    else if (entity.state == EntityState::CallingAmbulance || entity.state == EntityState::CallingFriend) why = Upset::Calling;
-    else if (entity.state == EntityState::Knocked) why = Upset::Knocked;
-    if (open && open->why == why) {
-        open->until = std::max(open->until, tick_ + 1);
-        return;
-    }
-    if (open) open->over = true, open->until = tick_;
-    std::uint32_t until = tick_ + 1;
-    const std::uint32_t day = loopTicks_ / config_.days, today = tick_ / day;
-    if (why == Upset::Died) until = loopTicks_;
-    else if (why == Upset::Hurt || why == Upset::Ill) until = std::min(loopTicks_, (today + 2) * day);
-    else if (why == Upset::BadNews) until = std::min(loopTicks_, (today + 1) * day);
-    list.push_back({tick_, until, why, false});
-}
-
-void Simulation::cutTrails(std::uint32_t from) {
-    const std::uint32_t day = loopTicks_ / config_.days;
-    for (auto& list : changes_) {
-        while (!list.empty() && list.back().from >= from) list.pop_back();
-        if (list.empty() || list.back().until < from) continue;
-        // Still going on at the cut: how it ends is open again.
-        PlanChange& last = list.back();
-        last.over = false;
-        const std::uint32_t days = last.why == Upset::Hurt || last.why == Upset::Ill ? 2 : last.why == Upset::BadNews ? 1 : 0;
-        last.until = last.why == Upset::Died ? loopTicks_ : days ? std::min(loopTicks_, (last.from / day + days) * day) : from;
-    }
-    for (auto& trail : trails_) {
-        while (!trail.empty() && trail.back().tick >= from) {
-            const TrailPoint last = trail.back();
-            trail.pop_back();
-            // A straight stretch that reaches past the cut is kept up to it.
-            if (!last.starts && !trail.empty() && trail.back().tick + 1 < from) {
-                const Waypoint a{trail.back().tick, trail.back().at}, b{last.tick, last.at};
-                trail.push_back({from - 1, tween(a, b, from - 1), false, false});
-                break;
-            }
-        }
-    }
-}
-
 void Simulation::finishLoop() {
     // A loop without new interference must repeat the previous loop exactly.
     const bool interfered = std::any_of(live_.commands.begin(), live_.commands.end(),
@@ -772,7 +415,7 @@ void Simulation::finishLoop() {
     }
     ++loopsCompleted_;
     snapshots_.clear();
-    cutTrails(0);  // a new loop, or other inputs
+    forgetRecords(0);  // a new loop, or other inputs
     resetToStart();
 }
 
@@ -791,8 +434,7 @@ void Simulation::takeSnapshot() {
     if (at != snapshots_.end() && (*at)->tick == tick_) return;  // played before, and unchanged
     auto snapshot = std::make_shared<Snapshot>(Snapshot{tick_, trace_, {}, avatars_});
     for (std::size_t i = 0; i < entities_.size(); ++i) {
-        if (entities_[i].state != EntityState::Neutral || entities_[i].condition != Condition::Healthy ||
-            moods_[i] != 0) {
+        if (disturbed(i)) {
             snapshot->disturbed.push_back({static_cast<std::uint32_t>(i), entities_[i].state, entities_[i].condition,
                                            moods_[i], motions_[i], ways_[i]});
         }
@@ -837,9 +479,7 @@ void Simulation::restore(const Snapshot& snapshot) {
         ways_[d.id] = d.way;
         if (d.way) followWay(d.id);
         const Motion& m = motions_[d.id];
-        positions_[d.id] = d.state == EntityState::Held ? m.from.position
-                           : tick_ < m.to.tick          ? tween(m.from, m.to, tick_)
-                                                        : m.to.position;
+        positions_[d.id] = d.state == EntityState::Held ? m.from.position : alongMotion(m, tick_);
     }
     for (std::size_t t = 0; t < next_.size(); ++t) {
         const auto& log = (t < echoes_.size() ? echoes_[t] : live_).commands;

@@ -2074,7 +2074,7 @@ void entityProfile(const sim::Simulation& sim, const Inspect& look, std::size_t 
     if (const std::string room = roomAt(sim, p); !room.empty()) ImGui::Text("Now in: %s", room.c_str());
 
     const auto stops = viewer::itinerary(sim, i);
-    const sim::Vec3i house = sim.routeOf(i).front().position;
+    const sim::Vec3i house = sim.homeOf(i);
     const int homeSite = viewer::homeSiteOf(sim, i);
     const auto spotRow = [&](const char* text, const sim::Vec3i& where) {
         ImGui::Selectable(text);

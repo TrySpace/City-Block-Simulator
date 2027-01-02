@@ -45,7 +45,7 @@ file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/builtin_maps.h
   CONTENT "// Generated from data/maps. Do not edit.\nstatic const unsigned char kBuiltinMaps[] = {@maps_bytes@0x00};\n" @ONLY)
 
 # The simulation itself. No UI, graphics, engine or file dependencies.
-add_library(sim_core STATIC core/src/simulation.cpp core/src/incidents.cpp core/src/jobs.cpp core/src/interiors.cpp
+add_library(sim_core STATIC core/src/simulation.cpp core/src/behaviour.cpp core/src/records.cpp core/src/incidents.cpp core/src/jobs.cpp core/src/interiors.cpp
     core/src/routes.cpp core/src/player.cpp core/src/taxonomy.cpp core/src/nav.cpp core/src/mapgen.cpp)
 target_include_directories(sim_core PUBLIC core/include)
 target_include_directories(sim_core PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)

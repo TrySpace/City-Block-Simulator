@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "sim/map.h"
 #include "sim/random.h"
 
 namespace sim {
@@ -10,17 +11,6 @@ namespace {
 // Walkers live their loop in chapters of this length, each starting and ending at home. A
 // longer loop adds chapters and leaves the earlier ones as they were.
 constexpr std::uint32_t kChapterTicks = 60 * kTicksPerSecond;
-
-// The length of a way that starts at `from`.
-std::int64_t lengthOf(const Vec3i& from, const std::vector<Vec3i>& way) {
-    std::int64_t length = 0;
-    Vec3i here = from;
-    for (const Vec3i& p : way) {
-        length += distance(here, p);
-        here = p;
-    }
-    return length;
-}
 
 std::uint32_t ticksFor(std::int64_t millimetres, std::int32_t speed) {
     return static_cast<std::uint32_t>(std::max<std::int64_t>(1, (millimetres + speed - 1) / speed));
@@ -122,6 +112,10 @@ struct Chapter {
         out.push_back({start + tick, here});
         activity.push_back(why);
     }
+    // Stands still until a tick of the chapter, if it is not past already.
+    void waitUntil(std::uint32_t until, Activity why) {
+        if (tick < until) wait(until - tick, why);
+    }
     void end() {
         if (here != home) follow(way(here, home, homeAnchor), home, 0, Activity::AtHome);
         if (tick < length) {
@@ -134,6 +128,28 @@ struct Chapter {
         }
     }
 };
+
+// A room of a place: the place's own shape, narrowed to one of its chambers.
+Room chamberRoom(Room room, const Chamber& chamber) {
+    room.centre = chamber.centre, room.halfX = chamber.halfX, room.halfY = chamber.halfY;
+    return room;
+}
+
+// Where someone's day begins in a home with rooms: the living room when it begins in the
+// evening, else a bedroom, those with better pay further from the door.
+Room firstRoom(const Room& house, const Interior& in, bool evening, const Job* job, std::uint32_t id) {
+    const auto chamber = [&](int n) { return chamberRoom(house, in.chambers[static_cast<std::size_t>(n)]); };
+    if (evening) return chamber(chamberFor(in, RoomKind::LivingRoom, id));
+    std::vector<int> bedrooms;
+    for (std::size_t n = 0; n < in.chambers.size(); ++n) {
+        if (in.chambers[n].kind == RoomKind::Bedroom) bedrooms.push_back(static_cast<int>(n));
+    }
+    if (bedrooms.empty()) return house;
+    const int pay = job ? static_cast<int>(payOf(job->position)) : 0;
+    const std::size_t third = std::max<std::size_t>(1, bedrooms.size() / 3);
+    const std::size_t first = std::min(bedrooms.size() - 1, static_cast<std::size_t>(pay) * bedrooms.size() / 3);
+    return chamber(bedrooms[std::min(bedrooms.size() - 1, first + id % third)]);
+}
 
 // A random point near another, moved off anything solid.
 Vec3i near(Random& random, const Vec3i& around, std::int32_t reach, std::int32_t mapSize, const Nav* nav) {
@@ -295,19 +311,13 @@ struct Day {
     const Script* script = nullptr;
     bool evening = false;  // the day begins in the living room
 
-    const Interior* interiorOf(int place) const {
-        if (place < 0 || static_cast<std::size_t>(place) >= ground.interiors.size()) return nullptr;
-        const Interior& in = ground.interiors[static_cast<std::size_t>(place)];
-        return in.chambers.empty() ? nullptr : &in;
-    }
+    const Interior* interiorOf(int place) const { return interiorAt(ground.interiors, place); }
     // A room of a place as somewhere to stay; the whole place if it has none of its own.
     Room chamber(int place, RoomKind wanted, std::uint64_t choice) const {
-        Room room = ground.rooms[static_cast<std::size_t>(place)];
-        if (const Interior* in = interiorOf(place)) {
-            const Chamber& c = in->chambers[static_cast<std::size_t>(chamberFor(*in, wanted, choice))];
-            room.centre = c.centre, room.halfX = c.halfX, room.halfY = c.halfY;
-        }
-        return room;
+        const Room& whole = ground.rooms[static_cast<std::size_t>(place)];
+        const Interior* in = interiorOf(place);
+        if (!in) return whole;
+        return chamberRoom(whole, in->chambers[static_cast<std::size_t>(chamberFor(*in, wanted, choice))]);
     }
 
     std::uint32_t at(int permille) const {
@@ -322,12 +332,12 @@ struct Day {
             if (chapter.tick + at(20) >= until) break;
             if (!chapter.walk(inside(random, room), why)) break;
         }
-        if (chapter.tick < until) chapter.wait(until - chapter.tick, why);
+        chapter.waitUntil(until, why);
     }
     void stayHome(std::uint32_t until, Activity why) {
         if (!interiorOf(homePlace)) {
             if (chapter.here == chapter.home) stay(home, until, why);
-            else if (chapter.tick < until) chapter.wait(until - chapter.tick, why);
+            else chapter.waitUntil(until, why);
             return;
         }
         if (chapter.tick >= until) return;
@@ -339,26 +349,21 @@ struct Day {
         } else if (morning) {
             stay(home, until * 7 / 10, why);
             moveTo(chamber(homePlace, RoomKind::Kitchen, id), why);
-            stayPut(until, why);
+            chapter.waitUntil(until, why);
         } else if (night) {
             const Room living = chamber(homePlace, RoomKind::LivingRoom, id);
             moveTo(living, why);
             stay(living, chapter.tick + (chapter.length - chapter.tick) * 7 / 10, why);
             if (chapter.here != chapter.home) chapter.walk(chapter.home, why);
-            stayPut(until, why);
+            chapter.waitUntil(until, why);
         } else {
             const Room living = chamber(homePlace, RoomKind::LivingRoom, id);
             if (why == Activity::Working) moveTo(living, why);
-            stayPut(until, why);
+            chapter.waitUntil(until, why);
         }
     }
-    void moveTo(const Room& room, Activity why) {
-        const Vec3i spot = inside(random, room);
-        chapter.walk(spot, why);
-    }
-    void stayPut(std::uint32_t until, Activity why) {
-        if (chapter.tick < until) chapter.wait(until - chapter.tick, why);
-    }
+    // Goes to a spot of its own choosing in a room.
+    void moveTo(const Room& room, Activity why) { chapter.walk(inside(random, room), why); }
 
     // Walks to somewhere, hurrying if the loop is too short for a stroll.
     bool go(const Vec3i& to, int anchor, Activity why) {
@@ -445,9 +450,14 @@ struct Day {
                 visitPlace(place, until, whatAt(place));
             }
         }
+        closeDay();
+    }
+
+    // Home for the rest of the day, ending exactly where and when the next one begins.
+    void closeDay() {
         goHome();
         stayHome(chapter.length, Activity::AtHome);
-        if (chapter.tick < chapter.length || out().back().tick != chapter.start + chapter.length) chapter.end();
+        if (chapter.tick < chapter.length || chapter.out.back().tick != chapter.start + chapter.length) chapter.end();
     }
 
     void live(const TypeInfo& type) {
@@ -476,11 +486,8 @@ struct Day {
             goHome();
             outing(type, between(440, 620), between(100, 200));
         }
-        goHome();
-        stayHome(chapter.length, Activity::AtHome);
-        if (chapter.tick < chapter.length || out().back().tick != chapter.start + chapter.length) chapter.end();
+        closeDay();
     }
-    std::vector<Waypoint>& out() { return chapter.out; }
 };
 
 // Rolls to a far end and back, in any direction, as often as whole round trips fit.
@@ -544,7 +551,7 @@ void drive(Random& random, std::int32_t speed, std::int32_t mapSize, std::uint32
 
 // Goes up a few floors and back down, waiting at both ends.
 void lift(Random& random, std::int32_t speed, std::uint32_t loopTicks, const Vec3i& home, std::vector<Waypoint>& out) {
-    const Vec3i top{home.x, home.y, 3'000 * random.between(2, 6)};
+    const Vec3i top{home.x, home.y, kFloorHeight * random.between(2, 6)};
     const auto ride = static_cast<std::uint32_t>(std::max(1, (top.z + speed - 1) / speed));
     const auto wait = static_cast<std::uint32_t>(random.between(kTicksPerSecond, 4 * kTicksPerSecond));
     for (std::uint32_t tick = 0; tick + 2 * (ride + wait) <= loopTicks; tick += 2 * (ride + wait)) {
@@ -573,6 +580,20 @@ std::uint64_t isqrt(std::uint64_t value) {
     return result;
 }
 
+std::int64_t lengthOf(const Vec3i& from, const std::vector<Vec3i>& way) {
+    std::int64_t length = 0;
+    Vec3i here = from;
+    for (const Vec3i& p : way) {
+        length += distance(here, p);
+        here = p;
+    }
+    return length;
+}
+
+bool withinReach(const Vec3i& p, const Vec3i& centre, std::int64_t reach) {
+    return floorOf(p) == floorOf(centre) && distance(p, centre) <= reach;
+}
+
 std::int64_t distance(const Vec3i& a, const Vec3i& b) {
     const std::int64_t dx = static_cast<std::int64_t>(b.x) - a.x;
     const std::int64_t dy = static_cast<std::int64_t>(b.y) - a.y;
@@ -599,10 +620,8 @@ std::vector<Vec3i> wayOnGround(const Ground& ground, const Vec3i& from, const Ve
     if (!nav) return {to};
     const Room* leaving = walledRoomAt(ground, from);
     const Room* entering = walledRoomAt(ground, to);
-    const auto interiorOf = [&](const Room* room) -> const Interior* {
-        const auto place = static_cast<std::size_t>(room - ground.rooms.data());
-        if (place >= ground.interiors.size() || ground.interiors[place].chambers.empty()) return nullptr;
-        return &ground.interiors[place];
+    const auto interiorOf = [&](const Room* room) {
+        return interiorAt(ground.interiors, static_cast<int>(room - ground.rooms.data()));
     };
     if (leaving && leaving == entering) {  // about the house
         const Interior* in = interiorOf(leaving);
@@ -773,26 +792,8 @@ std::uint8_t appendRoute(const SimConfig& config, const Taxonomy& types, const G
                std::max(0, std::min({2'000, home.y, mapSize - home.y})), false};
     if (person && daily && homePlace >= 0) {
         house = ground.rooms[static_cast<std::size_t>(homePlace)];
-        const auto p = static_cast<std::size_t>(homePlace);
-        if (p < ground.interiors.size() && !ground.interiors[p].chambers.empty() && ground.evening) {
-            const Interior& in = ground.interiors[p];
-            const Chamber& c = in.chambers[static_cast<std::size_t>(chamberFor(in, RoomKind::LivingRoom, id))];
-            house.centre = c.centre, house.halfX = c.halfX, house.halfY = c.halfY;
-        } else if (p < ground.interiors.size() && !ground.interiors[p].chambers.empty()) {
-            // A bedroom: the better paid have the ones further from the door.
-            const Interior& in = ground.interiors[p];
-            std::vector<int> bedrooms;
-            for (std::size_t n = 0; n < in.chambers.size(); ++n) {
-                if (in.chambers[n].kind == RoomKind::Bedroom) bedrooms.push_back(static_cast<int>(n));
-            }
-            if (!bedrooms.empty()) {
-                const int pay = job ? static_cast<int>(payOf(job->position)) : 0;
-                const std::size_t third = std::max<std::size_t>(1, bedrooms.size() / 3);
-                const std::size_t first = std::min(bedrooms.size() - 1, static_cast<std::size_t>(pay) * bedrooms.size() / 3);
-                const Chamber& c = in.chambers[static_cast<std::size_t>(
-                    bedrooms[std::min(bedrooms.size() - 1, first + id % third)])];
-                house.centre = c.centre, house.halfX = c.halfX, house.halfY = c.halfY;
-            }
+        if (const Interior* in = interiorAt(ground.interiors, homePlace)) {
+            house = firstRoom(house, *in, ground.evening, job, id);
         }
         home = inside(random, house);
     }

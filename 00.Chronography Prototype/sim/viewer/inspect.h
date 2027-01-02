@@ -120,7 +120,7 @@ inline constexpr std::int64_t kAtPlace = 4'000;  // standing this near a door is
 
 // The building someone lives in; -1 for those without one (and on open ground).
 inline int homeSiteOf(const sim::Simulation& sim, std::size_t i) {
-    const sim::Vec3i house = sim.routeOf(i).front().position;
+    const sim::Vec3i house = sim.homeOf(i);
     int place = placeAround(sim, house, sim::Role::Home);
     if (place < 0) place = placeNear(sim, house, kAtPlace, sim::Role::Home);
     return siteOfPlace(sim, place);

@@ -83,6 +83,10 @@ std::uint64_t isqrt(std::uint64_t value);
 
 // Straight-line distance in millimetres on the map plane, rounded down.
 std::int64_t distance(const Vec3i& a, const Vec3i& b);
+// Whether a point is on the same floor as another and no further from it than `reach`.
+bool withinReach(const Vec3i& p, const Vec3i& centre, std::int64_t reach);
+// The length of a way that starts at `from` and goes through each point in turn.
+std::int64_t lengthOf(const Vec3i& from, const std::vector<Vec3i>& way);
 
 // Position on the straight line from `from` to `to` at `tick`, in integer maths.
 // `tick` must lie within [from.tick, to.tick] and from.tick < to.tick.
@@ -94,6 +98,11 @@ inline Vec3i tween(const Waypoint& from, const Waypoint& to, std::uint32_t tick)
     };
     return {axis(from.position.x, to.position.x), axis(from.position.y, to.position.y),
             axis(from.position.z, to.position.z)};
+}
+
+// Where a motion has got to on a tick: part of the way, or at its end.
+inline Vec3i alongMotion(const Motion& motion, std::uint32_t tick) {
+    return tick < motion.to.tick ? tween(motion.from, motion.to, tick) : motion.to.position;
 }
 
 }  // namespace sim

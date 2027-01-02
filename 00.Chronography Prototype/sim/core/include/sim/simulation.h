@@ -103,6 +103,8 @@ public:
     // Current positions, same order as entities().
     std::span<const Vec3i> positions() const { return positions_; }
     std::span<const Waypoint> routeOf(std::size_t index) const;
+    // Where it starts and ends every loop: home, for those who have one.
+    Vec3i homeOf(std::size_t index) const { return routeOf(index).front().position; }
     const Motion& motionOf(std::size_t index) const { return motions_[index]; }
     // For one that is off its plan and walking: the points still ahead of it, the goal last.
     std::vector<Vec3i> wayAhead(std::size_t index) const;
@@ -197,12 +199,29 @@ private:
     void takeSnapshot();
     void finishLoop();
     void apply(const Command&, std::size_t track);
+    // Reactions. Every way of leaving the plan goes through these, whatever the kind of entity.
+    // Free to react: unhurt, and following the plan or on the way back to it.
+    bool canAct(std::size_t index) const;
+    // Stays where it is in a state, for so many ticks (0: until something else moves it on).
+    void halt(std::size_t index, EntityState state, std::uint32_t ticks);
+    // Goes down: thrown to a spot, or falling where it stands.
+    void knock(std::size_t index, const Vec3i& to);
+    // Gets on with things after being stopped: to care if hurt, else back to the plan.
+    void recover(std::size_t index);
+    // Goes home at its quickest and stays there.
+    void goHome(std::size_t index);
+    // A wait of its own, so that many who start together do not all finish on one tick.
+    std::uint32_t ownDelay(std::size_t index, std::uint32_t spread = kTicksPerSecond) const {
+        return entities_[index].id % spread;
+    }
+    Vec3i careTarget(std::size_t index) const;  // where this one takes an injury or illness
     void startReturn(std::size_t index);  // plan the way back from where it is now
     void explode(const Command&);
     void makePlaces();               // the buildings of a random world, from the seed
     void makeRooms();                // the inside of every place
     void makeIncidents();            // what happens by itself, from the seed (incidents.cpp)
     void writtenIncidents();         // or as a level writes it
+    void sortIncidents();            // into the order they happen
     void happen(const Incident&);
     bool living(std::size_t index) const { return (*types_)[entities_[index].type].living; }
     void makeFriends();              // friend circles of three NPCs, from the seed
@@ -213,7 +232,7 @@ private:
         return data && index < data->cast.size() ? &data->cast[index] : nullptr;
     }
     int placeOfThing(int thing) const;  // the place a thing of the map is, -1 if none
-    void seekCare(std::size_t index);
+    void seekCare(std::size_t index);  // limps to its care target and rests
     // Walks to a target, round whatever is in the way; on arrival the entity rests.
     void walkTo(std::size_t index, const Vec3i& target, std::int64_t speed, EntityState state);
     void reactToDeaths(const Vec3i& centre, std::int64_t radius, const std::vector<std::size_t>& dead);
@@ -221,7 +240,7 @@ private:
     Vec3i plannedPosition(std::size_t index, std::uint32_t tick) const;
     void layOut();                   // places, doors and destinations of the map
     // Sends an entity along a way at a speed, from now; it is there on `arrive` or later.
-    void send(std::size_t index, std::vector<Vec3i> way, std::int64_t speed, std::uint32_t arrive);
+    void sendAlong(std::size_t index, std::vector<Vec3i> way, std::int64_t speed, std::uint32_t arrive);
     std::vector<Vec3i> wayBetween(const Vec3i& from, const Vec3i& to) const;
     // Makes the segment of the way that contains the current tick the current motion.
     void followWay(std::size_t index);
@@ -259,13 +278,24 @@ private:
     std::vector<std::shared_ptr<const std::vector<Waypoint>>> ways_;  // null for a straight motion
     std::vector<std::vector<TrailPoint>> trails_;  // per entity; not state
     void recordTrail(std::size_t index, const Vec3i& was);
-    void cutTrails(std::uint32_t from);  // forgets what is at or after a tick
+    void forgetRecords(std::uint32_t from);  // trails and plan changes at or after a tick
+    // The whole days a reason to rest keeps someone from their plan, 0 if it is not one.
+    static std::uint32_t daysOff(Upset why) {
+        return why == Upset::Hurt || why == Upset::Ill ? 2 : why == Upset::BadNews ? 1 : 0;
+    }
+    // Whether anything about it differs from what its route alone would say.
+    bool disturbed(std::size_t index) const {
+        const Entity& e = entities_[index];
+        return e.state != EntityState::Neutral || e.condition != Condition::Healthy || moods_[index] != 0;
+    }
+    // Who is alive and, by the plan, within reach of a spot at a tick.
+    std::vector<std::uint32_t> livingNear(const Vec3i& where, std::int64_t reach, std::uint32_t tick) const;
     mutable int searches_ = 0;  // ways searched on this tick; starts over every step
     bool maySearch() const { return searches_ < kSearchesPerTick; }
     std::vector<std::vector<PlanChange>> changes_;  // per entity; not state
     void recordChange(std::size_t index);
     // The tick at which someone resting gets on with their life again, on a later day.
-    void restOver(std::size_t index);
+    void endRest(std::size_t index);
 
     std::vector<Track> echoes_;
     Track live_;
