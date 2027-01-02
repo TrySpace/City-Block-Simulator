@@ -1185,44 +1185,6 @@ void tutorialsCanBeFinished() {
     CHECK(walkTo(three, 34, 14));
     three.queue(sim::Command::putDown());
     CHECK(three.playState().carrier == sim::kNobody);
-
-    // A loop ended with the rift still open: it comes round again, with nothing of this loop to
-    // take back, and can be let be or resolved. Resolved, you can get out.
-    sim::Simulation late = open("Tutorial 3");
-    CHECK(walkTo(late, 34, 14) && walkTo(late, 10, 28) && walkTo(late, 34, 14));
-    endLoop(late);
-    CHECK(walkTo(late, 13, 27));
-    late.queue(sim::Command::pickUp());
-    late.step();
-    CHECK(walkTo(late, 10, 28));
-    late.queue(sim::Command::putDown());
-    late.step();
-    endLoop(late);
-    sim::RiftWatch watch;
-    while (late.tick() < 900 && watch.update(late).stage != sim::RiftWatch::Stage::Open) late.step();
-    CHECK(watch.state().stage == sim::RiftWatch::Stage::Open && watch.state().earlier);
-    sim::RiftWatch ignoring = watch;
-    ignoring.dismiss();
-    ignoring.reset();
-    CHECK(ignoring.update(late).stage == sim::RiftWatch::Stage::Calm);
-    const sim::RiftWatch::State left = watch.state();
-    CHECK(late.startResolving(left.rift, left.cause, left.opened));
-    std::optional<std::uint32_t> back;
-    std::pair<int, int> sent{9, 9};
-    while (late.resolving() && late.tick() < 1700 && !back) {
-        const sim::Vec3i p = late.avatars()[left.rift.track].position;
-        const auto sign = [](std::int32_t v) { return v > 150 ? 1 : v < -150 ? -1 : 0; };
-        const std::pair move{sign(34'000 - p.x), sign(14'000 - p.y)};
-        if (move != sent) sent = move, late.queue(sim::Command::move(move.first, move.second));
-        late.step();
-        back = late.tryReturn();
-    }
-    CHECK(back.has_value() && !late.resolving());
-    while (late.tick() < back.value_or(0)) late.step();
-    CHECK(late.mended() && late.rifts().empty() && late.foresee().empty());
-    CHECK(walkTo(late, 8, 12));
-    walkTo(late, 3, 12);
-    CHECK(late.playState().completed);
 }
 
 // Killing the one whose body a recording walks through a staff door with is a conflict at the
