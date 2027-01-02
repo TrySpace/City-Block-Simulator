@@ -32,7 +32,7 @@ NPC properties (relationships, home, work, safe spaces and more) will grow into 
 - `sim/data`: `types.json` and `maps/*.json`, built into the core.
 - `sim/viewer`: SDL + ImGui application, built as one file in parts by subject, each including the one before: `style.h`, `options.h`, `filter.h`, `draw_map.h`, `left_column.h`, `inspect_panel.h`, `side_panel.h`, `time_bar.h`, then `main.cpp` (loading and the main loop). Beside them settings and crash marker (`settings.*`), click picking (`pick.h`), and what benchmarks need (`measure.*`, `demo.h`).
 - `sim/tests`: `sim_tests` (determinism, interference, rewind, settings, picking) and `sim_bench` (core timings), both without a window.
-- `sim_timeline` (`tests/timeline.cpp`, also in ctest): rules the timeline must keep, over scripted and seeded random sequences of rewinds, rifts, resolving and blasts. Rules now broken are listed in it as known; `--strict` fails on them too, `--world <tutorial3|open> --seed <n>` repeats one.
+- `sim_timeline` (`tests/timeline.cpp`, also in ctest): rules the timeline must keep, over scripted and seeded random sequences of rewinds, rifts, resolving and blasts. Rules broken and not yet fixed are listed in it as known (none now); `--strict` fails on them too, `--world <tutorial3|open> --seed <n>` repeats one.
 - `sim/config/defaults.json`: default settings, copied next to the viewer when it is built.
 
 ## Time
@@ -196,7 +196,7 @@ The rules are in `../MECHANICS.md`. Built: spotting a rift, taking back what cau
 - Every action of yours on the world (hold, release, blast) notes what it came to when first played: whether it did anything, where the one concerned was and how they were, or who a blast caught and how badly. In later loops the Echo's action is held to that.
 - It is a rift when the Echo can no longer do it, or it comes out differently. A spot within 2 m counts as the same ("Same spot", a rule of play that can be set while running).
 - After each thing you do, a copy of the world plays ahead to the last action of any Echo (`Simulation::foresee`). A hold or release, which you can still undo, warns how long there is; anything else opens the rift at once. An open rift stops the clock.
-- "Take it back" drops what you did from that moment on and returns to just before it (`Simulation::takeBack`). The "Time rifts" box turns all this off; test scenarios do not use it.
+- "Take it back" drops what you did from that moment on and returns to just before it (`Simulation::takeBack`). Going back to before a rift opened turns it into a warning again. The "Time rifts" box turns all this off; test scenarios do not use it.
 - A check costs about 45 ms for each minute of loop still ahead, at 1,000 entities (`sim_bench --suite`, "rift check"): under the 1 s aimed for up to about 20 minutes. Starting from what was recorded, not playing all of it again, is the likely way to shorten it.
 - Not covered: something an Echo relied on without touching it, and an Echo's action merely losing its purpose.
 
@@ -207,6 +207,8 @@ Resolving (`Simulation::startResolving`, `tryReturn`, `giveUp`):
 - The old track is kept until then: giving up, or reaching the end of the loop, restores it and takes back what you did.
 - A redone action is still held to what the first one came to, so results do not drift by 2 m each time.
 - A further rift opens in the same way once the first is resolved, the earliest first.
+- Only the broken part is replaced: from where you rejoin its way, the Echo does what it did, when it did.
+- A loop ended with a rift open brings it round again in the next one. With nothing of that loop to take back, it can be resolved or let be until the loop after.
 - What can be resolved is limited by what can be done: someone a blast killed cannot be held again, so that rift can only be given up.
 - While you are the Echo, your present self is drawn in a bubble of its own.
 

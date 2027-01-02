@@ -35,14 +35,8 @@ using sim::RiftWatch;
 using sim::Simulation;
 using sim::Vec3i;
 
-// Rules broken by the rules of play as they are now. Take a line out once it is fixed.
-const std::set<std::string> kKnown = {
-    "echo-kept",           // taking over an Echo empties its recorded way until you return
-    "no-false-conflict",   // after resolving, your record runs past now
-    "record-not-ahead",    // the same
-    "rift-notice-rewind",  // an open rift still holds the clock after rewinding to before it
-    "rift-reported",       // without an action of yours in this loop, no notice
-};
+// Rules broken by the rules of play as they are now. Add a line only for a bug not yet fixed.
+const std::set<std::string> kKnown = {};
 
 const std::map<std::string, const char*> kRules = {
     {"past-untouched", "what came before a change is as it was"},
@@ -52,6 +46,7 @@ const std::map<std::string, const char*> kRules = {
     {"echo-kept", "an Echo's recorded way stays whole while it is being resolved"},
     {"echo-count", "no Echo disappears"},
     {"resolve-keeps-actions", "a resolved Echo still has its way and all its actions"},
+    {"resolve-keeps-rest", "before you took over and after you rejoined, a resolved Echo is as it was"},
     {"give-up-restores", "giving up leaves the Echo exactly as it was"},
     {"record-not-ahead", "right after resolving, your own record ends at now"},
     {"no-false-conflict", "a blast that touches nobody gives no conflict"},
@@ -239,7 +234,8 @@ private:
         } else if (was && !s_.resolving()) {  // out of time
             gaveUp(before);
         } else if (was) {
-            if (const auto back = s_.tryReturn()) returned(before, *back);
+            const std::uint32_t rejoined = s_.tick();
+            if (const auto back = s_.tryReturn()) returned(before, *back, rejoined);
         }
         if (s_.echoTracks().size() < echoes) fail("echo-count", at(s_.tick()));
         if (s_.conflict().tick != conflict) forget(s_.tick() + 1);
@@ -251,7 +247,33 @@ private:
         look();
     }
 
-    void returned(const sim::Resolution& before, std::uint32_t back) {
+    // Resolving replaces only the part that broke: from where you rejoin its way, the Echo does
+    // what it did, when it did.
+    void checkRest(const sim::Resolution& before, std::uint32_t rejoined) {
+        const sim::Track &was = before.original, &is = s_.echoTracks()[before.track];
+        const auto same = [](const Command& x, const Command& y) {
+            return x.tick == y.tick && x.type == y.type && x.a == y.a && x.b == y.b;
+        };
+        for (std::size_t n = 0; n < was.commands.size(); ++n) {
+            const Command& c = was.commands[n];
+            if (c.tick <= before.from) {
+                if (n >= is.commands.size() || !same(c, is.commands[n])) fail("resolve-keeps-rest", "before: " + at(c.tick));
+            } else if (c.tick > rejoined && !c.touchesWorld() &&
+                       std::none_of(is.commands.begin(), is.commands.end(), [&](const Command& x) { return same(c, x); })) {
+                fail("resolve-keeps-rest", "after: " + at(c.tick) + " is gone");
+            }
+        }
+        for (std::size_t i = 0; i < was.walked.size(); ++i) {
+            const bool outside = i < before.from / sim::kWalkSample || i >= rejoined / sim::kWalkSample;
+            if (outside && (i >= is.walked.size() || is.walked[i] != was.walked[i])) {
+                fail("resolve-keeps-rest", "way differs at " + at(static_cast<std::uint32_t>((i + 1) * sim::kWalkSample)));
+                break;
+            }
+        }
+    }
+
+    void returned(const sim::Resolution& before, std::uint32_t back, std::uint32_t rejoined) {
+        checkRest(before, rejoined);
         if (counting) ++reached.returned;
         forget(before.from + 1);
         watch_.reset();

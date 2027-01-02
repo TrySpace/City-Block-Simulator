@@ -51,7 +51,7 @@ std::string echoAction(const sim::Simulation& sim, const sim::Command& command, 
            (whom < sim.entities().size() ? sim.nameOf(whom) : std::string("someone"));
 }
 
-enum class RiftChoice : std::uint8_t { None, TakeBack, Resolve, GiveUp, Undo, Keep };
+enum class RiftChoice : std::uint8_t { None, TakeBack, Resolve, GiveUp, Undo, Keep, Ignore };
 
 double secondsOf(std::uint32_t ticks) { return static_cast<double>(ticks) / sim::kTicksPerSecond; }
 
@@ -162,8 +162,13 @@ RiftChoice riftNotice(const sim::Simulation& sim, const sim::RiftWatch::State& s
                            secondsOf(rift.tick > sim.tick() ? rift.tick - sim.tick() : 0));
         ImGui::Text("%s %s, unless you undo what you did.", action.c_str(), outcome);
     }
-    if (ImGui::Button("Take it back (Backspace)") || riftKey(ImGuiKey_Backspace)) choice = RiftChoice::TakeBack;
-    ImGui::SetItemTooltip("Goes back to just before what you did at %.1f s.", secondsOf(state.cause));
+    if (state.earlier) {
+        if (ImGui::Button("Carry on (Backspace)") || riftKey(ImGuiKey_Backspace)) choice = RiftChoice::Ignore;
+        ImGui::SetItemTooltip("Leaves it unresolved for this loop. It comes back in the next one.");
+    } else {
+        if (ImGui::Button("Take it back (Backspace)") || riftKey(ImGuiKey_Backspace)) choice = RiftChoice::TakeBack;
+        ImGui::SetItemTooltip("Goes back to just before what you did at %.1f s.", secondsOf(state.cause));
+    }
     ImGui::End();
     return choice;
 }

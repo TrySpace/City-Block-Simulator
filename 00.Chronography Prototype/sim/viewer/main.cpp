@@ -293,7 +293,7 @@ int run(const Options& options) {
         list.rows.clear();
         list.stale = true;
         forget();
-        rifts.reset();
+        rifts = {};
         riftNote.clear();
         pickedEvent = -1;
         progress = {};
@@ -1096,7 +1096,10 @@ int run(const Options& options) {
             const auto tracks = simulation->echoTracks();
             while (echoWalks.size() < tracks.size()) {
                 // Where it really got to, rocks and all, if it has been played.
-                const sim::Track& track = tracks[echoWalks.size()];
+                // An Echo being done again shows the way it had, which you are to get back to.
+                const sim::Resolution* redo = simulation->resolving();
+                const sim::Track& track = redo && redo->track == echoWalks.size() ? redo->original
+                                                                                  : tracks[echoWalks.size()];
                 if (track.walked.empty()) {
                     echoWalks.push_back(
                         sim::trackPath(simulation->config(), track, simulation->loopTicks(), sim::kWalkSample));
@@ -1115,7 +1118,9 @@ int run(const Options& options) {
                     Path walked = echoWalks[e];
                     if (!active.wholePaths) {
                         walked.resize(std::min<std::size_t>(walked.size(), simulation->tick() / 5 + 1));
-                        walked.push_back(simulation->avatars()[e].position);
+                        // Not for one being done again: you may be far off its way.
+                        const sim::Resolution* redo = simulation->resolving();
+                        if (!redo || redo->track != e) walked.push_back(simulation->avatars()[e].position);
                     }
                     echoPaths[e] = corners(walked);
                 }
@@ -1275,6 +1280,7 @@ int run(const Options& options) {
             if (choice == RiftChoice::GiveUp) simulation->giveUp();
             if (choice == RiftChoice::Undo) simulation->undoMeddling();
             if (choice == RiftChoice::Keep) simulation->keepConflict();
+            if (choice == RiftChoice::Ignore) rifts.dismiss();
             if (choice == RiftChoice::Resolve) {
                 const sim::RiftWatch::State open = rifts.state();
                 if (simulation->startResolving(open.rift, open.cause, open.opened)) {

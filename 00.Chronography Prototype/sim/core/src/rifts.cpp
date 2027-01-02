@@ -88,7 +88,10 @@ void Simulation::forgetFuture(std::uint32_t from) {
     const std::size_t commands = track.commands.size();
     next_[controlled()] = std::min(next_[controlled()], commands);
     while (!track.results.empty() && track.results.back().command >= commands) track.results.pop_back();
-    track.walked.resize(std::min<std::size_t>(track.walked.size(), from > 0 ? (from - 1) / kWalkSample : 0));
+    // An Echo being done again keeps its way: each step of yours writes over it.
+    if (!resolution_) {
+        track.walked.resize(std::min<std::size_t>(track.walked.size(), from > 0 ? (from - 1) / kWalkSample : 0));
+    }
     while (!snapshots_.empty() && snapshots_.back()->tick >= from) snapshots_.pop_back();
     forgetRecords(from);
 }
@@ -192,6 +195,10 @@ std::optional<std::uint32_t> Simulation::tryReturn() {
 
     const std::uint32_t back = r.back, mismatches = mismatches_;
     echoes_[r.track] = std::move(revised);
+    // While you were away the present you stood waiting: what was noted of that after the tick
+    // you go back to is no part of your record.
+    const std::size_t noted = back > 0 ? (back - 1) / kWalkSample : 0;
+    live_.walked.resize(std::min(live_.walked.size(), noted));
     resolution_.reset();
     load(std::move(echoes_), std::move(live_), loopsCompleted_);
     mismatches_ = mismatches;
@@ -217,6 +224,8 @@ const RiftWatch::State& RiftWatch::update(const Simulation& sim) {
         return state_;
     }
     const std::uint32_t now = sim.tick();
+    // Gone back to before it opened: it is still to come, and the clock is free.
+    if (state_.stage == Stage::Open && now < state_.opened) state_.stage = Stage::Coming;
     std::size_t actions = 0;
     std::uint32_t latest = 0;
     CommandType kind = CommandType::Move;
@@ -229,7 +238,17 @@ const RiftWatch::State& RiftWatch::update(const Simulation& sim) {
     if (actions == 0 || sim.loopsCompleted() != loop_) {
         reset();
         loop_ = sim.loopsCompleted();
-        if (actions == 0) return state_;
+        if (actions == 0) {
+            // A rift left unresolved in an earlier loop comes round again, with nothing of
+            // yours in this one to take back.
+            if (dismissed_ == loop_) return state_;
+            for (const Rift& rift : sim.rifts()) {
+                if (rift.tick > now) continue;
+                state_ = {Stage::Open, rift, rift.tick, now, true};
+                break;
+            }
+            return state_;
+        }
     }
     if (actions != actions_ || latest != latest_) {
         const std::vector<Rift> coming = sim.foresee();

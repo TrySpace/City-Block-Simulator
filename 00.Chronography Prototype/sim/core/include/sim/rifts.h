@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "sim/player.h"
@@ -57,11 +58,22 @@ public:
         Rift rift;                // the earliest one
         std::uint32_t cause = 0;  // the tick of the live action that did it
         std::uint32_t opened = 0;  // the tick on which it opened
+        bool earlier = false;     // left from an earlier loop: nothing to take back
     };
     // Call after every step, seek or take-back.
     const State& update(const Simulation& sim);
     const State& state() const { return state_; }
-    void reset() { *this = {}; }
+    // Lets a rift left from an earlier loop be, for the rest of this loop.
+    void dismiss() {
+        dismissed_ = loop_;
+        state_ = {};
+    }
+    // Forgets what it has seen, but not what was dismissed. A new world needs a new watch.
+    void reset() {
+        const auto dismissed = dismissed_;
+        *this = {};
+        dismissed_ = dismissed;
+    }
 
 private:
     State state_;
@@ -69,6 +81,7 @@ private:
     std::size_t actions_ = 0;  // live actions played when it was made
     std::uint32_t latest_ = 0;  // tick of the last of them
     std::uint32_t loop_ = 0;
+    std::optional<std::uint32_t> dismissed_;  // the loop in which one was let be
 };
 
 }  // namespace sim
