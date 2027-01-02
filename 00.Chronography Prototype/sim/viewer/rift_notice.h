@@ -51,7 +51,7 @@ std::string echoAction(const sim::Simulation& sim, const sim::Command& command, 
            (whom < sim.entities().size() ? sim.nameOf(whom) : std::string("someone"));
 }
 
-enum class RiftChoice : std::uint8_t { None, TakeBack, Resolve, GiveUp, Undo, Keep, Ignore };
+enum class RiftChoice : std::uint8_t { None, TakeBack, Resolve, GiveUp, Undo, Keep };
 
 double secondsOf(std::uint32_t ticks) { return static_cast<double>(ticks) / sim::kTicksPerSecond; }
 
@@ -113,7 +113,7 @@ RiftChoice resolvingNotice(const sim::Simulation& sim, const MapView& view, floa
 
 // Shows what is coming, open or being resolved, and returns what was chosen.
 RiftChoice riftNotice(const sim::Simulation& sim, const sim::RiftWatch::State& state, const std::string& note,
-                      const MapView& view, float top) {
+                      const MapView& view, float top, bool endRefused) {
     const float middle = view.left + view.size / 2;
     if (sim.resolving()) return resolvingNotice(sim, view, middle, top);
     if (const sim::Conflict conflict = sim.conflict(); conflict.tick != 0 && sim.tick() >= conflict.tick) {
@@ -162,12 +162,12 @@ RiftChoice riftNotice(const sim::Simulation& sim, const sim::RiftWatch::State& s
                            secondsOf(rift.tick > sim.tick() ? rift.tick - sim.tick() : 0));
         ImGui::Text("%s %s, unless you undo what you did.", action.c_str(), outcome);
     }
-    if (state.earlier) {
-        if (ImGui::Button("Carry on (Backspace)") || riftKey(ImGuiKey_Backspace)) choice = RiftChoice::Ignore;
-        ImGui::SetItemTooltip("Leaves it unresolved for this loop. It comes back in the next one.");
-    } else {
-        if (ImGui::Button("Take it back (Backspace)") || riftKey(ImGuiKey_Backspace)) choice = RiftChoice::TakeBack;
-        ImGui::SetItemTooltip("Goes back to just before what you did at %.1f s.", secondsOf(state.cause));
+    if (ImGui::Button("Take it back (Backspace)") || riftKey(ImGuiKey_Backspace)) choice = RiftChoice::TakeBack;
+    ImGui::SetItemTooltip("Goes back to just before what you did at %.1f s.", secondsOf(state.cause));
+    if (endRefused) {
+        ImGui::TextUnformatted(state.stage == sim::RiftWatch::Stage::Open
+                                   ? "Resolve it or take it back before ending the loop."
+                                   : "Take it back, or resolve it once it opens, before ending the loop.");
     }
     ImGui::End();
     return choice;

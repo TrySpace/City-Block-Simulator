@@ -98,7 +98,7 @@ void markPlay(const sim::Simulation& sim, const MapView& view) {
     surface(play->exit, false, dark, dark ? " (no power)" : "");
 }
 
-enum class PlayChoice : std::uint8_t { None, EndLoop, Restart, Continue, Autoplay, StopAutoplay, RetryLoop };
+enum class PlayChoice : std::uint8_t { None, EndLoop, Restart, Continue, Autoplay, StopAutoplay, RetryLoop, EndRefused };
 
 // What the keys do, always in the same place and at the same size; what cannot be used just now
 // is dimmed, not taken away.
@@ -224,6 +224,8 @@ PlayChoice playNotice(const sim::Simulation& sim, const PlayProgress& progress, 
     } else if (missed && sim.loopsCompleted() > 0) {
         if (ImGui::Button("Try loop again (Q)", button) || riftKey(ImGuiKey_Q)) choice = PlayChoice::RetryLoop;
         ImGui::SetItemTooltip("Back to the start of this loop. Your Echoes stay.");
+    } else if (riftComing && !progress.won) {  // a loop is not left with a rift open or coming
+        if (ImGui::Button("End the loop (Q)", button) || riftKey(ImGuiKey_Q)) choice = PlayChoice::EndRefused;
     } else {
         const bool may = !progress.won && mayEndLoop(sim, progress);
         ImGui::BeginDisabled(!may);

@@ -69,6 +69,8 @@ public:
     // Records a command of the live player. It takes effect on the next step(). If the
     // loop was rewound, the live player's previously recorded later commands are dropped.
     void queue(const Command& command);
+    // Forgets what was queued and not yet taken in, as when a prompt is answered instead.
+    void dropInput() { pending_.clear(); }
 
     // Advances one tick: commands, entities, players. On reaching the end of the loop the
     // live input log becomes an Echo and the simulation is back at tick 0.

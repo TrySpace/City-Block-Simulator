@@ -17,7 +17,7 @@ h2 small,h3 small{font-weight:400;font-size:14px;color:var(--dim);margin-left:10
 #vnote{position:absolute;z-index:30;background:var(--card);border:1px solid var(--dim);border-radius:4px;padding:4px 8px;pointer-events:none}.tip .rows{display:grid;grid-template-columns:auto auto;gap:0 10px;white-space:nowrap}.tip .rows.two{grid-template-columns:auto auto auto auto}.tip b{text-align:right}.tip i{display:inline-block;width:8px;height:8px;border-radius:4px;margin-right:4px}.tip small{color:var(--dim)}
 .dot{position:absolute;width:9px;height:9px;margin:-5.5px;border:2px solid var(--card);border-radius:50%;box-shadow:0 0 0 1px var(--ink);pointer-events:none;z-index:6}
 .plot{position:relative}.cursor{position:absolute;top:8px;bottom:24px;width:1px;background:var(--ink);opacity:.45;pointer-events:none;z-index:5}
-@media (max-width:700px){.grid,.grid.two,.grid.three{grid-template-columns:1fr}body{padding:0 20px}}
+@media (max-width:700px){.grid,.grid.two,.grid.three{grid-template-columns:1fr}body{padding:0 12px 0 44px}}
 #hero .card{display:flex;flex-direction:column}#hero .plot{margin-top:auto}
 .spark{display:block;width:100%;height:26px;margin-top:3px}.spark rect{fill:var(--s1);opacity:.35}.spark rect:last-of-type{opacity:1}
 .card{background:var(--card);border:1px solid var(--grid);border-radius:8px;padding:10px 12px;min-width:0}
@@ -35,27 +35,31 @@ details.card{margin-top:10px}summary{cursor:pointer;font-weight:600}
 .move{display:grid;grid-template-columns:minmax(240px,460px) 1fr 200px;gap:10px;align-items:center;padding:2px 0}
 .track{position:relative;height:12px}.track i{position:absolute;top:0;bottom:0}.track b{position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:var(--dim)}
 
+#strip{position:fixed;left:3px;top:50%;transform:translateY(-50%);z-index:20;display:flex;flex-direction:column;gap:2px;padding:2px;background:var(--card);border:1px solid var(--grid);border-radius:9px}
+#strip a{position:relative;display:flex;padding:5px;border-radius:6px;color:var(--dim)}#strip a:hover{background:var(--grid);color:var(--ink)}#strip a.here{background:var(--s1);color:#fff}
+#strip a:hover::after{content:attr(aria-label);position:absolute;left:100%;top:50%;transform:translateY(-50%);margin-left:8px;white-space:nowrap;font-size:13px;color:var(--ink);background:var(--card);border:1px solid var(--dim);border-radius:4px;padding:2px 8px;pointer-events:none}
+.icon{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}h2 .icon{width:26px;height:26px;vertical-align:-4px;margin-right:10px;color:var(--s1)}
 </style></head><body>
 <h1>Chronography benchmarks</h1><span id="head" class="dim"></span>
 <div id="key"></div>
 <div id="hero" class="grid two"></div>
 <div class="note">Point at a version to see it marked in every graph. Scroll on a graph to zoom its whole section, drag to move, double click to see all versions. Point at a line or a name to pick it out. ◇ is a bookmarked change, colours mean the same everywhere, worst cases are thin dashed lines, red is only the limit and what is over it, no dot means not measured.</div>
-<h2>What moved since the last run</h2><div id="moved" class="card"></div>
-<section id="machines" hidden><h2>ME23 against ME10 <small id="machinesnote"></small></h2><div class="grid" id="machinegrid"></div></section>
-<section><h2>By test <small>1,000 entities · a line per level</small></h2><div class="grid" data-grid="bytest"></div></section>
-<section><h2>By level <small>1,000 entities · a line per test</small></h2>
+<h2 data-icon="moved">What moved since the last run</h2><div id="moved" class="card"></div>
+<section id="machines" hidden><h2 data-icon="machines">ME23 against ME10 <small id="machinesnote"></small></h2><div class="grid" id="machinegrid"></div></section>
+<section><h2 data-icon="test">By test <small>1,000 entities · a line per level</small></h2><div class="grid" data-grid="bytest"></div></section>
+<section><h2 data-icon="level">By level <small>1,000 entities · a line per test</small></h2>
 <h3 class="sub">Slowest tick <small>same vertical scale</small></h3><div class="grid" data-grid="levelworst"></div>
 <h3 class="sub">Total time of each test <small>same vertical scale</small></h3><div class="grid" data-grid="leveltotal"></div></section>
-<section><h2>By entity count <small>what more entities cost · the larger sizes are measured on full runs</small></h2>
+<section><h2 data-icon="count">By entity count <small>what more entities cost · the larger sizes are measured on full runs</small></h2>
 <h3 class="sub">Slowest tick by entity count <small>same vertical scale</small></h3><div class="grid three" data-grid="scale"></div>
 <h3 class="sub">Everything together over the versions, a line per size <small>same vertical scale</small></h3><div class="grid" data-grid="h0"></div>
 <h3 class="sub">Replanning over the versions <small>same vertical scale</small></h3><div class="grid" data-grid="h1"></div>
 <h3 class="sub">One blast over the versions <small>same vertical scale</small></h3><div class="grid" data-grid="h2"></div>
 <h3 class="sub">The window: slow, average and worst frames by map <small>same vertical scale in each row of three</small></h3><div class="grid three" data-grid="winsize"></div>
 <h3 class="sub">Skipping, and headless against a window <small>each its own scale</small></h3><div class="grid" data-grid="modesize"></div></section>
-<section><h2>The viewer window <small>1,000 entities</small></h2><div class="grid" data-grid="viewer"></div></section>
-<section><h2>Everything together, other ways of running it <small>3 days · levels as written · tutorials</small></h2><div class="grid" data-grid="more"></div></section>
-<section><h2>Our work <small>building and testing, not game performance</small></h2><div class="grid" data-grid="work"></div></section>
+<section><h2 data-icon="viewer">The viewer window <small>1,000 entities</small></h2><div class="grid" data-grid="viewer"></div></section>
+<section><h2 data-icon="more">Everything together, other ways of running it <small>3 days · levels as written · tutorials</small></h2><div class="grid" data-grid="more"></div></section>
+<section><h2 data-icon="work">Our work <small>building and testing, not game performance</small></h2><div class="grid" data-grid="work"></div></section>
 <details class="card"><summary>Bookmarks: what changed, by version</summary><div id="marks"></div></details>
 <details class="card"><summary>Latest numbers: every number of the latest run</summary><div id="table"></div></details>
 <details class="card"><summary>Maximums: the biggest sizes that hold</summary><div id="maxes"></div></details>
@@ -71,7 +75,7 @@ const H=window.HISTORY, V=H.versions, last=V[V.length-1];
 const full=[...V].reverse().find(v=>v.rows.some(r=>r[0]==="everything together"))||last;
 const MARKS=window.BOOKMARKS||[];
 const said=(m)=>`${m.v}, ${m.kind}${m.likely?" (likely)":""}: ${m.text}`;
-const NAMES={skip_avg_ms:"average skip (ms)",skip_worst_ms:"longest skip (ms)",worst_ms:"worst tick (ms)",build_ms:"build (ms)",skip_ms:"worst skip (ms)",avg_ms:"average frame (ms)",p99_ms:"99th percentile frame (ms)",frame_worst_ms:"worst frame (ms)",total_ms:"total (ms)",blast_ms:"the blast tick (ms)",last_up_s:"last one up again (s)",tick_worst_ms:"worst tick (ms)",x_realtime:"times faster than real time",memory_mb:"memory (MB)",cpu_avg_core:"CPU average, % of one core",cpu_max_core:"CPU maximum, % of one core",cpu_avg_all:"CPU average, % of the whole CPU",cpu_max_all:"CPU maximum, % of the whole CPU"};
+const NAMES={tick_worst_min_ms:"worst tick, best of three (ms)",tick_worst_max_ms:"worst tick, worst of three (ms)",rewind_avg_ms:"average rewind (ms)",rewind_worst_ms:"longest rewind (ms)",skip_avg_ms:"average skip (ms)",skip_worst_ms:"longest skip (ms)",worst_ms:"worst tick (ms)",build_ms:"build (ms)",skip_ms:"worst skip (ms)",avg_ms:"average frame (ms)",p99_ms:"99th percentile frame (ms)",frame_worst_ms:"worst frame (ms)",total_ms:"total (ms)",blast_ms:"the blast tick (ms)",last_up_s:"last one up again (s)",tick_worst_ms:"worst tick (ms)",x_realtime:"times faster than real time",memory_mb:"memory (MB)",cpu_avg_core:"CPU average, % of one core",cpu_max_core:"CPU maximum, % of one core",cpu_avg_all:"CPU average, % of the whole CPU",cpu_max_all:"CPU maximum, % of the whole CPU"};
 const BUDGET={worst_ms:33.3,avg_ms:16.7,p99_ms:33.3,blast_ms:33.3};
 const NOTE={skip:"Clicking about the timeline after half a minute of play: to the start, on, to the middle, a minute ahead and back. In a window the time is that of the frame the click was made in.",compare:"The same random layout, people and commands, three ways: headless, a window with the map only, a window with the panels. Time is per tick headless and per frame in a window. Memory and CPU are measured at normal speed.",window:"From 0.29 the window draws whole paths from the start of the loop: numbers before that bookmark are not comparable with those after.","everything together":"Twenty Echoes, blasts and skipping at once. This is the run kept since 0.9.",pathfinding:"Ways found one after another, nothing else running. Size is the number of ways.",cascade:"One blast over a day on open ground: everyone reacts, ways are straight lines.","cascade with paths":"The same blast where ways have to be found round things.",replanning:"The first 400 ticks of day 3, when the hurt pick their lives up again.","rocks":"40 rocks dropped where people are, then 30 seconds of everyone finding ways round them. The worst tick should stay well under 33 ms.","rift check":"Saying whether something you did opens a time rift, at worst: the Echo it concerns acts at the very end of the loop. The aim is under 1000 ms.","route cap":"Across the graph: new paths searched a tick (10000 is no limit). 2,000 entities, one large blast, latest run. A low cap keeps the tick short and makes the last one wait."};
 const el=(id)=>document.getElementById(id);
@@ -242,6 +246,7 @@ bytest:[
  graph("Rocks in the way (ms)","40 rocks dropped, then 30 s of going round them.",()=>({unit:" ms",budget:33.3,aspect:"rocks",lines:cross("rocks","1000",TOTALS)})),
  graph("Time rift check (ms)","Does what you did open a rift? Aim: under 1000 ms.",()=>({unit:" ms",budget:1000,aspect:"rift check",lines:cross("rift check","1000",[["loop_1min_ms","1 min loop"],["loop_10min_ms","10 min loop"]])})),
  graph("Skipping in the timeline (ms)","Clicking to another moment of the loop.",()=>({unit:" ms",aspect:"skip",lines:cross("skip","1000",[["skip_worst_ms","longest"],["skip_avg_ms","average"]])})),
+ graph("Rewinding (ms)","Headless, 1,000 entities. Measured from 0.57.",()=>({unit:" ms",aspect:"rewind",lines:[["rewind_worst_ms","longest"],["rewind_avg_ms","average"]].map(([m,n])=>line("headless",n,"rewind","headless","1000",m))})),
  graph("Big bomb: processor use (% of a core)","At normal speed.",()=>({unit:"% of a core",aspect:"big bomb",lines:["headless","map only"].flatMap(w=>[bomb(w,"average","cpu_avg_core"),bomb(w,"maximum","cpu_max_core")])})),
  graph("Big bomb: all back on their feet (s)","Until nobody alive lies where the blast threw them.",()=>({unit:" s",aspect:"big bomb",lines:["headless","map only"].map(w=>bomb(w,"","last_up_s"))})),
  routeCap("worst_ms","Route cap: slowest tick (ms)"),
@@ -516,6 +521,39 @@ el("table").innerHTML=`<table><tr><th>Case</th><th class="n">Value</th><th></th>
   }).join(""):"";
   if(cards){el("machinegrid").innerHTML=cards; el("machines").hidden=false;
     el("machinesnote").textContent=`version ${theirs.v} · headless, 1,000 entities · ME23: ${ours.pc} · ME10: ${theirs.pc} (median of 3 runs)`;}
+}
+// The strip on the left: one icon for each section on the page, to jump to it.
+{
+  const ICONS={top:"M12 20V5M5 12l7-7 7 7",moved:"M8 20V4M4 8l4-4 4 4M16 4v16M12 16l4 4 4-4",
+    machines:"M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4",
+    test:"M9 3h6M10 3v6l-5 10a1.5 1.5 0 0 0 1.4 2h11.2a1.5 1.5 0 0 0 1.4-2L14 9V3M7.5 15h9",
+    level:"M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15",
+    count:"M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3 20c0-3.5 2.5-6 6-6s6 2.5 6 6M16 4.5a3.5 3.5 0 0 1 0 6.5M18 14.5c2 .8 3 2.8 3 5.5",
+    viewer:"M3 4h18v12H3zM8 20h8M12 16v4",more:"M4 11V9a3 3 0 0 1 3-3h13M17 3l3 3-3 3M20 13v2a3 3 0 0 1-3 3H4M7 21l-3-3 3-3",
+    work:"M14 7l3-3 4 4-3 3zM16 9L5 20l-2-2L14 7M11 4l3 3",lists:"M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"};
+  const svg=(name)=>`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
+  const places=[{at:document.querySelector("h1"),icon:"top",name:"Top"},
+    ...[...document.querySelectorAll("h2[data-icon]")].map(h=>({at:h,icon:h.dataset.icon,name:h.firstChild.textContent.trim()})),
+    {at:document.querySelector("details.card"),icon:"lists",name:"Lists: bookmarks, numbers, tables"}];
+  const strip=document.createElement("nav"); strip.id="strip"; document.body.appendChild(strip);
+  for(const p of places){
+    if(p.at.tagName==="H2")p.at.insertAdjacentHTML("afterbegin",svg(p.icon));
+    const a=p.link=document.createElement("a"); a.href="#"; a.setAttribute("aria-label",p.name); a.innerHTML=svg(p.icon); strip.appendChild(a);
+    a.addEventListener("click",(e)=>{e.preventDefault(); picked=p; here();
+      const go=()=>p.icon==="top"?scrollTo({top:0,behavior:"smooth"}):p.at.scrollIntoView({behavior:"smooth"});
+      // Graphs drawn on the way push the target down, so aim once more on arrival.
+      addEventListener("scrollend",go,{once:true}); go();});
+  }
+  // A section near the end cannot reach the top: the one picked stays lit until the person scrolls on.
+  let picked=null;
+  for(const type of ["wheel","touchstart","keydown","mousedown"])addEventListener(type,(e)=>{if(!strip.contains(e.target))picked=null;},{passive:true});
+  const here=()=>{
+    const shown=places.filter(p=>{p.link.hidden=!!p.at.closest("[hidden]"); return !p.link.hidden;});
+    const atEnd=scrollY+innerHeight>=document.documentElement.scrollHeight-2;
+    const current=picked||(atEnd?shown[shown.length-1]:shown.filter(p=>p.at.getBoundingClientRect().top<90).pop()||shown[0]);
+    for(const p of shown)p.link.classList.toggle("here",p===current);
+  };
+  addEventListener("scroll",here,{passive:true}); addEventListener("resize",here); here();
 }
 </script></body></html>
 

@@ -240,6 +240,7 @@ int run(const Options& options) {
     sim::RiftWatch rifts;
     bool readyMade = false;  // a test scenario's world: its blasts are meant to hit what they hit
     std::string riftNote;    // how the last rift ended, until play goes on
+    bool endRefused = false;  // you tried to end a loop with a rift open or coming
     std::vector<Path> echoPaths;  // one per Echo, as shown
     std::vector<Path> echoWalks;  // all of each, made when first needed
     std::optional<std::pair<std::uint32_t, bool>> shownAt;  // the tick and setting echoPaths are for
@@ -293,7 +294,7 @@ int run(const Options& options) {
         list.rows.clear();
         list.stale = true;
         forget();
-        rifts = {};
+        rifts.reset();
         riftNote.clear();
         pickedEvent = -1;
         progress = {};
@@ -584,6 +585,11 @@ int run(const Options& options) {
             // The end of the loop is where a bounce turns, so that the loop is not left.
             if (active.bounce && !simulation->resolving() && simulation->tick() + 1 >= simulation->loopTicks()) {
                 if (againAt == 0) againAt = SDL_GetTicksNS() + (options.frames == 0 ? kAgainNs : 0);
+                owed = 0;
+                break;
+            }
+            // An open rift holds the clock, so that it cannot be stepped past to the loop's end.
+            if (riftOpen()) {
                 owed = 0;
                 break;
             }
@@ -1183,12 +1189,14 @@ int run(const Options& options) {
             usableNow.sprint = !simulation->play() ||
                             static_cast<int>(simulation->loopsCompleted()) + 1 >= simulation->play()->sprintFrom;
             usableNow.body = you(*simulation).body != sim::kNoBody || nearestBody(*simulation).has_value();
-            usableNow.endLoop = simulation->play() && !simulation->resolving() && mayEndLoop(*simulation, progress);
+            usableNow.endLoop = simulation->play() && !simulation->resolving() && mayEndLoop(*simulation, progress) &&
+                                rifts.state().stage == sim::RiftWatch::Stage::Calm;
             usableNow.rewind = rifts.state().stage != sim::RiftWatch::Stage::Calm || simulation->resolving() ||
                             simulation->conflict().tick != 0;
             controlsStrip(view, usableNow, active.swapMouse);
         }
-        const RiftChoice choice = riftNotice(*simulation, rifts.state(), riftNote, view, view.top + ui(50));
+        if (rifts.state().stage == sim::RiftWatch::Stage::Calm) endRefused = false;
+        const RiftChoice choice = riftNotice(*simulation, rifts.state(), riftNote, view, view.top + ui(50), endRefused);
         ImGui::Render();
         ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), renderer);
 
@@ -1276,11 +1284,11 @@ int run(const Options& options) {
         if (active != kept && !ImGui::IsAnyItemActive() && viewer::saveSettings(saved, active)) kept = active;
         if (command) simulation->queue(*command);
         if (choice != RiftChoice::None) {
+            simulation->dropInput();  // keys pressed while the prompt held the clock
             if (choice == RiftChoice::TakeBack) simulation->takeBack(rifts.state().cause);
             if (choice == RiftChoice::GiveUp) simulation->giveUp();
             if (choice == RiftChoice::Undo) simulation->undoMeddling();
             if (choice == RiftChoice::Keep) simulation->keepConflict();
-            if (choice == RiftChoice::Ignore) rifts.dismiss();
             if (choice == RiftChoice::Resolve) {
                 const sim::RiftWatch::State open = rifts.state();
                 if (simulation->startResolving(open.rift, open.cause, open.opened)) {
@@ -1367,7 +1375,18 @@ int run(const Options& options) {
             paused = true;
             owed = 0;
         }
-        if (asked == PlayChoice::EndLoop && !simulation->resolving()) {
+        if (asked == PlayChoice::EndRefused) endRefused = true;
+        bool ending = asked == PlayChoice::EndLoop && !simulation->resolving();
+        // What was queued while paused goes in first: it may open a rift.
+        if (ending && simulation->hasQueuedCommands()) {
+            tick();
+            riftOpen();
+            if (rifts.state().stage != sim::RiftWatch::Stage::Calm) {
+                ending = false;
+                endRefused = true;
+            }
+        }
+        if (ending) {
             // Stand still, and let the rest of the loop happen: what you did becomes an Echo.
             endLoopHere(step, tick);
             forgetLater();

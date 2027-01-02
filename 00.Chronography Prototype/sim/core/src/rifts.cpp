@@ -238,17 +238,7 @@ const RiftWatch::State& RiftWatch::update(const Simulation& sim) {
     if (actions == 0 || sim.loopsCompleted() != loop_) {
         reset();
         loop_ = sim.loopsCompleted();
-        if (actions == 0) {
-            // A rift left unresolved in an earlier loop comes round again, with nothing of
-            // yours in this one to take back.
-            if (dismissed_ == loop_) return state_;
-            for (const Rift& rift : sim.rifts()) {
-                if (rift.tick > now) continue;
-                state_ = {Stage::Open, rift, rift.tick, now, true};
-                break;
-            }
-            return state_;
-        }
+        if (actions == 0) return state_;
     }
     if (actions != actions_ || latest != latest_) {
         const std::vector<Rift> coming = sim.foresee();

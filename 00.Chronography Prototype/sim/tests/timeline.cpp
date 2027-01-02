@@ -36,7 +36,9 @@ using sim::Simulation;
 using sim::Vec3i;
 
 // Rules broken by the rules of play as they are now. Add a line only for a bug not yet fixed.
-const std::set<std::string> kKnown = {};
+const std::set<std::string> kKnown = {
+    "walk-rift-noticed",  // an Echo going another way only because of where you stand is not noticed
+};
 
 const std::map<std::string, const char*> kRules = {
     {"past-untouched", "what came before a change is as it was"},
@@ -51,6 +53,8 @@ const std::map<std::string, const char*> kRules = {
     {"record-not-ahead", "right after resolving, your own record ends at now"},
     {"no-false-conflict", "a blast that touches nobody gives no conflict"},
     {"rift-reported", "a rift that has happened and is not resolved is reported"},
+    {"no-carry-over", "a loop is not left with a rift open or coming"},
+    {"walk-rift-noticed", "a rift is noticed also when only your walking (a plate, a door) caused it"},
     {"rift-notice-rewind", "a rift notice goes when you rewind to before it opened"},
 };
 
@@ -213,7 +217,16 @@ private:
         const RiftWatch::State& state = watch_.update(s_);
         if (counting && !was && state.stage == RiftWatch::Stage::Open) ++reached.open;
         if (s_.resolving()) return;
+        const auto& mine = s_.liveTrack().commands;
+        const bool acted = std::any_of(mine.begin(), mine.end(), [&](const Command& c) {
+            return c.tick <= s_.tick() && c.touchesWorld();
+        });
         for (const sim::Rift& rift : s_.rifts()) {
+            if (rift.tick <= s_.tick() && !acted) {
+                fail("walk-rift-noticed", "rift of Echo " + std::to_string(rift.track + 1) + " at " + at(rift.tick) +
+                                          ", loop " + std::to_string(s_.loopsCompleted() + 1));
+                continue;
+            }
             if (rift.tick <= s_.tick() && state.stage != RiftWatch::Stage::Open) {
                 fail("rift-reported", "rift of Echo " + std::to_string(rift.track + 1) + " at " + at(rift.tick) +
                                           " not reported at " + at(s_.tick()) + ", loop " +
@@ -228,8 +241,10 @@ private:
         sim::Resolution before;
         if (was) before = *s_.resolving();
         const std::size_t echoes = s_.echoTracks().size();
+        const bool rifted = watch_.state().stage != RiftWatch::Stage::Calm;
         s_.step();
         if (s_.loopsCompleted() != loop) {
+            if (rifted && !was) fail("no-carry-over", "loop " + std::to_string(loop + 1) + " left with a rift");
             newLoop();
         } else if (was && !s_.resolving()) {  // out of time
             gaveUp(before);
@@ -378,8 +393,9 @@ private:
         look();
     }
 
+    // Refused, as in the viewer, while a rift is open or coming.
     void endLoop() {
-        if (s_.resolving()) return;
+        if (s_.resolving() || watch_.state().stage != RiftWatch::Stage::Calm) return;
         const std::uint32_t loop = s_.loopsCompleted();
         s_.queue(Command::move(0, 0));
         s_.queue(Command::endLoop());
@@ -497,7 +513,7 @@ std::vector<std::pair<const char*, std::vector<Action>>> scripted() {
         {"resolve, then give up", {{Op::Script, 10}, {Op::GiveUp}, {Op::Rewind, 50}}},
         {"resolve, out of time", {{Op::Script, 10}, {Op::GoTo, 100, 240}, {Op::Walk, 4, 1800}}},
         {"open rift, rewind", {{Op::Script, 9}, {Op::Forward, 500}, {Op::Rewind, 200}}},
-        {"rift left into the next loop", {{Op::Script, 9}, {Op::EndLoop}, {Op::Forward, 1700}}},
+        {"end the loop with a rift coming", {{Op::Script, 9}, {Op::EndLoop}, {Op::Forward, 1700}}},
         {"solve, then a far blast", {{Op::Script, 12}, {Op::Blast}}},
         {"block put, rewind, choose otherwise", {{Op::Script, 8}, {Op::Rewind, 60}, {Op::Walk, 1, 100}}},
     };
