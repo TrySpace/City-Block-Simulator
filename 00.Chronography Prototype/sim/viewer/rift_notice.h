@@ -147,11 +147,15 @@ RiftChoice riftNotice(const sim::Simulation& sim, const sim::RiftWatch::State& s
     beginRiftWindow(middle, top);
     const std::string action = blocked ? "Echo " + std::to_string(rift.track + 1)
                                        : echoAction(sim, sim.echoTracks()[rift.track].commands[rift.command], rift.track);
-    const char* outcome = blocked                               ? "cannot walk the way it did"
+    const char* outcome = blocked && state.walked               ? "goes another way than it did"
+                          : blocked                             ? "cannot walk the way it did"
                           : rift.why == sim::RiftWhy::NotDone ? "can no longer happen"
                                                                 : "comes out differently";
     RiftChoice choice = RiftChoice::None;
-    if (state.stage == sim::RiftWatch::Stage::Open) {
+    if (state.stage == sim::RiftWatch::Stage::Open && state.walked) {  // nothing to redo: only back
+        ImGui::TextColored({1, 0.45f, 0.4f, 1}, "TIME RIFT");
+        ImGui::Text("%s %s (at %.1f s), because of where you went.", action.c_str(), outcome, secondsOf(rift.tick));
+    } else if (state.stage == sim::RiftWatch::Stage::Open) {
         ImGui::TextColored({1, 0.45f, 0.4f, 1}, "TIME RIFT");
         ImGui::Text("%s %s (at %.1f s).", action.c_str(), outcome, secondsOf(rift.tick));
         if (ImGui::Button("Resolve it (Enter)") || riftKey(ImGuiKey_Enter)) choice = RiftChoice::Resolve;
@@ -165,7 +169,8 @@ RiftChoice riftNotice(const sim::Simulation& sim, const sim::RiftWatch::State& s
     if (ImGui::Button("Take it back (Backspace)") || riftKey(ImGuiKey_Backspace)) choice = RiftChoice::TakeBack;
     ImGui::SetItemTooltip("Goes back to just before what you did at %.1f s.", secondsOf(state.cause));
     if (endRefused) {
-        ImGui::TextUnformatted(state.stage == sim::RiftWatch::Stage::Open
+        ImGui::TextUnformatted(state.walked ? "Take it back before ending the loop."
+                               : state.stage == sim::RiftWatch::Stage::Open
                                    ? "Resolve it or take it back before ending the loop."
                                    : "Take it back, or resolve it once it opens, before ending the loop.");
     }

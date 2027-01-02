@@ -1285,7 +1285,10 @@ int run(const Options& options) {
         if (command) simulation->queue(*command);
         if (choice != RiftChoice::None) {
             simulation->dropInput();  // keys pressed while the prompt held the clock
+            const bool steppedBack = choice == RiftChoice::TakeBack && rifts.state().walked;
             if (choice == RiftChoice::TakeBack) simulation->takeBack(rifts.state().cause);
+            // Taking back a step: stand there, rather than walk on into it again.
+            if (steppedBack) simulation->queue(sim::Command::move(0, 0));
             if (choice == RiftChoice::GiveUp) simulation->giveUp();
             if (choice == RiftChoice::Undo) simulation->undoMeddling();
             if (choice == RiftChoice::Keep) simulation->keepConflict();
@@ -1302,7 +1305,7 @@ int run(const Options& options) {
             owed = 0;
             // As the Echo the keys speak at once; back as yourself, only a change of them may
             // overwrite the recording.
-            if (simulation->resolving()) sentMove.reset();
+            if (simulation->resolving() || steppedBack) sentMove.reset();
             else sentMove = move;
             sentStep = step;
         }
@@ -1385,6 +1388,14 @@ int run(const Options& options) {
                 ending = false;
                 endRefused = true;
             }
+        }
+        // Standing there would still change an Echo: play on instead, to stop where it does.
+        if (ending && (active.timeRifts || (simulation->play() && simulation->play()->mend)) &&
+            simulation->endingWouldRift()) {
+            ending = false;
+            simulation->queue(sim::Command::move(0, 0, step));
+            sentMove = std::pair{0, 0};
+            paused = false;
         }
         if (ending) {
             // Stand still, and let the rest of the loop happen: what you did becomes an Echo.

@@ -92,6 +92,11 @@ public:
     std::span<const Rift> rifts() const { return rifts_; }
     // Those that would, up to the last thing any Echo does, if the live player did nothing more.
     std::vector<Rift> foresee() const;
+    // The tick of the live player's doing or step that brought a rift about: stopping just before
+    // it avoids the rift. 0 if nothing of theirs in this loop did.
+    std::uint32_t causeOf(const Rift& rift) const;
+    // Whether standing still for the rest of the loop would still bring about a rift.
+    bool endingWouldRift() const;
     // Drops what the live player did from `from` on and goes back to just before it.
     void takeBack(std::uint32_t from);
 

@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "autoplay.h"
+#include "autoplay.h"
 #include "inspect.h"
 #include "pick.h"
 #include "reshape.h"
@@ -1185,6 +1186,21 @@ void tutorialsCanBeFinished() {
     CHECK(walkTo(three, 34, 14));
     three.queue(sim::Command::putDown());
     CHECK(three.playState().carrier == sim::kNobody);
+
+    // Walking into the covered plate yourself is no rift for the Echo that then records it.
+    sim::Simulation bumps = open("Tutorial 3");
+    CHECK(walkTo(bumps, 34, 14));
+    endLoop(bumps);
+    CHECK(walkTo(bumps, 13, 27));
+    bumps.queue(sim::Command::pickUp());
+    bumps.step();
+    CHECK(walkTo(bumps, 10, 28));
+    bumps.queue(sim::Command::putDown());
+    bumps.step();
+    CHECK(walkTo(bumps, 10, 24) && !walkTo(bumps, 10, 28));
+    endLoop(bumps);
+    while (bumps.tick() + 1 < bumps.loopTicks()) bumps.step();
+    CHECK(bumps.rifts().empty());
 }
 
 // Killing the one whose body a recording walks through a staff door with is a conflict at the
@@ -1245,6 +1261,112 @@ void aBlastIntoARecordingIsAConflict() {
     s.queue(sim::Command::explode(s.positions()[0].x, s.positions()[0].y, 3'000));
     while (s.tick() < 600) s.step();
     CHECK(!s.rifts().empty() && s.rifts().front().why == sim::RiftWhy::Blocked && s.conflict().tick == 0);
+}
+
+// Where you walk or stand can change an Echo, as a plate opening a door for it does: a rift, to be
+// taken back to just before the step. Standing where it changes nothing is not.
+void walkingCanOpenARift() {
+    const std::string level = R"({"name": "Step", "size": 40, "seed": 5, "start": [10, 20], "button": "Step",
+      "daySeconds": 30, "play": {"doors": [{"id": "door", "plates": ["plate"]}]},
+      "things": [{"type": "chamberfloor", "at": [20, 20], "box": [40, 40]},
+        {"type": "chamberwall", "line": [[20, 0], [20, 17]], "width": 0.6},
+        {"type": "chamberwall", "line": [[20, 23], [20, 40]], "width": 0.6},
+        {"type": "labdoor", "line": [[20, 17], [20, 23]], "width": 0.8, "id": "door", "name": "Door"},
+        {"type": "plate", "at": [10, 28], "box": [2, 2], "id": "plate", "name": "P"}],
+      "people": [], "creatures": [], "objects": [], "events": []})";
+    std::string error;
+    const auto types = sim::Taxonomy::withLevels(*sim::Taxonomy::builtin(), {level}, error);
+    CHECK(error.empty());
+    sim::SimConfig config;
+    config.map = static_cast<std::uint32_t>(types->maps().size());
+    config.mapSizeMetres = 40;
+    config.entityCount = 1;
+    config.loopSeconds = 30;
+    config.startX = 10'000;
+    config.startY = 20'000;
+    sim::Simulation s(config, types);
+    s.queue(sim::Command::move(1, 0));  // into the shut door, and it keeps pushing
+    while (s.loopsCompleted() == 0) s.step();
+
+    sim::RiftWatch watch;
+    const auto play = [&](std::uint32_t to) {
+        while (s.tick() < to && watch.update(s).stage != sim::RiftWatch::Stage::Open) s.step();
+    };
+    // Away from the plate: nothing.
+    s.queue(sim::Command::move(-1, 0));
+    play(60);
+    s.queue(sim::Command::move(0, 0));
+    play(600);
+    CHECK(watch.state().stage == sim::RiftWatch::Stage::Calm && s.rifts().empty() && !s.endingWouldRift());
+
+    // Onto the plate: the door opens and the Echo walks through.
+    s.takeBack(1);
+    watch.reset();
+    s.queue(sim::Command::move(0, 1));
+    play(60);
+    s.queue(sim::Command::move(0, 0));
+    s.step();
+    CHECK(s.endingWouldRift());
+    play(600);
+    CHECK(watch.state().stage == sim::RiftWatch::Stage::Open && watch.state().walked);
+    CHECK(watch.state().rift.why == sim::RiftWhy::Blocked && s.tick() < 600);
+    const std::uint32_t cause = watch.state().cause;
+    CHECK(cause > 1 && cause < 60);
+    s.takeBack(cause);
+    s.queue(sim::Command::move(0, 0));
+    watch.reset();
+    CHECK(s.tick() + 1 == cause);
+    play(600);
+    CHECK(s.tick() == 600 && s.rifts().empty() && !s.endingWouldRift());
+}
+
+// Each tutorial's own solution still gets to the end, and the only rift on the way is the one the
+// third is about.
+void tutorialsRaiseNoOtherRifts() {
+    std::vector<std::filesystem::path> files;
+    for (const auto& entry : std::filesystem::directory_iterator(LEVELS_DIR)) files.push_back(entry.path());
+    std::sort(files.begin(), files.end());
+    std::vector<std::string> texts;
+    for (const auto& file : files) {
+        std::ifstream in(file, std::ios::binary);
+        texts.emplace_back(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    std::string error;
+    const auto types = sim::Taxonomy::withLevels(*sim::Taxonomy::builtin(), texts, error);
+    for (const std::string button : {"Tutorial 1", "Tutorial 2", "Tutorial 3"}) {
+        std::uint32_t map = 1;
+        while (map < types->maps().size() && types->maps()[map - 1].button != button) ++map;
+        const sim::MapData& level = types->maps()[map - 1];
+        sim::SimConfig config;
+        config.map = map;
+        config.mapSizeMetres = level.sizeMetres;
+        config.entityCount = level.entities;
+        config.loopSeconds = level.daySeconds;
+        config.startX = level.start->x;
+        config.startY = level.start->y;
+        sim::Simulation s(config, types);
+        viewer::Autoplay autoplay;
+        autoplay.on = true;
+        sim::RiftWatch watch;
+        int rifts = 0, walked = 0;
+        bool open = false;
+        for (int n = 0; n < 20'000 && !s.playState().completed; ++n) {
+            const auto next = autoplay.drive(s);
+            if (next == viewer::Autoplay::Next::Done) break;
+            if (next == viewer::Autoplay::Next::EndLoop) viewer::endLoop(s, 0, [&] { s.step(); });
+            s.step();
+            if (s.resolving()) {
+                if (const auto back = s.tryReturn()) {
+                    while (s.tick() < *back) s.step();
+                }
+            }
+            const bool now = watch.update(s).stage == sim::RiftWatch::Stage::Open;
+            if (now && !open) ++rifts, walked += watch.state().walked;
+            open = now;
+        }
+        CHECK(s.playState().completed);
+        CHECK(rifts == (button == "Tutorial 3" ? 1 : 0) && walked == 0);
+    }
 }
 
 // The cabin has heights: birds off the ground, and whoever is in the cellar under it.
@@ -2036,6 +2158,8 @@ int main() {
     obstaclesWork();
     possessionWorks();
     tutorialsCanBeFinished();
+    walkingCanOpenARift();
+    tutorialsRaiseNoOtherRifts();
     cabinHasHeights();
     aBlastIntoARecordingIsAConflict();
     rewindingChangesNothing();

@@ -73,6 +73,40 @@ std::vector<Rift> Simulation::foresee() const {
     return std::move(ahead.rifts_);
 }
 
+std::uint32_t Simulation::causeOf(const Rift& rift) const {
+    if (resolution_ || rift.tick == 0 || rift.tick > tick_) return 0;
+    // Plays it again on a copy, standing still from `from`, and says whether the rift is gone.
+    const auto avoids = [&](std::uint32_t from) {
+        Simulation copy = *this;
+        copy.forecasting_ = true;
+        copy.pending_.clear();
+        copy.takeBack(from);
+        copy.queue(Command::move(0, 0));
+        while (copy.tick_ < rift.tick) copy.step();
+        return std::none_of(copy.rifts_.begin(), copy.rifts_.end(), [&](const Rift& r) {
+            return r.track == rift.track && r.command == rift.command;
+        });
+    };
+    if (!avoids(1)) return 0;
+    std::uint32_t low = 1, high = std::min(rift.tick + 1, loopTicks_);  // low avoids it, high does not
+    while (high - low > 1) {
+        const std::uint32_t middle = low + (high - low) / 2;
+        (avoids(middle) ? low : high) = middle;
+    }
+    return low;
+}
+
+bool Simulation::endingWouldRift() const {
+    if (resolution_) return false;
+    Simulation ahead = *this;
+    ahead.forecasting_ = true;
+    ahead.pending_.clear();
+    ahead.queue(Command::move(0, 0));
+    while (ahead.tick_ < loopTicks_) ahead.step();
+    // Only one that something of yours brought about: there is nothing to do about the others.
+    return std::any_of(ahead.rifts_.begin(), ahead.rifts_.end(), [&](const Rift& r) { return ahead.causeOf(r) != 0; });
+}
+
 void Simulation::takeBack(std::uint32_t from) {
     if (from == 0 || from > loopTicks_ || resolution_) return;
     auto& log = live_.commands;
@@ -195,8 +229,10 @@ std::optional<std::uint32_t> Simulation::tryReturn() {
 
     const std::uint32_t back = r.back, mismatches = mismatches_;
     echoes_[r.track] = std::move(revised);
-    // While you were away the present you stood waiting: what was noted of that after the tick
-    // you go back to is no part of your record.
+    // Your record ends where you go back to. What was noted while the present you stood waiting,
+    // and anything recorded later and then rewound past, is no part of it.
+    while (!live_.commands.empty() && live_.commands.back().tick > back) live_.commands.pop_back();
+    while (!live_.results.empty() && live_.results.back().command >= live_.commands.size()) live_.results.pop_back();
     const std::size_t noted = back > 0 ? (back - 1) / kWalkSample : 0;
     live_.walked.resize(std::min(live_.walked.size(), noted));
     resolution_.reset();
@@ -224,8 +260,12 @@ const RiftWatch::State& RiftWatch::update(const Simulation& sim) {
         return state_;
     }
     const std::uint32_t now = sim.tick();
-    // Gone back to before it opened: it is still to come, and the clock is free.
-    if (state_.stage == Stage::Open && now < state_.opened) state_.stage = Stage::Coming;
+    // Gone back to before it opened: it is still to come, and the clock is free. What only your
+    // walking did is not foreseen: it is gone until it happens again.
+    if (state_.stage == Stage::Open && now < state_.opened) {
+        if (state_.walked) state_ = {};
+        else state_.stage = Stage::Coming;
+    }
     std::size_t actions = 0;
     std::uint32_t latest = 0;
     CommandType kind = CommandType::Move;
@@ -235,18 +275,17 @@ const RiftWatch::State& RiftWatch::update(const Simulation& sim) {
         latest = c.tick;
         kind = c.type;
     }
-    if (actions == 0 || sim.loopsCompleted() != loop_) {
+    if (sim.loopsCompleted() != loop_) {
         reset();
         loop_ = sim.loopsCompleted();
-        if (actions == 0) return state_;
     }
     if (actions != actions_ || latest != latest_) {
-        const std::vector<Rift> coming = sim.foresee();
+        const std::vector<Rift> coming = actions == 0 ? std::vector<Rift>{} : sim.foresee();
         const bool fresh = std::any_of(coming.begin(), coming.end(), [&](const Rift& r) {
             return std::find(seen_.begin(), seen_.end(), r) == seen_.end();
         });
         if (coming.empty()) {
-            state_ = {};
+            if (!state_.walked) state_ = {};
         } else {
             if (state_.stage == Stage::Calm) state_.cause = latest;
             // A hold and a rock can be undone again; a blast cannot.
@@ -263,12 +302,24 @@ const RiftWatch::State& RiftWatch::update(const Simulation& sim) {
         actions_ = actions;
         latest_ = latest;
     }
-    // What has taken effect is a rift, whatever the forecast said.
+    // What has taken effect is a rift, whatever the forecast said, and also where only your
+    // walking or standing somewhere did it.
     for (const Rift& rift : sim.rifts()) {
         if (rift.tick > now) continue;
-        if (state_.stage == Stage::Calm) state_.cause = latest;
-        if (state_.stage != Stage::Open) state_.opened = now;
-        state_.stage = Stage::Open;
+        if (state_.stage != Stage::Open) {
+            if (notMine_ == rift) continue;
+            std::uint32_t cause = sim.causeOf(rift);
+            if (cause == 0) cause = state_.stage == Stage::Coming ? state_.cause : latest;
+            if (cause == 0) {  // nothing of yours in this loop did it
+                notMine_ = rift;
+                continue;
+            }
+            state_.cause = cause;
+            state_.walked = std::none_of(sim.liveTrack().commands.begin(), sim.liveTrack().commands.end(),
+                                         [&](const Command& c) { return c.tick == cause && c.touchesWorld(); });
+            state_.opened = now;
+            state_.stage = Stage::Open;
+        }
         state_.rift = rift;
         break;
     }

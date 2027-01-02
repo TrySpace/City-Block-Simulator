@@ -208,7 +208,8 @@ Resolving (`Simulation::startResolving`, `tryReturn`, `giveUp`):
 - A redone action is still held to what the first one came to, so results do not drift by 2 m each time.
 - A further rift opens in the same way once the first is resolved, the earliest first.
 - Only the broken part is replaced: from where you rejoin its way, the Echo does what it did, when it did.
-- A loop is not left with a rift open or coming: ending it is refused (take it back or resolve it first), and an open rift holds the clock, so none carries into the next loop. Running out of time while resolving gives up. Not covered: an Echo that goes another way only because of where you stand (a plate opens a door for it) is not noticed, as rifts are looked for after actions only (`walk-rift-noticed` in `sim_timeline`).
+- A loop is not left with a rift open or coming: ending it is refused (take it back or resolve it first), and an open rift holds the clock, so none carries into the next loop. Running out of time while resolving gives up.
+- A rift from only where you walk or stand (a plate opens a door for an Echo) stops the clock when the Echo goes another way, and can only be taken back: to just before the step (`Simulation::causeOf`, by playing copies that stand still). Ending a loop that would bring one about plays on to it instead. Not covered: one that nothing of yours in this loop brought about, as after rewinding past what an Echo was redone around (`uncaused-rift-noticed` in `sim_timeline`).
 - What can be resolved is limited by what can be done: someone a blast killed cannot be held again, so that rift can only be given up.
 - While you are the Echo, your present self is drawn in a bubble of its own.
 
