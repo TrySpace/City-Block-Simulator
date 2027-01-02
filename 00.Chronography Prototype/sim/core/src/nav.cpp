@@ -39,9 +39,12 @@ Nav::Nav(const MapData& map, const Taxonomy& types) {
     cell_ = std::max(500, edge / 300);
     side_ = (edge + cell_ - 1) / cell_;
     floors_ = map.floors();
+    lowest_ = map.lowest();
     layer_ = static_cast<std::size_t>(side_) * side_;
     cost_.assign(layer_ * floors_, 0);
-    std::fill(cost_.begin(), cost_.begin() + static_cast<std::ptrdiff_t>(layer_), kOpen);
+    // The ground is open unless something is in the way; other floors only where something is.
+    const auto ground = cost_.begin() + static_cast<std::ptrdiff_t>(layer_ * static_cast<std::size_t>(-lowest_));
+    std::fill(ground, ground + static_cast<std::ptrdiff_t>(layer_), kOpen);
 
     // Gives every cell of a floor whose centre passes the test a price.
     const auto cover = [&](int floor, Vec3i low, Vec3i high, std::uint8_t price, const auto& inside) {
@@ -49,7 +52,7 @@ Nav::Nav(const MapData& map, const Taxonomy& types) {
         const int y0 = std::max(0, low.y / cell_), y1 = std::min(side_ - 1, high.y / cell_);
         for (int y = y0; y <= y1; ++y) {
             for (int x = x0; x <= x1; ++x) {
-                const auto i = floor * layer_ + static_cast<std::size_t>(y) * side_ + x;
+                const auto i = (floor - lowest_) * layer_ + static_cast<std::size_t>(y) * side_ + x;
                 if (inside(centreOf(i))) cost_[i] = price;
             }
         }
@@ -71,18 +74,24 @@ Nav::Nav(const MapData& map, const Taxonomy& types) {
     // Footpaths, then roads, then whatever is solid, then the bridges across it, then the
     // inside of buildings that can be entered.
     const auto lay = [&](const MapThing& thing, std::int32_t margin, std::uint8_t price) {
+        const int floor = thing.level;
         if (thing.shape == Shape::Box) {
-            rectangle(0, thing.at, thing.half.x + margin, thing.half.y + margin, price);
+            rectangle(floor, thing.at, thing.half.x + margin, thing.half.y + margin, price);
         } else if (thing.shape == Shape::Circle) {
             const std::int32_t r = thing.radius + margin;
-            cover(0, {thing.at.x - r, thing.at.y - r, 0}, {thing.at.x + r, thing.at.y + r, 0}, price,
+            cover(floor, {thing.at.x - r, thing.at.y - r, 0}, {thing.at.x + r, thing.at.y + r, 0}, price,
                   [&](const Vec3i& p) { return distance(p, thing.at) <= r; });
         } else {
             for (std::size_t s = 1; s < thing.points.size(); ++s) {
-                segment(0, thing.points[s - 1], thing.points[s], thing.radius + margin, price);
+                segment(floor, thing.points[s - 1], thing.points[s], thing.radius + margin, price);
             }
         }
     };
+    // Upstairs and in a cellar there is floor where something walkable is written.
+    for (const MapThing& thing : map.things) {
+        const TypeInfo& type = types[thing.type];
+        if (thing.level != 0 && thing.floors == 0 && !type.solid && !type.climb) lay(thing, 0, kOpen);
+    }
     enum class Pass { Footways, Roads, Solid, Bridges };
     for (const Pass pass : {Pass::Footways, Pass::Roads, Pass::Solid, Pass::Bridges}) {
         for (const MapThing& thing : map.things) {
@@ -116,7 +125,7 @@ Nav::Nav(const MapData& map, const Taxonomy& types) {
     up_.assign(cost_.size(), kNone);
     down_.assign(cost_.size(), kNone);
     for (const MapThing& thing : map.things) {
-        if (!types[thing.type].climb || thing.points.size() < 2 || thing.level + 1 >= floors_) continue;
+        if (!types[thing.type].climb || thing.points.size() < 2 || thing.level + 1 >= lowest_ + floors_) continue;
         const Vec3i a{thing.points.front().x, thing.points.front().y, thing.level * kFloorHeight};
         const Vec3i b{thing.points.back().x, thing.points.back().y, (thing.level + 1) * kFloorHeight};
         const std::size_t low = indexOf(a), high = indexOf(b);
@@ -128,7 +137,7 @@ Nav::Nav(const MapData& map, const Taxonomy& types) {
 
 std::size_t Nav::indexOf(const Vec3i& p) const {
     const int x = std::clamp(p.x / cell_, 0, side_ - 1), y = std::clamp(p.y / cell_, 0, side_ - 1);
-    const int floor = std::clamp(floorOf(p), 0, floors_ - 1);
+    const int floor = std::clamp(floorOf(p) - lowest_, 0, floors_ - 1);
     return floor * layer_ + static_cast<std::size_t>(y) * side_ + x;
 }
 
@@ -137,7 +146,7 @@ Vec3i Nav::centreOf(std::size_t index) const {
     const auto flat = index % layer_;
     const int x = static_cast<int>(flat % side_), y = static_cast<int>(flat / side_);
     // The last cells may reach over the edge of the map.
-    return {std::min(edge_, x * cell_ + cell_ / 2), std::min(edge_, y * cell_ + cell_ / 2), floor * kFloorHeight};
+    return {std::min(edge_, x * cell_ + cell_ / 2), std::min(edge_, y * cell_ + cell_ / 2), (floor + lowest_) * kFloorHeight};
 }
 
 template <typename Visit>

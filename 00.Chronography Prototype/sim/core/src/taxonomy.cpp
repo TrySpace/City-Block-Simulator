@@ -71,7 +71,10 @@ bool readCast(const json& file, const Taxonomy& types, MapData& map, std::string
             const std::string type = entry.at("type").get<std::string>();
             member.type = types.find(type);
             if (member.type == kNoType || !types[member.type].simulated) return fail("no type \"" + type + "\"");
-            if (entry.contains("at")) member.at = point(entry.at("at"));
+            if (entry.contains("at")) {
+                member.at = point(entry.at("at"));
+                member.at->z = std::clamp(entry.value("level", 0), -int{kMaxBelow}, kMaxFloors - 2) * kFloorHeight;
+            }
             if (!place(entry, "home", member.home) || !place(entry, "work", member.work) ||
                 !place(entry, "school", member.school)) {
                 return false;
@@ -174,7 +177,7 @@ bool Taxonomy::addMap(std::string_view text, std::string& error, bool hashed) {
             thing.name = entry.value("name", std::string());
             thing.id = entry.value("id", std::string());
             thing.floors = static_cast<std::uint8_t>(std::min(entry.value("floors", 0u), std::uint32_t{kMaxFloors}));
-            thing.level = static_cast<std::uint8_t>(std::min(entry.value("level", 0u), std::uint32_t{kMaxFloors - 2}));
+            thing.level = static_cast<std::int8_t>(std::clamp(entry.value("level", 0), -int{kMaxBelow}, kMaxFloors - 2));
             if (entry.contains("line")) {
                 thing.shape = Shape::Line;
                 for (const json& pair : entry.at("line")) thing.points.push_back(point(pair));
@@ -194,6 +197,10 @@ bool Taxonomy::addMap(std::string_view text, std::string& error, bool hashed) {
                     thing.half = {size.x / 2, size.y / 2, 0};
                 }
             }
+            // Its height goes with it, to places, rooms and whoever is put there.
+            const std::int32_t height = thing.level * kFloorHeight;
+            thing.at.z = height;
+            for (Vec3i& p : thing.points) p.z = height;
             map.things.push_back(std::move(thing));
         }
         if (file.contains("start")) map.start = point(file.at("start"));

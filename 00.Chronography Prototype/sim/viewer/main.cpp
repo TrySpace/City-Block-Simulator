@@ -405,7 +405,8 @@ int run(const Options& options) {
         }
         gMap = monitorScale();
         const int floors = simulation->map() ? simulation->map()->floors() : 1;
-        viewFloor = std::clamp(viewFloor, 0, floors - 1);
+        const int lowest = simulation->map() ? simulation->map()->lowest() : 0;
+        viewFloor = std::clamp(viewFloor, lowest, lowest + floors - 1);
         const auto fit = [&] {
             MapView fitted = MapView::fit(static_cast<float>(width), static_cast<float>(height),
                                           simulation->config().mapSizeMetres, camera);
@@ -426,7 +427,8 @@ int run(const Options& options) {
             ImGui::SetItemTooltip("Keeps your player in the middle. The wheel still zooms; dragging the map lets go.");
             if (floors > 1) {
                 ImGui::SetNextItemWidth(ui(160));
-                ImGui::SliderInt("##level", &viewFloor, 0, floors - 1, "Floor %d");
+                ImGui::SliderInt("##level", &viewFloor, lowest, lowest + floors - 1,
+                                 viewFloor < 0 ? "Cellar %d" : viewFloor == 0 ? "Ground floor" : "Floor %d");
                 ImGui::SetItemTooltip("Which floor to look at. Page Up and Page Down.");
             }
             ImGui::End();
@@ -452,7 +454,7 @@ int run(const Options& options) {
             camera.x = static_cast<float>(p.x) / mapMm;
             camera.y = static_cast<float>(p.y) / mapMm;
             camera.clamp();
-            if (floors > 1) viewFloor = std::clamp(sim::floorOf(p), 0, floors - 1);
+            if (floors > 1) viewFloor = std::clamp(sim::floorOf(p), lowest, lowest + floors - 1);
             view = fit();
         }
         followed = follow && selected;
@@ -464,7 +466,7 @@ int run(const Options& options) {
             camera.x = static_cast<float>(p.x) / (mapMetres * 1000);
             camera.y = static_cast<float>(p.y) / (mapMetres * 1000);
             camera.clamp();
-            if (floors > 1) viewFloor = std::clamp(sim::floorOf(p), 0, floors - 1);
+            if (floors > 1) viewFloor = std::clamp(sim::floorOf(p), lowest, lowest + floors - 1);
             view = fit();
         }
         followedPlayer = followPlayer;
@@ -479,7 +481,7 @@ int run(const Options& options) {
         const auto under = [&](float x, float y) {
             return viewer::pickables(*simulation, view.toMap(x, y),
                                      toMm(mapPx(static_cast<float>(active.dotRadiusPixels)) * growthOf(view.pixelsPerMillimetre) + mapPx(5)),
-                                     view.floors > 1 ? view.floor : -1);
+                                     view.floors > 1 ? view.floor : viewer::kAllFloors);
         };
         // A click follows what moves and inspects the rest; clicking the same spot again goes
         // down through what lies there. Bare ground closes what is inspected, and no more.

@@ -23,7 +23,8 @@ struct MapThing {
     std::vector<Vec3i> points;  // line
     std::uint32_t residents = 0;  // homes: how many people live here, relative to other homes
     std::uint8_t floors = 0;  // a building that can be entered, with this many floors
-    std::uint8_t level = 0;   // stairs and lifts: the floor the first point is on
+    // The floor it is on, below the ground if negative; stairs and lifts: that of the first point.
+    std::int8_t level = 0;
     std::string name;         // a given name (of a company); made up if empty
     std::string id;           // what a level's people and events call it by
 };
@@ -57,11 +58,15 @@ struct LevelEvent {
 
 inline constexpr std::int32_t kFloorHeight = 3'000;  // mm
 inline constexpr std::uint8_t kMaxFloors = 6;
+inline constexpr std::uint8_t kMaxBelow = 2;  // floors below the ground
 inline constexpr std::int32_t kWall = 400;       // thickness of an enterable building's walls, mm
 inline constexpr std::int32_t kDoorWidth = 2'400;  // gaps in the middle of its north and south walls
 
-// The floor a height is on.
-constexpr int floorOf(const Vec3i& p) { return (p.z + kFloorHeight / 2) / kFloorHeight; }
+// The floor a height is on: 0 the ground, negative below it.
+constexpr int floorOf(const Vec3i& p) {
+    const int up = p.z + kFloorHeight / 2;
+    return up >= 0 ? up / kFloorHeight : -((kFloorHeight - 1 - up) / kFloorHeight);
+}
 
 struct MapData {
     std::string name;
@@ -80,10 +85,15 @@ struct MapData {
     bool evening() const { return clockStart >= 15 * 60; }
     std::uint64_t seed = 1;  // of a level: what is not written out is drawn from this, not from the world's
 
-    int floors() const {  // how many there are to look at
-        int most = 1;
-        for (const MapThing& thing : things) most = std::max<int>(most, thing.floors);
-        return most;
+    int lowest() const {  // 0, or how far it goes below the ground
+        int least = 0;
+        for (const MapThing& thing : things) least = std::min<int>(least, thing.level);
+        return least;
+    }
+    int floors() const {  // how many there are to look at, from the lowest up
+        int top = 0;
+        for (const MapThing& thing : things) top = std::max({top, thing.floors - 1, static_cast<int>(thing.level)});
+        return top - lowest() + 1;
     }
 };
 

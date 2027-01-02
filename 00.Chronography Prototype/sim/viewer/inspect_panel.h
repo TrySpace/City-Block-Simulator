@@ -455,7 +455,8 @@ void siteProfile(const sim::Simulation& sim, const Inspect& look, SiteRegulars& 
             if (!sim.types()[sim.entities()[i].type].living) continue;
             const sim::Vec3i p = sim.positions()[i];
             const bool inside = thing ? viewer::distanceToThing(*thing, p) <= 2'000 &&
-                                            (thing->floors ? sim::floorOf(p) < thing->floors : sim::floorOf(p) == 0)
+                                            (thing->floors ? sim::floorOf(p) >= 0 && sim::floorOf(p) < thing->floors
+                                                          : sim::floorOf(p) == thing->level)
                                       : sim::distance(centre, p) <= viewer::kAtPlace;
             if (inside) here.push_back(i);
         }

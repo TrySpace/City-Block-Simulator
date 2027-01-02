@@ -100,6 +100,7 @@ A level is a map file in `sim/data/levels/` that also writes out who is there an
 - Events: `crash` (who: a car), `gas` and `poisoning` (where), `collapse` and `badNews` (who). The Events switch turns them off.
 - Times are shares of the loop (0 to 1), so a level works at any loop length, but a trip takes at most a fixed share of the loop, and a short loop makes people hurry.
 - What is not written (walking speeds, how animals wander) follows from the file's `seed`. The viewer's seed and entity count do not apply.
+- A level can have floors above and below the ground: a thing, creature or object with `level` is on that floor (-1 a cellar, at most 2 down). Upstairs and in a cellar there is floor only where rooms are written; `stairs` join one floor to the next, and people walk to rooms on any floor. The floor slider shows one floor at a time. The cabin has a cellar, a ground floor and an upstairs.
 - A level with a mistake is left out, with the reason in the Session note.
 - A session saved in a level is refused once the level has changed, because the world it makes differs.
 - The tests check that every level loads, that every event has someone in it, and that an untouched loop is the same tick for tick after seeking back and over further loops.

@@ -419,10 +419,14 @@ void drawThings(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, 
     static ThickLines lines;
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
     // The ground in layers (landscape, water, surfaces), then what stands on it.
-    for (int layer = 0; layer < 4; ++layer) {
+    // What is upstairs or in a cellar shows only on its own floor, and there over everything.
+    for (int pass = 0; pass < 8; ++pass) {
+        const int layer = pass % 4;
         for (const sim::MapThing& thing : sim.map()->things) {
             const sim::TypeInfo& type = types[thing.type];
             if (layer != type.layer) continue;
+            const bool apart = thing.level != 0 && thing.floors == 0 && !type.climb;
+            if (apart ? pass < 4 || thing.level != view.floor : pass >= 4) continue;
             const bool ground = type.layer < 3 && type.role == sim::Role::None;
             SDL_Color colour = colourOf(type);
             const bool building = type.role != sim::Role::None;
@@ -435,8 +439,8 @@ void drawThings(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, 
             // Seen from an upper floor, the rest of the world is further down.
             const bool stairs = type.climb;
             const bool here = stairs          ? thing.level == view.floor || thing.level + 1 == view.floor
-                              : thing.floors  ? view.floor < thing.floors
-                                              : view.floor == 0;
+                              : thing.floors  ? view.floor >= 0 && view.floor < thing.floors
+                                              : view.floor == thing.level;
             if (stairs) colour.a = 230;
             if (thing.floors) colour.a = 50;
             if (!here) colour.a = static_cast<Uint8>(colour.a / 3);

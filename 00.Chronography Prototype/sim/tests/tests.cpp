@@ -530,12 +530,21 @@ void levelsWork() {
             sim::Vec3i here = from;
             bool open = true;
             for (const sim::Vec3i& next : nav.path(from, place.position)) {
-                open = open && nav.clear(here, next);
+                // A change of floor is a flight of stairs: a few metres across, not a jump.
+                const bool stairs = sim::floorOf(here) != sim::floorOf(next);
+                open = open && (stairs ? sim::distance({here.x, here.y, 0}, {next.x, next.y, 0}) < 8'000
+                                       : nav.clear(here, next));
                 here = next;
             }
             if (!open) std::printf("  walled in: from %d,%d to %d,%d\n", from.x, from.y, place.position.x, place.position.y);
             CHECK(open);
         }
+        // Every floor of a level, cellars too, has somewhere to be, and the ways lead there.
+        std::vector<int> found(static_cast<std::size_t>(level.floors()), 0);
+        for (const sim::Place& place : s.places()) {
+            ++found[static_cast<std::size_t>(sim::floorOf(place.position) - level.lowest())];
+        }
+        for (const int places : found) CHECK(places > 0);
         CHECK(s.config().seed == level.seed);
         CHECK(s.incidents().size() == static_cast<std::size_t>(std::count_if(level.events.begin(), level.events.end(),
                                                                      [](const sim::LevelEvent& e) { return e.day == 0; })));

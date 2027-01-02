@@ -137,15 +137,15 @@ void Simulation::layOut() {
             const std::int32_t reach = 1'200;
             const std::int32_t rx = thing.shape == Shape::Box ? thing.half.x : thing.radius;
             const std::int32_t ry = thing.shape == Shape::Box ? thing.half.y : thing.radius;
-            const Vec3i sides[4] = {{thing.at.x, thing.at.y + ry + reach, 0}, {thing.at.x + rx + reach, thing.at.y, 0},
-                                    {thing.at.x, thing.at.y - ry - reach, 0}, {thing.at.x - rx - reach, thing.at.y, 0}};
+            const Vec3i sides[4] = {{thing.at.x, thing.at.y + ry + reach, thing.at.z}, {thing.at.x + rx + reach, thing.at.y, thing.at.z},
+                                    {thing.at.x, thing.at.y - ry - reach, thing.at.z}, {thing.at.x - rx - reach, thing.at.y, thing.at.z}};
             std::int64_t best = INT64_MAX;
             for (const Vec3i& side : sides) {
                 if (side.x < 0 || side.y < 0 || side.x > edge || side.y > edge || nav_->blocked(side)) continue;
-                std::int64_t score = distance(side, {middle, middle, 0});
+                std::int64_t score = distance(side, {middle, middle, side.z});
                 for (const std::int32_t out : {0, 2'000, 4'000}) {
                     const Vec3i probe{side.x + (side.x > thing.at.x) * out - (side.x < thing.at.x) * out,
-                                      side.y + (side.y > thing.at.y) * out - (side.y < thing.at.y) * out, 0};
+                                      side.y + (side.y > thing.at.y) * out - (side.y < thing.at.y) * out, side.z};
                     if (nav_->paved(probe)) {
                         score -= 10'000'000 - out;
                         break;

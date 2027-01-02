@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "pick.h"
 #include "sim/map.h"
 #include "sim/routes.h"
 #include "sim/simulation.h"
@@ -322,7 +323,7 @@ inline std::vector<Pickable> pickables(const sim::Simulation& sim, const sim::Ve
     std::vector<Found> entities, sites;
     const auto positions = sim.positions();
     for (std::size_t i = 0; i < positions.size(); ++i) {
-        if (floor >= 0 && sim::floorOf(positions[i]) != floor) continue;
+        if (floor != kAllFloors && sim::floorOf(positions[i]) != floor) continue;
         const std::int64_t away = sim::distance({at.x, at.y, 0}, {positions[i].x, positions[i].y, 0});
         if (away <= reach) entities.push_back({{true, static_cast<int>(i)}, away});
     }
@@ -333,10 +334,10 @@ inline std::vector<Pickable> pickables(const sim::Simulation& sim, const sim::Ve
             continue;
         }
         const sim::MapThing& thing = sim.map()->things[static_cast<std::size_t>(s)];
-        if (floor >= 0) {
+        if (floor != kAllFloors) {
             const bool climb = sim.types()[thing.type].climb;
             const bool here = climb ? thing.level == floor || thing.level + 1 == floor
-                                    : thing.floors ? floor < thing.floors : floor == 0;
+                                    : thing.floors ? floor >= 0 && floor < thing.floors : floor == thing.level;
             if (!here) continue;
         }
         const std::int64_t away = distanceToThing(thing, at);

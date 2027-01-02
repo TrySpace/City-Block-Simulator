@@ -26,4 +26,5 @@ window.BOOKMARKS = [
   { v: "0.38", kind: "changed drawing", aspect: "window", text: "Faded paths are one picture faded as a whole, so that crossing lines no longer add up over a selection." },
   { v: "0.38", kind: "noise", aspect: "everything together", scenario: "level c", text: "Level C with a crowd shows 39.6 ms in this run: a single slow tick. Three reruns gave 2.7 to 3.0 ms." },
   { v: "0.39", kind: "refactoring", text: "The viewer split into parts by subject. It draws the same pixels as before." },
+  { v: "0.40", kind: "new feature", text: "Floors below the ground and above it in a level; the cabin has a cellar and an upstairs." },
 ];
