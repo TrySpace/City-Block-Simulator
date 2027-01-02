@@ -2,7 +2,7 @@
 # Targets: sim_core (library), sim_settings (JSON settings), sim_tests, sim_bench, sim_viewer.
 cmake_minimum_required(VERSION 3.28)
 # One version per build handed over (see IMPLEMENTATION.md). Raise it before making the next one.
-project(chronography_sim VERSION 0.36 LANGUAGES C CXX)
+project(chronography_sim VERSION 0.37 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -53,7 +53,7 @@ target_link_libraries(sim_core PRIVATE nlohmann_json::nlohmann_json)
 target_compile_options(sim_core PRIVATE ${SIM_WARNINGS})
 
 # Settings and crash marker, shared by the viewer and the tests.
-add_library(sim_settings STATIC viewer/settings.cpp viewer/session.cpp)
+add_library(sim_settings STATIC viewer/settings.cpp viewer/session.cpp viewer/measure.cpp)
 target_include_directories(sim_settings PUBLIC viewer)
 target_link_libraries(sim_settings PUBLIC sim_core PRIVATE nlohmann_json::nlohmann_json)
 target_compile_options(sim_settings PRIVATE ${SIM_WARNINGS})

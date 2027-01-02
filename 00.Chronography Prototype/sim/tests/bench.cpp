@@ -15,6 +15,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #if defined(_WIN32)
@@ -23,8 +24,11 @@
 #include <psapi.h>
 #endif
 
+#include "demo.h"
+#include "measure.h"
 #include "reshape.h"
 #include "session.h"
+#include "settings.h"
 #include "sim/nav.h"
 #include "sim/random.h"
 #include "sim/simulation.h"
@@ -312,13 +316,7 @@ void benchRouteCap(const char* scenario, sim::SimConfig config, std::shared_ptr<
         std::uint32_t last = 0;
         for (std::uint32_t t = 1; t <= 600; ++t) {
             worst = std::max(worst, timed([&] { s.step(); }));
-            for (const sim::Entity& e : s.entities()) {
-                if (e.state == sim::EntityState::Knocked && e.condition != sim::Condition::Dead &&
-                    !sim::isObject(e.kind)) {
-                    last = t;
-                    break;
-                }
-            }
+            if (viewer::anyoneDown(s)) last = t;
         }
         data("route cap", scenario, cap, "worst_ms", worst);
         data("route cap", scenario, cap, "last_up_s", static_cast<double>(last) / sim::kTicksPerSecond);
@@ -384,6 +382,71 @@ void soak() {
         }
     }
     std::printf("growth over the last 180 rounds: %.1f MB\n", memoryMb() - start);
+}
+
+// The same world and the same commands as the viewer's benchmark window, with no window: every
+// tick as fast as it goes for the times, then at 30 a second for what the CPU is asked for.
+void headless(const std::filesystem::path& settings, const char* scenario) {
+    const sim::SimConfig config = viewer::loadSettings(settings).sim;
+    constexpr int kTicks = 600;  // as many as the viewer's frames, one tick each
+    double total = 0, worst = 0;
+    {
+        sim::Simulation s(config);
+        for (int t = 0; t < kTicks; ++t) {
+            viewer::demoCommands(s);
+            const double took = timed([&] { s.step(); });
+            total += took;
+            worst = std::max(worst, took);
+        }
+    }
+    sim::Simulation s(config);
+    viewer::CpuMeter cpu;
+    auto due = Clock::now();
+    for (int t = 0; t < kTicks; ++t) {
+        viewer::demoCommands(s);
+        s.step();
+        cpu.sample();
+        due += std::chrono::microseconds(1'000'000 / sim::kTicksPerSecond);
+        std::this_thread::sleep_until(due);
+    }
+    const auto put = [&](const char* metric, double value) {
+        data("compare", "headless", config.entityCount, metric, value);
+    };
+    std::printf("headless on %s, %u entities\n", scenario, config.entityCount);
+    put("avg_ms", total / kTicks);
+    put("worst_ms", worst);
+    put("x_realtime", 1000.0 * kTicks / sim::kTicksPerSecond / total);
+    put("memory_mb", viewer::peakMemoryMb());
+    put("cpu_avg_core", cpu.average());
+    put("cpu_max_core", cpu.maximum());
+    put("cpu_avg_all", cpu.average() / viewer::processors());
+    put("cpu_max_all", cpu.maximum() / viewer::processors());
+}
+
+// One blast over nearly everything, at normal speed: the worst tick, the CPU asked for, and
+// how long until nobody lies where it threw them.
+void bigBomb(const std::filesystem::path& settings) {
+    sim::Simulation s(viewer::loadSettings(settings).sim);
+    viewer::CpuMeter cpu;
+    double worst = 0;
+    std::uint32_t blast = 0, last = 0;
+    auto due = Clock::now();
+    for (std::uint32_t t = 1; t <= 900; ++t) {  // 30 s, the blast after 5
+        viewer::bigBombCommands(s);
+        if (s.hasQueuedCommands()) blast = t;
+        worst = std::max(worst, timed([&] { s.step(); }));
+        if (blast != 0 && viewer::anyoneDown(s)) last = t;
+        cpu.sample();
+        due += std::chrono::microseconds(1'000'000 / sim::kTicksPerSecond);
+        std::this_thread::sleep_until(due);
+    }
+    const auto put = [&](const char* metric, double value) {
+        data("big bomb", "headless", s.config().entityCount, metric, value);
+    };
+    put("tick_worst_ms", worst);
+    put("cpu_avg_core", cpu.average());
+    put("cpu_max_core", cpu.maximum());
+    put("last_up_s", last > blast ? static_cast<double>(last - blast) / sim::kTicksPerSecond : 0);
 }
 
 }  // namespace
@@ -455,6 +518,15 @@ int main(int argc, char** argv) {
             holds = stress(size, map) && holds;
         }
         return holds ? 0 : 1;
+    }
+    // --headless <settings.json>: what the viewer would run from that file, without the window.
+    if (argc == 3 && std::string_view(argv[1]) == "--headless") {
+        headless(argv[2], "the map in the settings");
+        return 0;
+    }
+    if (argc == 3 && std::string_view(argv[1]) == "--big-bomb") {
+        bigBomb(argv[2]);
+        return 0;
     }
     // --suite <levels folder>: pathfinding, cascades and replanning, each on its own.
     if (argc == 3 && std::string_view(argv[1]) == "--suite") {

@@ -20,4 +20,6 @@ window.BOOKMARKS = [
   { v: "0.36", kind: "refactoring", text: "Reactions written once and shared; behaviour and records in files of their own. Same results tick for tick." },
   { v: "0.36", kind: "new feature", text: "The cap on paths searched a tick is a world setting (12), and benchmarked over a range." },
   { v: "0.36", kind: "noise", aspect: "route cap", text: "Obstacle course at a cap of 12 shows 33 ms in this run: a single slow tick. Three reruns gave 7 to 8 ms." },
+  { v: "0.37", kind: "changed benchmark", aspect: "window", text: "The window runs show only the map now, without the side panels: frame times are lower from here and not comparable with before. The panels are timed in the comparison with headless." },
+  { v: "0.37", kind: "new feature", text: "Headless compared with a window, with CPU use and memory." },
 ];

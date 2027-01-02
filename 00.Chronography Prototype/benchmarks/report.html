@@ -3,19 +3,24 @@
 <style>
 :root{--bg:#fcfcfb;--card:#fff;--ink:#0b0b0b;--dim:#52514e;--grid:#e4e3df;--s1:#2a78d6;--s2:#eb6834;--s3:#1baf7a;--bad:#d03b3b;--good:#006300}
 @media (prefers-color-scheme:dark){:root{--bg:#1a1a19;--card:#222221;--ink:#fff;--dim:#c3c2b7;--grid:#3a3a37;--s1:#3987e5;--s2:#d95926;--s3:#199e70;--bad:#e66767;--good:#0ca30c}}
-body{background:var(--bg);color:var(--ink);font:14px/1.45 "Segoe UI",sans-serif;margin:24px auto;max-width:1180px;padding:0 20px}
-h1{font-size:22px;margin:0}h2{font-size:16px;margin:28px 0 8px}.dim{color:var(--dim)}
+body{background:var(--bg);color:var(--ink);font:17px/1.5 "Segoe UI",sans-serif;margin:24px auto;max-width:1180px;padding:0 20px}
+h1{font-size:28px;margin:0}h2{font-size:24px;margin:36px 0 10px}h3{font-size:20px;margin:22px 0 4px}
+.card>b,.title{font-size:18px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px}
+.tile .value{font-size:34px;font-weight:600;line-height:1.2;margin:4px 0}.dim{color:var(--dim)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:12px}
 .card{background:var(--card);border:1px solid var(--grid);border-radius:8px;padding:10px 12px}
 table{border-collapse:collapse;width:100%}td,th{padding:3px 8px;border-bottom:1px solid var(--grid);text-align:left}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .bad{color:var(--bad)}.good{color:var(--good)}summary{cursor:pointer;color:var(--dim);margin:8px 0}
 .move{display:grid;grid-template-columns:minmax(260px,420px) 1fr 190px;gap:10px;align-items:center;padding:2px 0}
 .track{position:relative;height:12px}.track i{position:absolute;top:0;bottom:0}.track b{position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:var(--dim)}
-svg text{fill:var(--dim);font-size:11px}.key span{display:inline-block;margin-right:12px}.key i{display:inline-block;width:10px;height:10px;border-radius:5px;margin-right:4px}
+svg text{fill:var(--dim);font-size:12.5px}.key span{display:inline-block;margin-right:12px}.key i{display:inline-block;width:10px;height:10px;border-radius:5px;margin-right:4px}
 #tip{max-width:340px;white-space:pre-wrap!important;position:fixed;pointer-events:none;background:var(--card);border:1px solid var(--dim);border-radius:6px;padding:4px 8px;display:none;white-space:pre}
 </style></head><body>
 <h1>Chronography benchmarks</h1><div id="head" class="dim"></div>
-<div class="dim">Graphs first, the ones that have changed most at the top. Then what moved since the last run, the bookmarks, every number, and the maximums.</div>
+<div class="dim">The headless sim's key numbers, then the graphs (the ones that have changed most first), what moved since the last run, the bookmarks, every number, and the maximums.</div>
+<div id="bomb"></div>
+<div id="key"></div>
 <div id="charts"></div>
 <h2>What moved since the last run</h2><div id="moved" class="card"></div>
 <h2>Bookmarks</h2><div class="card"><div class="dim">The numbered marks in the graphs: what changed there. Kept in bookmarks.js.</div><div id="marks"></div></div>
@@ -29,12 +34,15 @@ svg text{fill:var(--dim);font-size:11px}.key span{display:inline-block;margin-ri
 const H=window.HISTORY, V=H.versions, last=V[V.length-1];
 const MARKS=(window.BOOKMARKS||[]).map((m,i)=>({...m,n:i+1}));
 const said=(m)=>`${m.n}. ${m.v}, ${m.kind}${m.likely?" (likely)":""}: ${m.text}`;
-const NAMES={worst_ms:"worst tick (ms)",build_ms:"build (ms)",skip_ms:"worst skip (ms)",avg_ms:"average frame (ms)",p99_ms:"99th percentile frame (ms)",frame_worst_ms:"worst frame (ms)",total_ms:"total (ms)",blast_ms:"the blast tick (ms)",last_up_s:"last one up again (s)"};
+const NAMES={worst_ms:"worst tick (ms)",build_ms:"build (ms)",skip_ms:"worst skip (ms)",avg_ms:"average frame (ms)",p99_ms:"99th percentile frame (ms)",frame_worst_ms:"worst frame (ms)",total_ms:"total (ms)",blast_ms:"the blast tick (ms)",last_up_s:"last one up again (s)",tick_worst_ms:"worst tick (ms)",x_realtime:"times faster than real time",memory_mb:"memory (MB)",cpu_avg_core:"CPU average, % of one core",cpu_max_core:"CPU maximum, % of one core",cpu_avg_all:"CPU average, % of the whole CPU",cpu_max_all:"CPU maximum, % of the whole CPU"};
 const BUDGET={worst_ms:33.3,avg_ms:16.7,p99_ms:33.3,blast_ms:33.3};
-const NOTE={window:"From 0.29 the window draws whole paths from the start of the loop: numbers before that bookmark are not comparable with those after.","everything together":"Twenty Echoes, blasts and skipping at once. This is the run kept since 0.9.",pathfinding:"Ways found one after another, nothing else running. Size is the number of ways.",cascade:"One blast over a day on open ground: everyone reacts, ways are straight lines.","cascade with paths":"The same blast where ways have to be found round things.",replanning:"The first 400 ticks of day 3, when the hurt pick their lives up again.","route cap":"Across the graph: new paths searched a tick (10000 is no limit). 2,000 entities, one large blast, latest run. A low cap keeps the tick short and makes the last one wait."};
+const NOTE={compare:"The same random layout, people and commands, three ways: headless, a window with the map only, a window with the panels. Time is per tick headless and per frame in a window. Memory and CPU are measured at normal speed.",window:"From 0.29 the window draws whole paths from the start of the loop: numbers before that bookmark are not comparable with those after.","everything together":"Twenty Echoes, blasts and skipping at once. This is the run kept since 0.9.",pathfinding:"Ways found one after another, nothing else running. Size is the number of ways.",cascade:"One blast over a day on open ground: everyone reacts, ways are straight lines.","cascade with paths":"The same blast where ways have to be found round things.",replanning:"The first 400 ticks of day 3, when the hurt pick their lives up again.","route cap":"Across the graph: new paths searched a tick (10000 is no limit). 2,000 entities, one large blast, latest run. A low cap keeps the tick short and makes the last one wait."};
 const el=(id)=>document.getElementById(id);
 const key=(r)=>r.slice(0,4).join("|");
-const unit=(metric)=>metric.endsWith("_s")?" s":" ms";
+const unit=(metric)=>metric.endsWith("_s")?" s":metric.endsWith("_mb")?" MB":metric.startsWith("cpu_")?"%":metric==="x_realtime"?" times":" ms";
+// For all but this, less is better.
+const better=(metric,d)=>metric==="x_realtime"?d>0:d<0;
+const TITLE={compare:"headless against a window",window:"frames in a window"};
 const index=V.map(v=>new Map(v.rows.map(r=>[key(r),r])));
 const label=(r)=>`${r[0]}, ${r[1]}${r[2]?", "+r[2]:""}: ${NAMES[r[3]]||r[3]}`;
 const fmt=(x)=>x>=100?Math.round(x).toString():x.toFixed(x>=10?1:2);
@@ -47,7 +55,7 @@ el("head").innerHTML=`Latest: <b>${last.v}</b>, ${last.date}, ${last.pc}. ${V.le
   for(const r of last.rows){const k=r[0]+"|"+r[1];if(!groups.has(k))groups.set(k,[]);groups.get(k).push(r);}
   let rows="";
   for(const [k,list] of groups){
-    const [aspect,scenario]=k.split("|"); if(aspect==="pathfinding"||aspect==="route cap")continue;
+    const [aspect,scenario]=k.split("|"); if(aspect==="pathfinding"||aspect==="route cap"||aspect==="compare"||aspect==="big bomb")continue;
     const sizes=uniq(list.map(r=>r[2])).filter(s=>s!=="").map(Number).sort((a,b)=>a-b); if(!sizes.length)continue;
     const held=sizes.filter(s=>list.filter(r=>+r[2]===s).every(r=>r[5]));
     const main=aspect==="window"?"p99_ms":"worst_ms", top=held.length?held[held.length-1]:sizes[0];
@@ -65,9 +73,9 @@ el("head").innerHTML=`Latest: <b>${last.v}</b>, ${last.date}, ${last.pc}. ${V.le
   }
   const big=moves.filter(m=>Math.abs(m.d)>=15).sort((a,b)=>Math.abs(b.d)-Math.abs(a.d)).slice(0,20);
   const scale=Math.max(1,...big.map(m=>Math.abs(m.d)));
-  el("moved").innerHTML=`<div class="dim">Changes of 15% or more, of numbers of 1 ms and up. Smaller ones are mostly noise, and single worst values jump about. ${moves.length-big.length} of ${moves.length} cases are not listed. Right and red: slower. Left and blue: faster.</div>`+(big.length?big.map(m=>{
+  el("moved").innerHTML=`<div class="dim">Changes of 15% or more, of numbers of 1 ms and up. Smaller ones are mostly noise, and single worst values jump about. ${moves.length-big.length} of ${moves.length} cases are not listed. Right: the number went up; left: down. Blue: better; red: worse.</div>`+(big.length?big.map(m=>{
     const w=Math.abs(m.d)/scale*50;
-    return `<div class="move"><span>${label(m.r)}</span><span class="track"><b></b><i style="${m.d>0?"left:50%;border-radius:0 4px 4px 0;background:var(--bad)":"right:50%;border-radius:4px 0 0 4px;background:var(--s1)"};width:${w}%"></i></span><span class="${m.d>0?"bad":""}">${m.d>0?"▲ +":"▼ "}${Math.round(m.d)}%  (${fmt(m.was)} → ${fmt(m.r[4])})</span></div>`;}).join(""):"<p>Nothing moved that much.</p>");
+    return `<div class="move"><span>${label(m.r)}</span><span class="track"><b></b><i style="${m.d>0?"left:50%;border-radius:0 4px 4px 0":"right:50%;border-radius:4px 0 0 4px"};background:var(${better(m.r[3],m.d)?"--s1":"--bad"});width:${w}%"></i></span><span class="${better(m.r[3],m.d)?"":"bad"}">${m.d>0?"▲ +":"▼ "}${Math.round(m.d)}%  (${fmt(m.was)} → ${fmt(m.r[4])})</span></div>`;}).join(""):"<p>Nothing moved that much.</p>");
 }
 // Trends: one small chart per scenario, a line per size.
 const all=V.flatMap(v=>v.rows);
@@ -138,8 +146,48 @@ function capChart(scenario,metric){
     }
     cases.sort((a,b)=>b.score-a.score);
     return{aspect,score:cases.length?cases[0].score:0,cards:cases.map(c=>chart(c.scenario,aspect,c.metric))};
-  }).filter(g=>g.cards.length).sort((a,b)=>b.score-a.score);
-  el("charts").innerHTML=sections.map(g=>`<h2>${g.aspect}</h2><div class="dim">${NOTE[g.aspect]||""}</div><div class="grid" style="margin-top:8px">${g.cards.slice(0,SHOWN).join("")}</div>`+(g.cards.length>SHOWN?`<details><summary>${g.cards.length-SHOWN} more, which changed less</summary><div class="grid">${g.cards.slice(SHOWN).join("")}</div></details>`:"")).join("");
+  }).filter(g=>g.cards.length&&g.aspect!=="compare"&&g.aspect!=="big bomb").sort((a,b)=>b.score-a.score);
+  const show=(g)=>`<h3>${TITLE[g.aspect]||g.aspect}</h3><div class="dim">${NOTE[g.aspect]||""}</div><div class="grid" style="margin-top:8px">${g.cards.slice(0,SHOWN).join("")}</div>`+(g.cards.length>SHOWN?`<details><summary>${g.cards.length-SHOWN} more, which changed less</summary><div class="grid">${g.cards.slice(SHOWN).join("")}</div></details>`:"");
+  el("charts").innerHTML=[["Headless",sections.filter(g=>g.aspect!=="window"&&g.aspect!=="compare")],["With window",sections.filter(g=>g.aspect==="window")]]
+    .map(([name,list])=>`<h2>${name}</h2>`+list.map(show).join("")).join("");
+}
+// The big blast on top: one fixed case, run by run.
+{
+  const rows=last.rows.filter(r=>r[0]==="big bomb");
+  const METRICS=["tick_worst_ms","frame_worst_ms","cpu_avg_core","cpu_max_core","last_up_s"];
+  const cards=METRICS.flatMap(m=>["headless","map only"].filter(s=>rows.some(r=>r[1]===s&&r[3]===m)).map(s=>chart(s,"big bomb",m)));
+  el("bomb").innerHTML=rows.length?`<h2>Big bomb: 1,000 entities at normal speed</h2><div class="dim">One blast over nearly the whole map after 5 s, on the same random layout every run. Headless, and in a window with the map only. "Last one up" is the time until nobody still alive lies where the blast threw them.</div><div class="grid" style="margin-top:8px">${cards.join("")}</div>`:"";
+}
+// The headless sim first: what a run without a window is good for, and how the window compares.
+{
+  const value=(v,aspect,scenario,size,metric)=>{const r=v.rows.find(q=>q[0]===aspect&&q[1]===scenario&&(size===null||q[2]===size)&&q[3]===metric);return r?r[4]:null;};
+  const headless=(v,metric,size="1000")=>value(v,"compare","headless",size,metric);
+  // The change since the last run that has the same number.
+  const since=(get,metric)=>{
+    const now=get(last); if(now===null)return "";
+    for(let i=V.length-2;i>=0;i--){const was=get(V[i]); if(was!==null&&was>0){const d=(now-was)/was*100;
+      return Math.abs(d)<0.5?`<span class="dim">as in ${V[i].v}</span>`:`<span class="${better(metric,d)?"good":"bad"}">${d>0?"▲ +":"▼ "}${Math.round(d)}%</span> <span class="dim">since ${V[i].v}</span>`;}}
+    return '<span class="dim">first run that measures it</span>';
+  };
+  const tile=(title,value,note,change)=>`<div class="card tile"><div class="title">${title}</div><div class="value">${value}</div><div class="dim">${note}</div><div>${change}</div></div>`;
+  const number=(title,metric,show,note)=>{const now=headless(last,metric); return now===null?"":tile(title,show(now),note(now),since(v=>headless(v,metric),metric));};
+  const core=(r)=>r[3]==="worst_ms"&&["everything together","cascade","cascade with paths","replanning","compare"].includes(r[0])&&(r[0]!=="compare"||r[1]==="headless");
+  const slowest=(v)=>v.rows.filter(core).reduce((a,r)=>!a||r[4]>a[4]?r:a,null);
+  const held=(v)=>{const sizes=uniq(v.rows.filter(core).map(r=>+r[2]||0)).filter(Boolean).sort((a,b)=>a-b);
+    return sizes.filter(n=>v.rows.filter(r=>core(r)&&+r[2]===n&&r[1]==="open ground").every(r=>r[4]<=33.3)&&v.rows.some(r=>core(r)&&+r[2]===n&&r[1]==="open ground")).pop()||null;};
+  const slow=slowest(last), most=held(last);
+  const tiles=[
+    number("Worst tick, 1,000","worst_ms",x=>fmt(x)+" ms",x=>`of a budget of 33.3 ms: ${Math.round(x/33.3*100)}% used. Average ${fmt(headless(last,"avg_ms"))} ms.`),
+    number("Faster than real time, 1,000","x_realtime",x=>Math.round(x).toLocaleString()+"×",()=>"running as fast as it goes"),
+    number("CPU at normal speed, 1,000","cpu_avg_core",x=>fmt(x)+"% of a core",()=>`${fmt(headless(last,"cpu_avg_all"))}% of the whole CPU. Maximum ${fmt(headless(last,"cpu_max_core"))}% of a core.`),
+    number("Memory, 1,000","memory_mb",x=>fmt(x)+" MB",()=>"the whole process, at its largest"),
+    slow?tile("Slowest headless test",fmt(slow[4])+" ms",`worst tick: ${slow[0]}, ${slow[1]}${slow[2]?", "+slow[2]:""}`,since(v=>{const r=slowest(v);return r?r[4]:null;},"worst_ms")):"",
+    most?tile("Largest that holds, open ground",most.toLocaleString(),"entities, of the sizes tried",""):"",
+  ].join("");
+  const MODES=["headless","map only","with panels"], SIZES=uniq(last.rows.filter(r=>r[0]==="compare").map(r=>r[2])).sort((a,b)=>a-b);
+  const columns=[["avg_ms","Average (ms)"],["worst_ms","Worst (ms)"],["x_realtime","Faster than real time"],["cpu_avg_core","CPU avg, % core"],["cpu_max_core","CPU max, % core"],["cpu_avg_all","CPU avg, % all"],["cpu_max_all","CPU max, % all"],["memory_mb","Memory (MB)"]];
+  const rows=SIZES.map(size=>MODES.map(mode=>`<tr><td>${Number(size).toLocaleString()}</td><td>${mode}</td>${columns.map(([m])=>{const x=value(last,"compare",mode,size,m);return `<td class="n">${x===null?"":fmt(x)}</td>`;}).join("")}</tr>`).join("")).join("");
+  el("key").innerHTML=tiles?`<h2>Headless: the key numbers</h2><div class="tiles">${tiles}</div><h3>Headless against a window</h3><div class="dim">${NOTE.compare}</div><div class="card" style="margin-top:8px;overflow-x:auto"><table style="font-size:15px"><tr><th>Entities</th><th>How</th>${columns.map(([,t])=>`<th class="n">${t}</th>`).join("")}</tr>${rows}</table></div>`:"";
 }
 document.addEventListener("mousemove",(e)=>{const t=e.target.dataset&&e.target.dataset.tip,b=el("tip");b.style.display=t?"block":"none";if(t){b.textContent=t;b.style.left=Math.min(e.clientX+12,innerWidth-360)+"px";b.style.top=e.clientY+12+"px";}});
 el("marks").innerHTML=MARKS.map(m=>`<div>${said(m)}</div>`).join("");

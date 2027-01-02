@@ -26,7 +26,7 @@ foreach ($line in Get-Content (Join-Path $root 'BENCHMARKS.md') -Encoding UTF8) 
                 value = [double]::Parse($value, $invariant); holds = $ok })
     }
     if ($line -match '^data;([^;]+);([^;]+);(\d+);([^;]+);([\d.]+)') {
-        $limit = $Matches[4] -ne 'worst_ms' -or $Matches[1] -eq 'pathfinding' -or $Matches[1] -eq 'route cap' -or [double]::Parse($Matches[5], $invariant) -le 33.3
+        $limit = $Matches[4] -ne 'worst_ms' -or $Matches[1] -eq 'pathfinding' -or $Matches[1] -eq 'route cap' -or $Matches[1] -eq 'compare' -or [double]::Parse($Matches[5], $invariant) -le 33.3
         Add-Row $Matches[1] $Matches[2] $Matches[3] $Matches[4] $Matches[5] $limit
     }
     elseif ($line -match '^core (\d+)(?:, (.+?))?: (.*)$') {

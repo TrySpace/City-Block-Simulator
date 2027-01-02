@@ -11,7 +11,10 @@
 //   --frames <n>           quit after n frames and print frame timings
 //   --screenshot <file>    with --frames: save the last frame as a BMP
 //   --select <index>       start with this entity selected
-//   --demo 1               feed a fixed script of player commands
+//   --demo 1               feed a fixed script of player commands; 2: only one big blast
+//   --map-only 1           a benchmark window: only the map, labelled, not taking the keyboard
+//   --panels-hidden 1      a benchmark window with its panels, placed off the screen
+//   --paced 1              at normal speed and 60 frames a second, for what the CPU is asked for
 //   --fixed-step 1         one frame is one tick (times the speed), for comparable timings
 //   --hover <index>        show this entity as if the mouse were over it
 //   --zoom <factor>        start zoomed in on the middle of the map
@@ -40,7 +43,9 @@
 #include <imgui_impl_sdlrenderer3.h>
 
 #include "icons.h"
+#include "demo.h"
 #include "inspect.h"
+#include "measure.h"
 #include "pick.h"
 #include "reshape.h"
 #include "scenarios.h"
@@ -72,7 +77,8 @@ struct Options {
     fs::path screenshot;
     long frames = 0;
     std::optional<std::size_t> select;
-    bool demo = false;
+    int demo = 0;
+    bool mapOnly = false, offScreen = false, paced = false;  // benchmark windows
     bool fixedStep = false;
     std::optional<std::size_t> hover;
     float displayScale = 0;  // of the monitor, for screenshots; 0: ask it
@@ -110,7 +116,10 @@ Options parseOptions(int argc, char** argv) {
         else if (key == "--frames") options.frames = std::strtol(argv[i + 1], nullptr, 10);
         else if (key == "--select") options.select = std::strtoull(argv[i + 1], nullptr, 10);
         else if (key == "--fixed-step") options.fixedStep = std::strtol(argv[i + 1], nullptr, 10) != 0;
-        else if (key == "--demo") options.demo = std::strtol(argv[i + 1], nullptr, 10) != 0;
+        else if (key == "--demo") options.demo = static_cast<int>(std::strtol(argv[i + 1], nullptr, 10));
+        else if (key == "--map-only") options.mapOnly = std::strtol(argv[i + 1], nullptr, 10) != 0;
+        else if (key == "--panels-hidden") options.offScreen = std::strtol(argv[i + 1], nullptr, 10) != 0;
+        else if (key == "--paced") options.paced = std::strtol(argv[i + 1], nullptr, 10) != 0;
         else if (key == "--hover") options.hover = std::strtoull(argv[i + 1], nullptr, 10);
         else if (key == "--zoom") options.zoom = std::strtof(argv[i + 1], nullptr);
         else if (key == "--floor") options.floor = static_cast<int>(std::strtol(argv[i + 1], nullptr, 10));
@@ -1481,6 +1490,15 @@ void beginPanel(const char* title, float x, float width, float height, float top
     ImGui::Begin(title, nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
 }
 
+// A large X against the right edge of the current line, closing what the panel shows.
+bool closeCross(const char* tooltip) {
+    const float side = ui(30);
+    ImGui::SetCursorPosX(ImGui::GetContentRegionMax().x - side);
+    const bool clicked = ImGui::Button("X##close", {side, side});
+    ImGui::SetItemTooltip("%s", tooltip);
+    return clicked;
+}
+
 // The left column, from the top: the legend, the list of entities, and the followed one.
 float legendHeight(float window) { return std::max(ui(300), window * 0.40f); }
 float listHeight(float window) { return std::max(ui(180), window * 0.22f); }
@@ -2408,7 +2426,10 @@ void groupList(const sim::Simulation& sim, const Inspect& look) {
 void inspectTab(const sim::Simulation& sim, const Inspect& look, SiteRegulars& regulars,
                 const std::vector<std::string>& icons) {
     if (look.object || look.site >= 0) {
-        if (ImGui::SmallButton(look.picked.active() ? "< Back to the group" : "Close")) {
+        bool close = look.picked.active() && ImGui::SmallButton("< Back to the group");
+        if (look.picked.active()) ImGui::SameLine();
+        close |= closeCross("Close (Esc)");
+        if (close) {
             look.object.reset();
             look.site = -1;
             return;
@@ -2442,6 +2463,14 @@ void followedPanel(const sim::Simulation& sim, const Inspect& look, const std::v
     seen = look.selected;
     if (changed) ImGui::SetNextWindowScroll({0, 0});
     beginPanel("Followed", 0, kListWidth, height - top, top);
+    // In the corner whatever is scrolled to, and first, so that nothing else takes its clicks.
+    if (look.selected) {
+        const ImVec2 at = ImGui::GetCursorPos();
+        ImGui::SetCursorPosY(at.y + ImGui::GetScrollY());
+        if (closeCross("Stop following (Esc, once nothing else is inspected)")) look.selected.reset();
+        ImGui::SetCursorPos(at);
+    }
+    const float crossWide = look.selected ? ui(30) + ImGui::GetStyle().ItemSpacing.x : 0;
     // Those followed before, to get back one let go of by a slip.
     bool any = false;
     for (const std::size_t i : history) {
@@ -2450,7 +2479,7 @@ void followedPanel(const sim::Simulation& sim, const Inspect& look, const std::v
         const std::string name = sim.nameOf(i);
         const float wide = ImGui::CalcTextSize(name.c_str()).x + 2 * ImGui::GetStyle().FramePadding.x;
         if (ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + wide <
-            ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x) {
+            ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x - crossWide) {
             ImGui::SameLine();
         }
         ImGui::PushID(static_cast<int>(i));
@@ -3213,13 +3242,17 @@ int run(const Options& options) {
     SDL_Rect usable{};
     const bool tooLarge = options.frames == 0 && SDL_GetDisplayUsableBounds(display, &usable) &&
                           (startWidth > usable.w || startHeight > usable.h);
-    if (!SDL_CreateWindowAndRenderer("Chronography Prototype " CHRONO_VERSION " " CHRONO_BUILD " (stage 4)",
-                                     tooLarge ? 1460 : startWidth, tooLarge ? 900 : startHeight,
-                                     SDL_WINDOW_RESIZABLE | (tooLarge ? SDL_WINDOW_MAXIMIZED : 0),
+    const bool benchmark = options.mapOnly || options.offScreen;
+    const char* const title = benchmark ? "BENCHMARK RUNNING - not the game - Chronography " CHRONO_VERSION
+                                        : "Chronography Prototype " CHRONO_VERSION " " CHRONO_BUILD " (stage 4)";
+    if (!SDL_CreateWindowAndRenderer(title, tooLarge ? 1460 : startWidth, tooLarge ? 900 : startHeight,
+                                     SDL_WINDOW_RESIZABLE | (tooLarge ? SDL_WINDOW_MAXIMIZED : 0) |
+                                         (benchmark ? SDL_WINDOW_NOT_FOCUSABLE : 0),
                                      &window, &renderer)) {
         std::fprintf(stderr, "Window creation failed: %s\n", SDL_GetError());
         return 1;
     }
+    if (options.offScreen) SDL_SetWindowPosition(window, -32000, -32000);
     SDL_SetRenderVSync(renderer, active.vsync ? 1 : 0);
     SDL_Texture* disc = makeDisc(renderer);
 
@@ -3327,8 +3360,12 @@ int run(const Options& options) {
     };
     // A save runs on its own thread, so that a large one does not stall the picture.
     std::future<std::optional<std::size_t>> saving;
+    viewer::CpuMeter cpu;
+    Uint64 frameDue = SDL_GetTicksNS();  // of a paced run
     const auto advance = [&] {
         scenario.beforeStep(*simulation);
+        if (options.demo == 1) viewer::demoCommands(*simulation, selected);
+        if (options.demo == 2) viewer::bigBombCommands(*simulation);
         // New input changes the future, so what was noted about later ticks goes.
         if (simulation->hasQueuedCommands()) {
             for (std::uint32_t& since : affected) {
@@ -3425,30 +3462,14 @@ int run(const Options& options) {
             sentMove = move;
             sentStep = step;
         }
-        if (options.demo) {
-            // A fixed script: walk right, hold an entity, explode in the middle, release.
-            const std::int32_t middle = simulation->config().mapSizeMetres * 500;
-            if (simulation->loopsCompleted() == 0) {
-                if (frame == 5) simulation->queue(sim::Command::move(1, 0));
-                if (frame == 10 && selected) {
-                    simulation->queue(sim::Command::hold(static_cast<std::uint32_t>(*selected)));
-                }
-                if (frame == 60) simulation->queue(sim::Command::move(0, 1));
-                if (frame == 100) simulation->queue(sim::Command::explode(middle, middle, middle / 3));
-                if (frame == 130 && selected) {
-                    simulation->queue(sim::Command::release(static_cast<std::uint32_t>(*selected)));
-                }
-                if (frame == 150) simulation->queue(sim::Command::move(0, 0));
-            }
-        }
-
         // Advance the simulation by as many fixed ticks as real time asks for.
         const Uint64 now = SDL_GetTicksNS();
         const double frameMs = static_cast<double>(now - previous) / 1e6;
         if (frame > 0) {
             Timings::smooth(timings.frameMs, frameMs);
             frameTotalMs += frameMs;
-            if (frame > 10 && options.frames > 0) frameTimes.push_back(frameMs);  // not counting the start
+            // Not counting the start. A paced run waits between frames, so its work is timed below.
+            if (frame > 10 && options.frames > 0 && !options.paced) frameTimes.push_back(frameMs);
         }
         const auto speed = static_cast<Uint64>(active.speed);
         if (!paused) owed += options.fixedStep ? kTickNs * speed : (now - previous) * speed;
@@ -3471,6 +3492,7 @@ int run(const Options& options) {
         if (const float scale = wantedScale(monitorScale(), active.uiScale, width); scale != scaledTo) {
             scaleUi(scale, classicFont, scalableFont);
             scaledTo = scale;
+            if (options.mapOnly) kListWidth = kPanelWidth = kTimeBarHeight = 0;  // the map has it all
         }
         gMap = monitorScale();
         const int floors = simulation->map() ? simulation->map()->floors() : 1;
@@ -3487,7 +3509,7 @@ int run(const Options& options) {
         ImGui_ImplSDLRenderer3_NewFrame();
         ImGui_ImplSDL3_NewFrame();
         ImGui::NewFrame();
-        {  // over the map's top left corner: the camera on you, and the level slider
+        if (!options.mapOnly) {  // over the map's top left corner: the camera on you, and the level slider
             ImGui::SetNextWindowPos({kListWidth + ui(20), ui(20)});
             ImGui::Begin("##floor", nullptr,
                          ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove);
@@ -3685,15 +3707,20 @@ int run(const Options& options) {
                 ImGui::SetTooltip("%s", name.c_str());
             }
         }
-        const auto [seek, restartClicked, markedEvent] = timeBar(
-            *simulation, paused, draft.speed, kListWidth, static_cast<float>(width) - kListWidth - kPanelWidth,
-            static_cast<float>(height) - kTimeBarHeight, options.hoverEvent);
-        entityList(*simulation, list, picked, selected, object, selectedSite, hovered, static_cast<float>(height));
+        const auto [seek, restartClicked, markedEvent] =
+            options.mapOnly ? Transport{}
+                            : timeBar(*simulation, paused, draft.speed, kListWidth,
+                                      static_cast<float>(width) - kListWidth - kPanelWidth,
+                                      static_cast<float>(height) - kTimeBarHeight, options.hoverEvent);
+        if (!options.mapOnly) {
+            entityList(*simulation, list, picked, selected, object, selectedSite, hovered, static_cast<float>(height));
+        }
         // A pick in the legend shows its group.
         const Filter before = picked;
         legend.toEnd = options.legendEnd;
         legend.hideEmpty = &draft.hideEmpty;
-        if (legend.draw(*simulation, picked, 0, legendHeight(static_cast<float>(height)),
+        if (!options.mapOnly &&
+            legend.draw(*simulation, picked, 0, legendHeight(static_cast<float>(height)),
                         object || selectedSite >= 0 || pickedEvent >= 0 || showHappened)) {
             pickedEvent = -1;
             showHappened = false;
@@ -3734,11 +3761,15 @@ int run(const Options& options) {
                            simulation->types(), comers,       draft,      pickedEvent,
                            listedEvent, markedEvent, showHappened, affected, options.hoverStop,
                            options.hoverList, &hoverComing};
-        const PanelResult panel = sidePanel(*simulation, draft, active, defaults, look, regulars, reveal, timings, recovered,
-                                            camera.zoom, sessionNote, static_cast<float>(width) - kPanelWidth,
-                                            static_cast<float>(height), icons);
+        const PanelResult panel =
+            options.mapOnly ? PanelResult{}
+                            : sidePanel(*simulation, draft, active, defaults, look, regulars, reveal, timings, recovered,
+                                        camera.zoom, sessionNote, static_cast<float>(width) - kPanelWidth,
+                                        static_cast<float>(height), icons);
         const bool wasFollowing = follow;
-        followedPanel(*simulation, look, icons, history, follow, static_cast<float>(height));
+        if (!options.mapOnly) {
+            followedPanel(*simulation, look, icons, history, follow, static_cast<float>(height));
+        }
         if (follow && !wasFollowing) followPlayer = false;
         if (followPlayer) follow = false;
         if (selected && (history.empty() || history.front() != *selected)) {
@@ -3812,6 +3843,16 @@ int run(const Options& options) {
             SDL_SetRenderDrawColor(renderer, 255, 90, 90, 255);
             drawCircle(renderer, view.toScreen(chargeAt), static_cast<float>(charge) * view.pixelsPerMillimetre);
         }
+        if (benchmark) {  // so that it is not taken for the game
+            const char* const label = "BENCHMARK RUNNING - not the game";
+            ImDrawList* const over = ImGui::GetForegroundDrawList();
+            const float size = ImGui::GetFontSize() * 2.2f;
+            const ImVec2 extent = ImGui::GetFont()->CalcTextSizeA(size, 1e9f, 0, label);
+            const ImVec2 at{(static_cast<float>(width) - extent.x) / 2, ui(16)};
+            over->AddRectFilled({at.x - ui(14), at.y - ui(8)}, {at.x + extent.x + ui(14), at.y + extent.y + ui(8)},
+                                IM_COL32(150, 40, 40, 235), ui(6));
+            over->AddText(ImGui::GetFont(), size, at, IM_COL32_WHITE, label);
+        }
         ImGui::Render();
         ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), renderer);
 
@@ -3827,6 +3868,12 @@ int run(const Options& options) {
             }
         }
         SDL_RenderPresent(renderer);
+        cpu.sample();
+        if (options.paced) {
+            if (frame > 10) frameTimes.push_back(static_cast<double>(SDL_GetTicksNS() - now) / 1e6);
+            frameDue += 1'000'000'000 / 60;
+            if (const Uint64 done = SDL_GetTicksNS(); done < frameDue) SDL_DelayPrecise(frameDue - done);
+        }
 
         // Speeds do not rebuild the world, so they apply at once. The player's speed is
         // part of each Move command, so Echoes keep the speed they had.
@@ -4009,6 +4056,8 @@ int run(const Options& options) {
         const auto percentile = [&](std::size_t percent) {
             return frameTimes.empty() ? 0.0 : frameTimes[(frameTimes.size() - 1) * percent / 100];
         };
+        std::printf("cpu avg %.1f max %.1f  cores %u  memory %.1f MB\n", cpu.average(), cpu.maximum(),
+                    viewer::processors(), viewer::peakMemoryMb());
         std::printf("entities %u  frames %ld  avg frame %.2f ms  p99 frame %.2f ms  worst frame %.2f ms  ticks %ld  avg tick %.3f ms  max tick %.3f ms  monitor scale %.2f  ui scale %.2f\n",
                     active.sim.entityCount, frame, frameTotalMs / static_cast<double>(frame - 1), percentile(99), percentile(100), steps,
                     steps ? stepTotalMs / static_cast<double>(steps) : 0.0, stepMaxMs, gMap, gUi);
