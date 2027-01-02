@@ -1456,8 +1456,8 @@ void beginPanel(const char* title, float x, float width, float height, float top
 }
 
 // The left column, from the top: the legend, the list of entities, and the followed one.
-float legendHeight(float window) { return std::max(ui(230), window * 0.30f); }
-float listHeight(float window) { return std::max(ui(200), window * 0.26f); }
+float legendHeight(float window) { return std::max(ui(300), window * 0.40f); }
+float listHeight(float window) { return std::max(ui(180), window * 0.22f); }
 
 // How many entities each legend row stands for.
 struct Counts {
@@ -1469,7 +1469,9 @@ struct Counts {
     int activity[sim::kActivityCount] = {};
 };
 
-Counts countAll(const sim::Simulation& sim) {
+// The kinds of thing are counted over the whole world. Each status is counted among what is
+// picked already: how many there would be with it added to the selection.
+Counts countAll(const sim::Simulation& sim, const Filter& filter) {
     const sim::Taxonomy& types = sim.types();
     Counts counts;
     counts.types.assign(types.size(), 0);
@@ -1484,10 +1486,19 @@ Counts countAll(const sim::Simulation& sim) {
         for (std::size_t v = 0; v < counts.variants[e.type].size(); ++v) {
             if (types[e.type].variants[v] == variant) ++counts.variants[e.type][v];
         }
-        if (types[e.type].living) ++counts.condition[static_cast<int>(e.condition)];
-        ++counts.state[static_cast<int>(e.state)];
-        for (int m = 0; m < kMoodCount; ++m) counts.mood[m] += (sim.moodOf(i) & kMoodStyles[m].mood) != 0;
-        if (e.kind == sim::EntityKind::Npc) ++counts.activity[static_cast<int>(sim.activityOf(i))];
+        // A pick takes the place of one it cannot go with, so that one is left out of the
+        // count for it; feelings add up, so they count within each other.
+        const auto within = [&](By by) {
+            return std::all_of(filter.picks.begin(), filter.picks.end(), [&](const Pick& pick) {
+                return (pick.by == by && by != By::Mood) || matches(sim, i, pick);
+            });
+        };
+        if (types[e.type].living && within(By::Condition)) ++counts.condition[static_cast<int>(e.condition)];
+        if (types[e.type].living && within(By::State)) ++counts.state[static_cast<int>(e.state)];
+        if (within(By::Mood)) {
+            for (int m = 0; m < kMoodCount; ++m) counts.mood[m] += (sim.moodOf(i) & kMoodStyles[m].mood) != 0;
+        }
+        if (e.kind == sim::EntityKind::Npc && within(By::Activity)) ++counts.activity[static_cast<int>(sim.activityOf(i))];
     }
     // A map lists everything that stands on it; open ground has only its places.
     if (sim.map()) {
@@ -1513,77 +1524,101 @@ public:
         ImGui::SetNextWindowSize({kListWidth, height});
         ImGui::Begin("Legend (click to highlight)", nullptr,
                      ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
-        const Counts counts = countAll(sim);
+        const Counts counts = countAll(sim, filter);
         const sim::Taxonomy& types = sim.types();
         // Always in the same place: takes off the tags and lets go of what is selected.
         ImGui::BeginDisabled(!filter.active() && !looking);
         const bool reset = ImGui::Button("Reset selection", {-FLT_MIN, 0});
         ImGui::EndDisabled();
         if (reset) filter = {};
-        if (filter.active()) {
-            selectionTags(sim, filter);
-        } else {
-            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-            ImGui::TextWrapped("Click a row to select. One type at a time, plus statuses.");
-            ImGui::PopStyleColor();
-        }
+        // A place of a fixed height for what is picked, so that nothing under it moves when
+        // something is picked or let go. More than fits scrolls.
+        ImGui::BeginChild("tags", {0, 2 * ImGui::GetTextLineHeightWithSpacing()});
+        selectionTags(sim, filter);
+        ImGui::EndChild();
+        if (hideEmpty) ImGui::Checkbox("Hide rows with 0", hideEmpty);
         ImGui::Separator();
-        ImGui::BeginChild("tree");  // scrolls under the tags
+        // The kinds of thing, and under them, apart, what a selection can be narrowed by.
+        ImGui::BeginChild("tree", {0, ImGui::GetContentRegionAvail().y * 0.52f});
 
         if (branch("You", "You and your Echoes", filter, std::nullopt, true)) {
             const auto avatars = sim.avatars().size();
             const ImU32 live = IM_COL32(255, 77, 230, 255), echo = IM_COL32(190, 140, 255, 190);
-            leaf("Present you", filter, {By::Avatar, static_cast<int>(avatars) - 1}, DiamondMark{live});
+            leaf("Present you", filter, {By::Avatar, static_cast<int>(avatars) - 1}, DiamondMark{live}, 1);
             for (std::size_t e = 0; e + 1 < avatars; ++e) {
                 const std::string name = "Echo " + std::to_string(e + 1);
-                leaf(name.c_str(), filter, {By::Avatar, static_cast<int>(e)}, DiamondMark{echo});
+                leaf(name.c_str(), filter, {By::Avatar, static_cast<int>(e)}, DiamondMark{echo}, 1);
             }
             ImGui::TreePop();
         }
         for (const std::uint8_t child : types[0].children) typeNode(types, counts, child, filter, true);
+        if (toEnd) ImGui::SetScrollHereY(1);
+        ImGui::EndChild();
 
-        if (branch("Physical", "Physical status", filter, std::nullopt, true)) {
+        ImGui::SeparatorText("Narrow it down");
+        ImGui::BeginChild("narrow");
+        // A section is shown if it has a row to show.
+        static constexpr sim::EntityState kPhysical[] = {sim::EntityState::Held, sim::EntityState::Knocked,
+                                                         sim::EntityState::Displaced};
+        static constexpr sim::EntityState kBehaviour[] = {
+            sim::EntityState::Neutral, sim::EntityState::Returning, sim::EntityState::SeekingCare,
+            sim::EntityState::Resting, sim::EntityState::CallingAmbulance, sim::EntityState::CallingFriend,
+            sim::EntityState::GoingHome};
+        const auto any = [&](By by, int value, int count) {
+            const Pick pick{by, value};
+            return !outOfReach(types, filter, pick) && (count > 0 || !hidden() || filter.has(pick));
+        };
+        const auto anyState = [&](std::span<const sim::EntityState> states) {
+            return std::any_of(states.begin(), states.end(), [&](sim::EntityState state) {
+                return any(By::State, static_cast<int>(state), counts.state[static_cast<int>(state)]);
+            });
+        };
+        bool physical = anyState(kPhysical) || any(By::Mood, sim::kSick, counts.mood[3]);
+        for (int c = 0; c < 3; ++c) physical = physical || any(By::Condition, c, counts.condition[c]);
+        bool emotional = false, activity = false;
+        for (int m = 0; m < 3; ++m) emotional = emotional || any(By::Mood, kMoodStyles[m].mood, counts.mood[m]);
+        for (int a = 0; a < sim::kActivityCount; ++a) activity = activity || any(By::Activity, a, counts.activity[a]);
+        const bool behaviour = anyState(kBehaviour);
+        if (!physical && !emotional && !behaviour && !activity) ImGui::TextDisabled("Nothing to narrow this by.");
+
+        if (physical && branch("Physical", "Physical status", filter, std::nullopt, true)) {
             static constexpr const char* kNames[] = {"healthy", "injured", "dead"};
             for (int c = 0; c < 3; ++c) {
                 leaf(counted(kNames[c], counts.condition[c]).c_str(), filter, {By::Condition, c}, [c](ImVec2 at) {
                     if (c == 1) lines(viewer::plusMark(), at, ui(6), kInjuredMark);
                     if (c == 2) lines(viewer::crossMark(), at, ui(6), kDeadMark);
-                });
+                }, counts.condition[c]);
             }
             leaf(counted(kMoodStyles[3].name, counts.mood[3]).c_str(), filter, {By::Mood, sim::kSick},
                  [](ImVec2 at) {
                      ImGui::GetWindowDrawList()->AddRectFilled({at.x - 3, at.y - 3}, {at.x + 3, at.y + 3},
                                                                colour(kMoodStyles[3].colour));
-                 });
-            for (const auto state : {sim::EntityState::Held, sim::EntityState::Knocked, sim::EntityState::Displaced}) {
+                 }, counts.mood[3]);
+            for (const auto state : kPhysical) {
                 stateLeaf(counts, state, filter);
             }
             ImGui::TreePop();
         }
-        if (branch("Emotional", "Emotional status", filter, std::nullopt, true)) {
+        if (emotional && branch("Emotional", "Emotional status", filter, std::nullopt, true)) {
             for (int m = 0; m < 3; ++m) {
                 leaf(counted(kMoodStyles[m].name, counts.mood[m]).c_str(), filter,
                      {By::Mood, kMoodStyles[m].mood}, [m](ImVec2 at) {
                          ImGui::GetWindowDrawList()->AddRectFilled({at.x - 3, at.y - 3}, {at.x + 3, at.y + 3},
                                                                    colour(kMoodStyles[m].colour));
-                     });
+                     }, counts.mood[m]);
             }
             ImGui::TreePop();
         }
-        if (branch("Behaviour", "Current behaviour", filter, std::nullopt, true)) {
-            for (const auto state : {sim::EntityState::Neutral, sim::EntityState::Returning,
-                                     sim::EntityState::SeekingCare, sim::EntityState::Resting,
-                                     sim::EntityState::CallingAmbulance, sim::EntityState::CallingFriend,
-                                     sim::EntityState::GoingHome}) {
+        if (behaviour && branch("Behaviour", "Current behaviour", filter, std::nullopt, true)) {
+            for (const auto state : kBehaviour) {
                 stateLeaf(counts, state, filter);
             }
             ImGui::TreePop();
         }
-        if (!outOfReach(sim.types(), filter, {By::Activity, 0}) &&
-            branch("Activity", "Activity (their plan)", filter, std::nullopt, true)) {
+        if (activity && branch("Activity", "Activity (their plan)", filter, std::nullopt, true)) {
             for (int a = 0; a < sim::kActivityCount; ++a) {
                 leaf(counted(kActivityNames[a], counts.activity[a]).c_str(), filter, {By::Activity, a},
-                     [](ImVec2) {});
+                     [](ImVec2) {}, counts.activity[a]);
             }
             ImGui::TreePop();
         }
@@ -1624,9 +1659,12 @@ private:
         return expanded;
     }
 
+    bool hidden() const { return hideEmpty && *hideEmpty; }
+
     template <typename Symbol>
-    void leaf(const char* text, Filter& filter, const Pick& pick, Symbol symbol) {
+    void leaf(const char* text, Filter& filter, const Pick& pick, Symbol symbol, int count) {
         if (outOfReach(sim_->types(), filter, pick)) return;
+        if (hidden() && count == 0 && !filter.has(pick)) return;  // a picked one can always be let go
         const float indent = ImGui::GetTreeNodeToLabelSpacing();
         const ImVec2 at = ImGui::GetCursorScreenPos();
         ImGui::PushID(static_cast<int>(pick.by) * 100000 + pick.value * 100 + pick.variant);
@@ -1645,7 +1683,8 @@ private:
                                                                   : style.name;
         leaf(counted(name, counts.state[static_cast<int>(state)]).c_str(), filter,
              {By::State, static_cast<int>(state)},
-             [&style](ImVec2 at) { lines(style.pattern, at, ui(5), style.colour); });
+             [&style](ImVec2 at) { lines(style.pattern, at, ui(5), style.colour); },
+             counts.state[static_cast<int>(state)]);
     }
 
     void typeNode(const sim::Taxonomy& types, const Counts& counts, std::uint8_t number, Filter& filter,
@@ -1662,14 +1701,15 @@ private:
             }
         };
         if (type.children.empty() && type.variants.empty()) {
-            leaf(text.c_str(), filter, pick, symbol);
+            leaf(text.c_str(), filter, pick, symbol, counts.types[number]);
             return;
         }
+        if (hidden() && counts.types[number] == 0 && !filter.has(pick)) return;
         if (!branch(type.id.c_str(), text, filter, pick, open)) return;
         for (const std::uint8_t child : type.children) typeNode(types, counts, child, filter);
         for (std::size_t v = 0; v < type.variants.size(); ++v) {
             leaf(counted(type.variants[v].c_str(), counts.variants[number][v]).c_str(), filter,
-                 {By::Variant, number, static_cast<int>(v)}, symbol);
+                 {By::Variant, number, static_cast<int>(v)}, symbol, counts.variants[number][v]);
         }
         ImGui::TreePop();
     }
@@ -1678,6 +1718,7 @@ private:
 
 public:
     bool toEnd = false;  // scrolled to the bottom, for screenshots
+    bool* hideEmpty = nullptr;  // the setting, which its box changes
 };
 
 enum ListColumn { kColumnName, kColumnX, kColumnY, kColumnZ, kColumnStatus };
@@ -3614,6 +3655,7 @@ int run(const Options& options) {
         // A pick in the legend shows its group.
         const Filter before = picked;
         legend.toEnd = options.legendEnd;
+        legend.hideEmpty = &draft.hideEmpty;
         if (legend.draw(*simulation, picked, 0, legendHeight(static_cast<float>(height)),
                         object || selectedSite >= 0 || pickedEvent >= 0 || showHappened)) {
             pickedEvent = -1;
@@ -3770,6 +3812,10 @@ int run(const Options& options) {
         active.mapIcons = draft.mapIcons;
         active.relatedBuildings = draft.relatedBuildings;
         active.relatedLines = draft.relatedLines;
+        if (active.hideEmpty != draft.hideEmpty) {
+            active.hideEmpty = draft.hideEmpty;
+            viewer::saveSettings(saved, active);
+        }
         active.dotRadiusPixels = draft.dotRadiusPixels;
         // Not while its slider is held: that would move the slider from under the mouse.
         if (!ImGui::IsAnyItemActive()) active.uiScale = draft.uiScale;
