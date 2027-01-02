@@ -221,6 +221,7 @@ int run(const Options& options) {
     viewer::ScenarioRunner scenario;
     sim::RiftWatch rifts;
     bool readyMade = false;  // a test scenario's world: its blasts are meant to hit what they hit
+    std::string riftNote;    // how the last rift ended, until play goes on
     std::vector<Path> echoPaths;  // one per Echo, as shown
     std::vector<Path> echoWalks;  // all of each, made when first needed
     std::optional<std::pair<std::uint32_t, bool>> shownAt;  // the tick and setting echoPaths are for
@@ -263,6 +264,7 @@ int run(const Options& options) {
         list.stale = true;
         forget();
         rifts.reset();
+        riftNote.clear();
         pickedEvent = -1;
     };
     // A restart: nothing scripted carries over.
@@ -302,6 +304,32 @@ int run(const Options& options) {
             return false;
         }
         return rifts.update(*simulation).stage == sim::RiftWatch::Stage::Open;
+    };
+
+    // After the world went back: nothing was affected later than now.
+    const auto forgetLater = [&] {
+        for (std::uint32_t& since : affected) {
+            if (since > simulation->tick()) since = 0;
+        }
+        rifts.reset();
+        shownAt.reset();
+    };
+    // While you are an Echo: brings you back once it is done, and notes running out of time.
+    // True if the clock has to stop.
+    const auto resolved = [&](bool was) {
+        if (!was) return false;
+        if (!simulation->resolving()) {
+            riftNote = "Not in time. What you did is taken back.";
+            forgetLater();
+            return true;
+        }
+        const auto back = simulation->tryReturn();
+        if (!back) return false;
+        std::fill(affected.begin(), affected.end(), 0);
+        while (simulation->tick() < *back) advance();
+        forgetLater();
+        riftNote = "Rift resolved. You are yourself again.";
+        return true;
     };
 
     constexpr Uint64 kTickNs = SDL_NS_PER_SECOND / sim::kTicksPerSecond;
@@ -398,6 +426,7 @@ int run(const Options& options) {
         owed = std::min<Uint64>(owed, kTickNs * kMaxTicksPerFrame * speed);
         for (; owed >= kTickNs; owed -= kTickNs) {
             const Uint64 start = SDL_GetTicksNS();
+            const bool was = simulation->resolving() != nullptr;
             advance();
             const double ms = static_cast<double>(SDL_GetTicksNS() - start) / 1e6;
             Timings::smooth(timings.stepMs, ms);
@@ -405,6 +434,13 @@ int run(const Options& options) {
             stepMaxMs = std::max(stepMaxMs, ms);
             timings.worstMs = std::max(timings.worstMs, ms);
             ++steps;
+            if (resolved(was)) {
+                paused = true;
+                sentMove.reset();
+                owed = 0;
+                break;
+            }
+            if (!paused) riftNote.clear();
             if (riftOpen()) {
                 owed = 0;
                 break;
@@ -478,7 +514,8 @@ int run(const Options& options) {
         // On you: close enough when switched on, and the wheel stays free.
         if (followPlayer && !simulation->avatars().empty()) {
             const float mapMetres = static_cast<float>(simulation->config().mapSizeMetres);
-            const sim::Vec3i p = simulation->avatars().back().position;
+            const sim::Resolution* redo = simulation->resolving();
+            const sim::Vec3i p = simulation->avatars()[redo ? redo->track : simulation->avatars().size() - 1].position;
             if (!followedPlayer) camera.zoom = std::max(camera.zoom, std::clamp(mapMetres / 30, 2.0f, 20.0f));
             camera.x = static_cast<float>(p.x) / (mapMetres * 1000);
             camera.y = static_cast<float>(p.y) / (mapMetres * 1000);
@@ -781,7 +818,7 @@ int run(const Options& options) {
                                 IM_COL32(150, 40, 40, 235), ui(6));
             over->AddText(ImGui::GetFont(), size, at, IM_COL32_WHITE, label);
         }
-        const bool takeBack = riftNotice(*simulation, rifts.state(), view.left + view.size / 2, view.top + ui(50));
+        const RiftChoice choice = riftNotice(*simulation, rifts.state(), riftNote, view, view.top + ui(50));
         ImGui::Render();
         ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), renderer);
 
@@ -844,18 +881,28 @@ int run(const Options& options) {
             viewer::saveSettings(saved, active);
         }
         if (command) simulation->queue(*command);
-        if (takeBack) {
-            simulation->takeBack(rifts.state().cause);
-            for (std::uint32_t& since : affected) {
-                if (since > simulation->tick()) since = 0;
+        if (choice != RiftChoice::None) {
+            if (choice == RiftChoice::TakeBack) simulation->takeBack(rifts.state().cause);
+            if (choice == RiftChoice::GiveUp) simulation->giveUp();
+            if (choice == RiftChoice::Resolve) {
+                const sim::RiftWatch::State open = rifts.state();
+                if (simulation->startResolving(open.rift, open.cause, open.opened)) {
+                    draft.echoPaths = active.echoPaths = true;  // to see the way to get back to
+                    if (open.rift.subject < simulation->entities().size()) selected = open.rift.subject;
+                }
             }
-            rifts.reset();
+            forgetLater();
+            riftNote.clear();
             paused = true;
             owed = 0;
-            sentMove = move;  // only a change of keys may overwrite the recording
+            // As the Echo the keys speak at once; back as yourself, only a change of them may
+            // overwrite the recording.
+            if (simulation->resolving()) sentMove.reset();
+            else sentMove = move;
             sentStep = step;
         }
-        if (const auto wanted = panel.seek ? panel.seek : seek; wanted && *wanted != simulation->tick()) {
+        if (const auto wanted = panel.seek ? panel.seek : seek;
+            wanted && *wanted != simulation->tick() && !simulation->resolving()) {
             // Not past a blast that is still waiting its turn.
             simulation->jumpTowards(std::min(*wanted, scenario.nextTick(*simulation) - 1));
             while (simulation->tick() < *wanted) advance();
@@ -895,6 +942,7 @@ int run(const Options& options) {
                     restarted = true;
                 }
             } else if (!(next.sim == old.sim)) {
+                simulation->giveUp();  // another world has no use for a half-redone Echo
                 // Only what was edited changes (a scenario keeps its own loop length otherwise).
                 sim::SimConfig config = simulation->config();
                 if (next.sim.entityCount != old.sim.entityCount) config.entityCount = next.sim.entityCount;
@@ -921,7 +969,7 @@ int run(const Options& options) {
             config.events = 0;  // a scenario shows its own events only
             restart(config);
         }
-        if (panel.blasts > 0) {
+        if (panel.blasts > 0 && !simulation->resolving()) {
             // Random places and moments are fine here: they reach the world as recorded commands.
             const auto edge = static_cast<Sint32>(simulation->config().mapSizeMetres * 1000);
             for (int i = 0; i < panel.blasts; ++i) {
@@ -934,7 +982,7 @@ int run(const Options& options) {
                                                          view.floor)});
             }
         }
-        if (panel.save && !saving.valid()) {
+        if (panel.save && !saving.valid() && !simulation->resolving()) {
             saving = std::async(std::launch::async,
                                 [file = sessionFile, data = viewer::capture(*simulation, affected)] {
                                     return viewer::writeSession(file, data);

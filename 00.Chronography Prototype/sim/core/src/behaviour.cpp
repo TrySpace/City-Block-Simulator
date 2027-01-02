@@ -52,7 +52,7 @@ std::uint32_t Simulation::arrival(std::size_t index) const {
 
 void Simulation::apply(std::size_t track, std::size_t number) {
     const Command& command = (track < echoes_.size() ? echoes_[track] : live_).commands[number];
-    if (!command.touchesWorld()) {
+    if (!command.touchesWorld()) {  // moving the player
         steer(avatars_[track], command);
         return;
     }

@@ -66,6 +66,16 @@ public:
     // Drops what the live player did from `from` on and goes back to just before it.
     void takeBack(std::uint32_t from);
 
+    // Takes over the Echo of a rift a little before the trouble. Queued commands are its own
+    // from then on. False if it cannot be done.
+    bool startResolving(const Rift& rift, std::uint32_t cause, std::uint32_t opened);
+    const Resolution* resolving() const { return resolution_ ? &*resolution_ : nullptr; }
+    // Call after every step while resolving. Once the Echo has done what it had to and is back
+    // on its way, puts the redone Echo in place, goes to tick 0 and returns the tick to play to.
+    std::optional<std::uint32_t> tryReturn();
+    // Leaves the Echo as it was and takes back what caused the rift.
+    void giveUp();
+
     // Replaces every version of the player with recorded ones and goes to tick 0 of the
     // loop after `loopsCompleted`. Stepping then replays them. A track with no path hash
     // gets one from its inputs.
@@ -208,6 +218,9 @@ private:
     ActionResult act(const Command&);  // does it to the world
     void judge(std::size_t track, std::uint32_t command, ActionResult result);  // rifts.cpp
     void forgetFuture(std::uint32_t from);
+    // The track that queued commands go into, as a number and itself.
+    std::size_t controlled() const { return resolution_ ? resolution_->track : echoes_.size(); }
+    Track& controlledTrack() { return resolution_ ? echoes_[resolution_->track] : live_; }
     // Reactions. Every way of leaving the plan goes through these, whatever the kind of entity.
     // Free to react: unhurt, and following the plan or on the way back to it.
     bool canAct(std::size_t index) const;
@@ -314,6 +327,7 @@ private:
     std::vector<std::shared_ptr<const Snapshot>> snapshots_;  // of the current loop, in tick order
 
     std::vector<Rift> rifts_;             // of this loop; not state
+    std::optional<Resolution> resolution_;
     bool forecasting_ = false;            // a copy looking ahead: no loop ends
     std::uint64_t trace_ = 0;             // running hash of the loop in progress
     std::optional<std::uint64_t> lastLoop_;

@@ -10,6 +10,10 @@ Vec3i spawnPoint(const SimConfig& config) {
 }
 
 void steer(Avatar& avatar, const Command& command) {
+    if (command.type == CommandType::Place) {
+        avatar.position = {command.a, command.b, 0};
+        return;
+    }
     avatar.moveX = command.moveX;
     avatar.moveY = command.moveY;
     avatar.speed = static_cast<std::uint16_t>(
@@ -35,7 +39,7 @@ Vec3i replay(const SimConfig& config, const Track& track, std::uint32_t lastTick
     for (std::uint32_t t = 1; t <= lastTick; ++t) {
         for (; next < track.commands.size() && track.commands[next].tick <= t; ++next) {
             const Command& command = track.commands[next];
-            if (command.type == CommandType::Move) steer(avatar, command);
+            if (!command.touchesWorld()) steer(avatar, command);
         }
         if (track.length != 0 && t > track.length) avatar.moveX = avatar.moveY = 0;
         walk(config, avatar);

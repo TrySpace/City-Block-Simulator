@@ -42,7 +42,7 @@ struct Avatar {
 // Where every version of the player starts: the middle of the map.
 Vec3i spawnPoint(const SimConfig& config);
 
-// Takes over direction and speed from a Move command.
+// Takes over direction and speed from a Move command, or the spot from a Place command.
 void steer(Avatar& avatar, const Command& command);
 
 // Moves an avatar one tick in its current direction, staying on the map.

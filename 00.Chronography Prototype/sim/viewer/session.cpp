@@ -11,7 +11,7 @@ namespace {
 using Bytes = std::vector<std::uint8_t>;
 
 constexpr std::uint32_t kMagic = 0x53524843;  // "CHRS"
-constexpr std::uint32_t kFormat = 10;
+constexpr std::uint32_t kFormat = 11;
 
 // Integers are written little-endian, byte by byte, so the file does not depend on the machine.
 template <typename T>
@@ -80,7 +80,7 @@ sim::Track getTrack(Reader& in) {
     for (sim::Command& c : track.commands) {
         c.tick = in.get<std::uint32_t>();
         const auto type = in.get<std::uint8_t>();
-        if (type > static_cast<std::uint8_t>(sim::CommandType::Explode)) in.failed = true;
+        if (type > static_cast<std::uint8_t>(sim::CommandType::Place)) in.failed = true;
         c.type = static_cast<sim::CommandType>(type);
         // For an explosion this is its floor.
         const int most = c.type == sim::CommandType::Explode ? sim::kMaxFloors - 1 : 1;

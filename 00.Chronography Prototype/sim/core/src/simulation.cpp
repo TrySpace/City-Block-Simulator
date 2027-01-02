@@ -321,7 +321,7 @@ void Simulation::step() {
 
     // 1. New live input replaces whatever the live log still held from this tick on.
     if (!pending_.empty()) {
-        auto& log = live_.commands;
+        auto& log = controlledTrack().commands;
         while (!log.empty() && log.back().tick >= tick_) log.pop_back();
         forgetFuture(tick_);
         for (Command command : pending_) {
@@ -374,12 +374,15 @@ void Simulation::step() {
     }
     trace_ = hash;
     for (Avatar& avatar : avatars_) {
+        // While you resolve a rift, your present self waits where it did the thing.
+        if (resolution_ && &avatar == &avatars_.back() && tick_ >= resolution_->cause) continue;
         walk(config_, avatar);
         avatar.pathHash = mix(avatar.pathHash, avatar.position);
     }
 
     if (tick_ == loopTicks_) {
-        if (!forecasting_) finishLoop();
+        if (resolution_) giveUp();  // not in time
+        else if (!forecasting_) finishLoop();
     }
     else if (tick_ % kSnapshotInterval == 0) takeSnapshot();
 }

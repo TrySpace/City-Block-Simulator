@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "sim/player.h"
+
 namespace sim {
 
 class Simulation;
@@ -24,6 +26,24 @@ struct Rift {
     friend bool operator==(const Rift&, const Rift&) = default;
 };
 
+// A rift being resolved: you are the Echo it concerns until that has done again what it did and
+// is back on its way.
+struct Resolution {
+    struct Action {
+        std::uint32_t command = 0;  // number in the original track
+        bool met = false;           // done again with the same result
+        ActionResult result;        // what it has to come to
+    };
+    std::uint32_t track = 0;    // the Echo taken over
+    std::uint32_t command = 0;  // the action the rift is about
+    std::uint32_t from = 0;     // the tick you took over on
+    std::uint32_t cause = 0;    // of your doing that caused it
+    std::uint32_t back = 0;     // where you return to: the tick you were spat out on
+    Track original;
+    std::vector<Action> actions;  // those of the Echo after `from`
+};
+inline constexpr std::uint32_t kRunUp = 3 * 30;  // ticks before the trouble that you take over
+
 // Follows the live player's doings and says whether they open a time rift. Something that can
 // still be undone (a hold) warns first and opens when it takes effect; anything else opens at once.
 class RiftWatch {
@@ -33,6 +53,7 @@ public:
         Stage stage = Stage::Calm;
         Rift rift;                // the earliest one
         std::uint32_t cause = 0;  // the tick of the live action that did it
+        std::uint32_t opened = 0;  // the tick on which it opened
     };
     // Call after every step, seek or take-back.
     const State& update(const Simulation& sim);

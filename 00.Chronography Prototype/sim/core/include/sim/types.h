@@ -108,14 +108,14 @@ PayLevel payOf(Position);
 
 // Something a version of the player did. Commands are the only outside influence on the
 // world, so the config plus all commands reproduce every tick exactly.
-enum class CommandType : std::uint8_t { Move = 0, Hold = 1, Release = 2, Explode = 3 };
+enum class CommandType : std::uint8_t { Move = 0, Hold = 1, Release = 2, Explode = 3, Place = 4 };
 
 struct Command {
     std::uint32_t tick = 0;  // the tick it takes effect on; set by the simulation
     CommandType type = CommandType::Move;
     std::int8_t moveX = 0, moveY = 0;  // Move: -1, 0 or 1 per axis
     // Move: a = speed in mm per tick (0 = default). Hold/Release: a = entity id.
-    // Explode: x, y, radius (mm).
+    // Explode: x, y, radius (mm). Place: x, y, where a redone Echo is put back on its way.
     std::int32_t a = 0, b = 0, c = 0;
 
     static Command move(int x, int y, std::int32_t speed = 0) {
@@ -129,8 +129,9 @@ struct Command {
     static Command explode(std::int32_t x, std::int32_t y, std::int32_t radius, int floor = 0) {
         return {0, CommandType::Explode, static_cast<std::int8_t>(floor), 0, x, y, radius};
     }
+    static Command place(std::int32_t x, std::int32_t y) { return {0, CommandType::Place, 0, 0, x, y, 0}; }
     // True if the command can change entities (moving the ethereal player cannot).
-    bool touchesWorld() const { return type != CommandType::Move; }
+    bool touchesWorld() const { return type != CommandType::Move && type != CommandType::Place; }
 };
 static_assert(sizeof(Command) == 20);
 

@@ -1,46 +1,97 @@
-// The notice over the map when what you did changes something for an Echo.
+// The notice over the map when what you did changes something for an Echo, and while you
+// resolve that by being the Echo.
 #pragma once
 
 #include "time_bar.h"
 
 namespace {
 
-// What the Echo was going to do, in words.
-std::string echoAction(const sim::Simulation& sim, const sim::Rift& rift) {
-    const sim::Command& command = sim.echoTracks()[rift.track].commands[rift.command];
-    const std::string echo = "Echo " + std::to_string(rift.track + 1);
+// What an action of an Echo is, in words.
+std::string echoAction(const sim::Simulation& sim, const sim::Command& command, std::uint32_t track) {
+    const std::string echo = "Echo " + std::to_string(track + 1);
     if (command.type == sim::CommandType::Explode) return echo + "'s blast";
-    const std::string whom = rift.subject < sim.entities().size() ? sim.nameOf(rift.subject) : "someone";
-    return echo + (command.type == sim::CommandType::Hold ? "'s hold on " : "'s release of ") + whom;
+    const auto whom = static_cast<std::size_t>(command.a);
+    return echo + (command.type == sim::CommandType::Hold ? "'s hold on " : "'s release of ") +
+           (whom < sim.entities().size() ? sim.nameOf(whom) : std::string("someone"));
 }
 
-// Shows what is coming or open, and returns true if asked to take the cause of it back.
-bool riftNotice(const sim::Simulation& sim, const sim::RiftWatch::State& state, float middle, float top) {
-    if (state.stage == sim::RiftWatch::Stage::Calm) return false;
-    const sim::Rift& rift = state.rift;
-    if (rift.track >= sim.echoTracks().size() || rift.command >= sim.echoTracks()[rift.track].commands.size()) {
-        return false;
-    }
-    const bool open = state.stage == sim::RiftWatch::Stage::Open;
+enum class RiftChoice : std::uint8_t { None, TakeBack, Resolve, GiveUp };
+
+double secondsOf(std::uint32_t ticks) { return static_cast<double>(ticks) / sim::kTicksPerSecond; }
+
+void beginRiftWindow(float middle, float top) {
     ImGui::SetNextWindowPos({middle, top}, ImGuiCond_Always, {0.5f, 0});
     ImGui::Begin("##rift", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove);
-    const std::string action = echoAction(sim, rift);
+}
+
+bool riftKey(ImGuiKey key) { return !ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(key, false); }
+
+// What is left to do as the Echo, and marks on the map for it and for where it has to be.
+RiftChoice resolvingNotice(const sim::Simulation& sim, const MapView& view, float middle, float top) {
+    const sim::Resolution& resolution = *sim.resolving();
+    const sim::Vec3i here = sim.avatars()[resolution.track].position;
+    const sim::Vec3i there = sim::avatarPositionAt(sim.config(), resolution.original, sim.tick());
+    const double away = static_cast<double>(sim::distance(here, there)) / 1000;
+
+    ImDrawList* draw = ImGui::GetBackgroundDrawList();
+    const SDL_FPoint self = view.toScreen(here), mark = view.toScreen(there);
+    draw->AddCircle({self.x, self.y}, ui(14), IM_COL32(255, 255, 255, 230), 0, ui(2.5f));
+    draw->AddCircle({mark.x, mark.y}, ui(9), IM_COL32(190, 140, 255, 255), 0, ui(2.5f));
+    if (away * 1000 > sim::kSameSpot) draw->AddLine({self.x, self.y}, {mark.x, mark.y}, IM_COL32(190, 140, 255, 130), ui(1.5f));
+
+    beginRiftWindow(middle, top);
+    ImGui::TextColored({0.75f, 0.6f, 1, 1}, "You are Echo %u. Space plays.", resolution.track + 1);
+    ImGui::TextUnformatted("Do again what it did:");
+    for (const sim::Resolution::Action& action : resolution.actions) {
+        const sim::Command& command = resolution.original.commands[action.command];
+        const std::string text = echoAction(sim, command, resolution.track);
+        ImGui::TextColored(action.met ? ImVec4{0.5f, 0.9f, 0.5f, 1} : ImVec4{1, 1, 1, 1}, "  %s %s (at %.1f s)%s",
+                           action.met ? "done:" : "to do:", text.c_str(), secondsOf(command.tick),
+                           action.command == resolution.command ? "  <- the rift" : "");
+    }
+    ImGui::Text("Then meet its way again (purple ring): %.1f m off.", away);
+    const bool give = ImGui::Button("Give up (Backspace)") || riftKey(ImGuiKey_Backspace);
+    ImGui::SetItemTooltip("Leaves the Echo as it was and takes back what you did at %.1f s.", secondsOf(resolution.cause));
+    ImGui::End();
+    return give ? RiftChoice::GiveUp : RiftChoice::None;
+}
+
+// Shows what is coming, open or being resolved, and returns what was chosen.
+RiftChoice riftNotice(const sim::Simulation& sim, const sim::RiftWatch::State& state, const std::string& note,
+                      const MapView& view, float top) {
+    const float middle = view.left + view.size / 2;
+    if (sim.resolving()) return resolvingNotice(sim, view, middle, top);
+    if (state.stage == sim::RiftWatch::Stage::Calm) {
+        if (note.empty()) return RiftChoice::None;
+        beginRiftWindow(middle, top);
+        ImGui::TextUnformatted(note.c_str());
+        ImGui::End();
+        return RiftChoice::None;
+    }
+    const sim::Rift& rift = state.rift;
+    if (rift.track >= sim.echoTracks().size() || rift.command >= sim.echoTracks()[rift.track].commands.size()) {
+        return RiftChoice::None;
+    }
+    beginRiftWindow(middle, top);
+    const std::string action = echoAction(sim, sim.echoTracks()[rift.track].commands[rift.command], rift.track);
     const char* outcome = rift.why == sim::RiftWhy::NotDone ? "can no longer happen" : "comes out differently";
-    const auto seconds = [](std::uint32_t ticks) { return static_cast<double>(ticks) / sim::kTicksPerSecond; };
-    if (open) {
+    RiftChoice choice = RiftChoice::None;
+    if (state.stage == sim::RiftWatch::Stage::Open) {
         ImGui::TextColored({1, 0.45f, 0.4f, 1}, "TIME RIFT");
-        ImGui::Text("%s %s (at %.1f s).", action.c_str(), outcome, seconds(rift.tick));
+        ImGui::Text("%s %s (at %.1f s).", action.c_str(), outcome, secondsOf(rift.tick));
+        if (ImGui::Button("Resolve it (Enter)") || riftKey(ImGuiKey_Enter)) choice = RiftChoice::Resolve;
+        ImGui::SetItemTooltip("Be that Echo from a little before, and make it come out as it did.");
+        ImGui::SameLine();
     } else {
         ImGui::TextColored({1, 0.85f, 0.35f, 1}, "A rift is coming in %.1f s",
-                           seconds(rift.tick > sim.tick() ? rift.tick - sim.tick() : 0));
+                           secondsOf(rift.tick > sim.tick() ? rift.tick - sim.tick() : 0));
         ImGui::Text("%s %s, unless you undo what you did.", action.c_str(), outcome);
     }
-    const bool back = ImGui::Button("Take it back (Backspace)") ||
-                      (!ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Backspace, false));
-    ImGui::SetItemTooltip("Goes back to just before what you did at %.1f s.", seconds(state.cause));
+    if (ImGui::Button("Take it back (Backspace)") || riftKey(ImGuiKey_Backspace)) choice = RiftChoice::TakeBack;
+    ImGui::SetItemTooltip("Goes back to just before what you did at %.1f s.", secondsOf(state.cause));
     ImGui::End();
-    return back;
+    return choice;
 }
 
 }  // namespace

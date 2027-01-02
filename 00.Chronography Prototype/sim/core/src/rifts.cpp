@@ -16,7 +16,18 @@ bool same(const ActionResult& a, const ActionResult& b) {
 
 // The first time an action is played says what it does; from then on an Echo's is held to it.
 void Simulation::judge(std::size_t track, std::uint32_t command, ActionResult result) {
-    const bool echo = track < echoes_.size();
+    const bool redone = resolution_ && track == resolution_->track;
+    const bool echo = track < echoes_.size() && !redone;
+    if (redone) {
+        const Command& now = echoes_[track].commands[command];
+        for (Resolution::Action& action : resolution_->actions) {
+            const Command& then = resolution_->original.commands[action.command];
+            if (action.met || then.type != now.type || (now.type != CommandType::Explode && then.a != now.a)) continue;
+            if (!same(action.result, result)) continue;
+            action.met = true;
+            break;
+        }
+    }
     auto& results = (echo ? echoes_[track] : live_).results;
     const auto at = std::lower_bound(results.begin(), results.end(), command,
                                      [](const ActionResult& r, std::uint32_t n) { return r.command < n; });
@@ -42,7 +53,7 @@ std::vector<Rift> Simulation::foresee() const {
             if (c.touchesWorld() && c.tick > tick_) last = std::max(last, std::min(c.tick, loopTicks_));
         }
     }
-    if (last == 0) return {};
+    if (last == 0 || resolution_) return {};
     Simulation ahead = *this;
     ahead.forecasting_ = true;
     ahead.pending_.clear();
@@ -52,7 +63,7 @@ std::vector<Rift> Simulation::foresee() const {
 }
 
 void Simulation::takeBack(std::uint32_t from) {
-    if (from == 0 || from > loopTicks_) return;
+    if (from == 0 || from > loopTicks_ || resolution_) return;
     auto& log = live_.commands;
     while (!log.empty() && log.back().tick >= from) log.pop_back();
     forgetFuture(from);
@@ -61,14 +72,116 @@ void Simulation::takeBack(std::uint32_t from) {
 
 // Whatever was worked out for `from` and later belongs to a future that no longer happens.
 void Simulation::forgetFuture(std::uint32_t from) {
-    const std::size_t commands = live_.commands.size();
-    next_.back() = std::min(next_.back(), commands);
-    while (!live_.results.empty() && live_.results.back().command >= commands) live_.results.pop_back();
+    Track& track = controlledTrack();
+    const std::size_t commands = track.commands.size();
+    next_[controlled()] = std::min(next_[controlled()], commands);
+    while (!track.results.empty() && track.results.back().command >= commands) track.results.pop_back();
     while (!snapshots_.empty() && snapshots_.back()->tick >= from) snapshots_.pop_back();
     forgetRecords(from);
 }
 
+bool Simulation::startResolving(const Rift& rift, std::uint32_t cause, std::uint32_t opened) {
+    if (resolution_ || rift.track >= echoes_.size() || cause == 0 || rift.tick == 0) return false;
+    const std::uint32_t trouble = std::min(cause, rift.tick) - 1;
+    Resolution resolution{rift.track, rift.command, trouble > kRunUp ? trouble - kRunUp : 0, cause, opened,
+                          echoes_[rift.track], {}};
+    for (const ActionResult& result : resolution.original.results) {
+        if (resolution.original.commands[result.command].tick > resolution.from) {
+            resolution.actions.push_back({result.command, false, result});
+        }
+    }
+    seekTo(resolution.from);
+    resolution_ = std::move(resolution);
+    auto& log = controlledTrack().commands;
+    while (!log.empty() && log.back().tick > resolution_->from) log.pop_back();
+    forgetFuture(resolution_->from + 1);
+    return true;
+}
+
+std::optional<std::uint32_t> Simulation::tryReturn() {
+    if (!resolution_ || tick_ <= resolution_->from) return std::nullopt;
+    const Resolution& r = *resolution_;
+    for (const Resolution::Action& action : r.actions) {
+        const bool due = action.command == r.command || r.original.commands[action.command].tick <= tick_;
+        if (due && !action.met) return std::nullopt;
+    }
+    const Vec3i there = avatarPositionAt(config_, r.original, tick_);
+    if (distance(avatars_[r.track].position, there) > kSameSpot) return std::nullopt;
+
+    // The redone track: what you did up to now, a step back onto the old way, and the rest of it.
+    Track revised = echoes_[r.track];
+    const auto add = [&](Command command) {
+        command.tick = tick_ + 1;
+        revised.commands.push_back(command);
+    };
+    Command heading = Command::move(0, 0);
+    for (const Command& c : r.original.commands) {
+        if (c.type == CommandType::Move && c.tick <= tick_) heading = c;
+    }
+    add(Command::place(there.x, there.y));
+    add(heading);
+    const auto resultOf = [&](std::uint32_t command) {
+        return std::find_if(r.original.results.begin(), r.original.results.end(),
+                            [&](const ActionResult& result) { return result.command == command; });
+    };
+    // An action done again is still held to what it first came to.
+    std::vector<bool> taken(revised.results.size(), false);
+    for (const Resolution::Action& action : r.actions) {
+        if (!action.met) continue;
+        const Command& then = r.original.commands[action.command];
+        for (std::size_t i = 0; i < revised.results.size(); ++i) {
+            const Command& now = revised.commands[revised.results[i].command];
+            if (taken[i] || now.tick <= r.from || now.type != then.type ||
+                (now.type != CommandType::Explode && now.a != then.a) || !same(action.result, revised.results[i])) {
+                continue;
+            }
+            const std::uint32_t number = revised.results[i].command;
+            revised.results[i] = action.result;
+            revised.results[i].command = number;
+            taken[i] = true;
+            break;
+        }
+    }
+    for (std::uint32_t n = 0; n < r.original.commands.size(); ++n) {
+        const Command& c = r.original.commands[n];
+        if (c.tick <= tick_) continue;
+        const bool early = std::any_of(r.actions.begin(), r.actions.end(),
+                                       [&](const Resolution::Action& a) { return a.command == n && a.met; });
+        if (early) continue;
+        if (const auto result = resultOf(n); result != r.original.results.end()) {
+            revised.results.push_back(*result);
+            revised.results.back().command = static_cast<std::uint32_t>(revised.commands.size());
+        }
+        revised.commands.push_back(c);
+    }
+    revised.pathHash = 0;  // another way: worked out anew
+
+    const std::uint32_t back = r.back, mismatches = mismatches_;
+    echoes_[r.track] = std::move(revised);
+    resolution_.reset();
+    load(std::move(echoes_), std::move(live_), loopsCompleted_);
+    mismatches_ = mismatches;
+    return back > 0 ? back - 1 : 0;
+}
+
+void Simulation::giveUp() {
+    if (!resolution_) return;
+    const std::uint32_t cause = resolution_->cause;
+    echoes_[resolution_->track] = std::move(resolution_->original);
+    resolution_.reset();
+    snapshots_.clear();
+    forgetRecords(0);
+    resetToStart();
+    while (!live_.commands.empty() && live_.commands.back().tick >= cause) live_.commands.pop_back();
+    forgetFuture(cause);
+    seekTo(cause - 1);
+}
+
 const RiftWatch::State& RiftWatch::update(const Simulation& sim) {
+    if (sim.resolving()) {
+        reset();
+        return state_;
+    }
     const std::uint32_t now = sim.tick();
     std::size_t actions = 0;
     std::uint32_t latest = 0;
@@ -97,6 +210,7 @@ const RiftWatch::State& RiftWatch::update(const Simulation& sim) {
             if (fresh && kind != CommandType::Hold && kind != CommandType::Release) {
                 state_.stage = Stage::Open;
                 state_.cause = latest;
+                state_.opened = now;
             } else if (state_.stage != Stage::Open) {
                 state_.stage = Stage::Coming;
             }
@@ -110,6 +224,7 @@ const RiftWatch::State& RiftWatch::update(const Simulation& sim) {
     for (const Rift& rift : sim.rifts()) {
         if (rift.tick > now) continue;
         if (state_.stage == Stage::Calm) state_.cause = latest;
+        if (state_.stage != Stage::Open) state_.opened = now;
         state_.stage = Stage::Open;
         state_.rift = rift;
         break;

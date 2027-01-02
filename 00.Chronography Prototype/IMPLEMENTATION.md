@@ -190,7 +190,7 @@ Measured for one 30-minute loop (a move command every 2 s, one blast a minute; `
 - Seeking restores the nearest snapshot and replays. The live log is kept, and plays out again, until you give new input; that drops the live commands from that tick on.
 
 ## Time rifts
-The rules are in `../MECHANICS.md`. Built: spotting a rift and taking back what caused it (`core/src/rifts.cpp`, `viewer/rift_notice.h`). Resolving one is not built yet.
+The rules are in `../MECHANICS.md`. Built: spotting a rift, taking back what caused it, and resolving it (`core/src/rifts.cpp`, `viewer/rift_notice.h`).
 
 - Every action of yours on the world (hold, release, blast) notes what it came to when first played: whether it did anything, where the one concerned was and how they were, or who a blast caught and how badly. In later loops the Echo's action is held to that.
 - It is a rift when the Echo can no longer do it, or it comes out differently. A spot within 2 m counts as the same (`kSameSpot`).
@@ -199,10 +199,15 @@ The rules are in `../MECHANICS.md`. Built: spotting a rift and taking back what 
 - A check costs about 45 ms for each minute of loop still ahead, at 1,000 entities (`sim_bench --suite`, "rift check"): under the 1 s aimed for up to about 20 minutes. Starting from what was recorded, not playing all of it again, is the likely way to shorten it.
 - Not covered: something an Echo relied on without touching it, and an Echo's action merely losing its purpose.
 
-To build for resolving:
-- Take over an Echo from a tick: its track is copied up to that tick and continued with new input. The original stays, because tracks are never edited.
-- Check sync with the recorded future: `avatarPositionAt` gives the position of any track at any tick. **There.**
-- Hand back to the present self: swap the revised track in, replay the loop from tick 0 (old snapshots are invalid) to just before the spit-out tick, and continue the live log.
+Resolving (`Simulation::startResolving`, `tryReturn`, `giveUp`):
+- "Resolve it" makes you the Echo from 3 s before the trouble: what you do goes into its track, and your present self waits where it did the thing. Your doing still happens, as recorded.
+- Every action the Echo had after that point has to be done again with the same result, the one the rift is about before you can leave, the others by the time they were first done.
+- Then meet its old way again (within 2 m). You are put exactly back on it, the redone start is joined to the old rest of the track, and the loop is replayed with it to the moment you were spat out.
+- The old track is kept until then: giving up, or reaching the end of the loop, restores it and takes back what you did.
+- A redone action is still held to what the first one came to, so results do not drift by 2 m each time.
+- A further rift opens in the same way once the first is resolved, the earliest first.
+- What can be resolved is limited by what can be done: someone a blast killed cannot be held again, so that rift can only be given up.
+- Not yet: the bubble around your waiting present self.
 
 ## Checksums
 - State checksum: FNV-style hash of tick, entities and players.

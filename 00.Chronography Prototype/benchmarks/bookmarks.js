@@ -28,4 +28,5 @@ window.BOOKMARKS = [
   { v: "0.39", kind: "refactoring", text: "The viewer split into parts by subject. It draws the same pixels as before." },
   { v: "0.40", kind: "new feature", text: "Floors below the ground and above it in a level; the cabin has a cellar and an upstairs." },
   { v: "0.41", kind: "new feature", text: "Time rifts are spotted. New benchmark: how long saying so takes, by loop length." },
+  { v: "0.42", kind: "new feature", text: "Time rifts can be resolved by being the Echo." },
 ];

@@ -257,6 +257,61 @@ void riftsWork() {
     CHECK(s.mismatches() == 0 && s.echoTracks().size() == 1);
 }
 
+// Resolving: the Echo lets go of whom you held, so that it can hold them as it did.
+void resolvingWorks() {
+    sim::Simulation s(sim::SimConfig{1000, 60, 7, 200});
+    std::uint32_t npc = 0;
+    while (s.entities()[npc].kind != sim::EntityKind::Npc) ++npc;
+    const auto run = [&](std::uint32_t to) {
+        while (s.tick() < to) s.step();
+    };
+    run(900);
+    s.queue(sim::Command::hold(npc));
+    run(1000);
+    while (s.loopsCompleted() == 0) s.step();
+    const sim::Track original = s.echoTracks()[0];
+
+    sim::RiftWatch watch;
+    const auto cause = [&] {
+        run(100);
+        s.queue(sim::Command::hold(npc));
+        while (watch.update(s).stage != sim::RiftWatch::Stage::Open && s.tick() < 1200) s.step();
+        CHECK(watch.state().stage == sim::RiftWatch::Stage::Open && watch.state().opened == 901);
+    };
+    cause();
+    const auto at = watch.state();
+    CHECK(s.startResolving(at.rift, at.cause, at.opened));
+    CHECK(s.resolving() && s.tick() == 100 - sim::kRunUp && s.resolving()->actions.size() == 1);
+    // Giving up leaves everything as it was before you did anything.
+    s.giveUp();
+    CHECK(!s.resolving() && s.tick() == 100 && s.foresee().empty());
+    CHECK(s.echoTracks()[0].commands.size() == original.commands.size());
+
+    watch.reset();
+    run(0);
+    s.seekTo(50);
+    cause();
+    CHECK(s.startResolving(watch.state().rift, watch.state().cause, watch.state().opened));
+    run(150);
+    s.queue(sim::Command::release(npc));
+    run(900);
+    CHECK(!s.tryReturn());  // not done yet
+    s.queue(sim::Command::hold(npc));
+    s.step();
+    CHECK(s.resolving()->actions[0].met);
+    const auto back = s.tryReturn();
+    CHECK(back && *back == 900);
+    CHECK(!s.resolving() && s.echoTracks().size() == 1);
+    run(back.value_or(0));
+    CHECK(s.foresee().empty() && s.rifts().empty());
+    watch.reset();
+    CHECK(watch.update(s).stage == sim::RiftWatch::Stage::Calm);
+    while (s.loopsCompleted() == 1) s.step();
+    CHECK(s.mismatches() == 0 && s.echoTracks().size() == 2);
+    while (s.loopsCompleted() == 2) s.step();
+    CHECK(s.mismatches() == 0 && s.rifts().empty());
+}
+
 // The map with floors: people get upstairs by the stairs or the lift, and a blast stays on
 // its own floor.
 void floorsWork() {
@@ -1412,6 +1467,7 @@ int main() {
     levelsWork();
     floorsWork();
     riftsWork();
+    resolvingWorks();
     inspectionWorks();
     interferenceReplays();
     holdAndReturn();
