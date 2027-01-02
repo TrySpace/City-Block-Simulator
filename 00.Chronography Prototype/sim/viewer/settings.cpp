@@ -129,8 +129,16 @@ void RunMarker::markCleanExit() {
 
 Settings startupSettings(const std::filesystem::path& saved, const Settings& defaults, bool previousRunCrashed) {
     if (!previousRunCrashed) return loadSettings(saved, defaults);
-    saveSettings(saved, defaults);
-    return defaults;
+    // Which paths are drawn is kept: it does no harm, and a run that was only closed the hard
+    // way should not lose it.
+    const Settings last = loadSettings(saved, defaults);
+    Settings settings = defaults;
+    for (const auto flag : {&Settings::allPaths, &Settings::creaturePaths, &Settings::movingPaths, &Settings::ownTrail,
+                            &Settings::echoPaths, &Settings::wholePaths}) {
+        settings.*flag = last.*flag;
+    }
+    saveSettings(saved, settings);
+    return settings;
 }
 
 }  // namespace viewer
