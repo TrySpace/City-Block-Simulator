@@ -90,8 +90,8 @@ private:
     bool crashed_ = false;
 };
 
-// The start-up rule: defaults after a crash (and the saved file is overwritten with
-// them), otherwise the saved settings.
+// The start-up rule: the saved settings, or after a crash the defaults with only the saved
+// path checkboxes (and the saved file is overwritten with that).
 Settings startupSettings(const std::filesystem::path& saved, const Settings& defaults, bool previousRunCrashed);
 
 }  // namespace viewer

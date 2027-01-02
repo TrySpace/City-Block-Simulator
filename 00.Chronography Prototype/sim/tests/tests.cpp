@@ -1912,6 +1912,15 @@ void settingsAndCrashRecovery() {
     second.markCleanExit();
     CHECK(!fs::exists(markerFile));
 
+    // After a crash the path checkboxes stay as they were, everything else is the default.
+    viewer::Settings ticked = changed;
+    ticked.allPaths = ticked.creaturePaths = ticked.movingPaths = ticked.echoPaths = true;
+    CHECK(viewer::saveSettings(file, ticked));
+    viewer::Settings expected = defaults;
+    expected.allPaths = expected.creaturePaths = expected.movingPaths = expected.echoPaths = true;
+    CHECK(viewer::startupSettings(file, defaults, true) == expected);
+    CHECK(viewer::loadSettings(file) == expected);
+
     std::ofstream(file) << "{ not json";
     CHECK(viewer::loadSettings(file) == defaults);
     std::ofstream(file) << R"({"entityCount": 99999999999, "loopSeconds": -5, "seed": "x", "dotRadiusPixels": 500})";

@@ -299,9 +299,9 @@ First version (`core/src/possession.cpp`), following stage seven of `PLAN 0.md`.
 - Command line: `--settings-dir <dir>`, `--frames <n>`, `--screenshot <file.bmp>`, `--select <index>`, `--site <index>`, `--group <type id>`, `--debug-tab 1`, `--hover <index>`, `--hover-stop <row>`, `--floor <n>`, `--demo 1`, `--zoom <factor>`, `--fixed-step 1` (one frame is one tick, for timings).
 
 ## Settings
-- Saved as `settings.json` in `%APPDATA%\Chronography\Prototype` and restored on start.
+- Saved as `settings.json` in `%APPDATA%\Chronography\Prototype` as soon as changed (0.56.1), and restored on start.
 - "Reset to defaults" button.
-- Crash recovery: `running.marker` exists while the app runs. If it is still there at start (crash, kill, hang), defaults are loaded and the panel says so. Running two viewers at once also triggers this.
+- Crash recovery: `running.marker` exists while the app runs. If it is still there at start (crash, kill, hang), defaults are loaded and the panel says so; only the path checkboxes are kept (0.56.1). Running two viewers at once also triggers this.
 
 ## Measurements
 Stage three report. Ryzen 5 1600, RTX 3070, 32 GB, Release build, 200 m map. A tick has 33 ms; a frame has 16.7 ms at 60 a second. The target is 1,000 entities.

@@ -249,7 +249,6 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
         ImGui::Checkbox("Creatures", &draft.creaturePaths);
         ImGui::SameLine();
         ImGui::Checkbox("Objects", &draft.movingPaths);
-        ImGui::SameLine();
         ImGui::Checkbox("Your trail", &draft.ownTrail);
         ImGui::SetItemTooltip("Where your present self has been this loop, as wide as the focused path");
         ImGui::SameLine();
@@ -484,7 +483,7 @@ PanelResult sidePanel(const sim::Simulation& sim, viewer::Settings& draft, const
     PanelResult result;
     beginPanel("Panel", x, kPanelWidth, height);
     ImGui::TextColored({0.4f, 1, 0.5f, 1}, "Version %s  -  %s build", CHRONO_VERSION, CHRONO_BUILD);
-    if (recovered) ImGui::TextColored({1, 0.6f, 0.3f, 1}, "Last run ended unexpectedly: defaults loaded.");
+    if (recovered) ImGui::TextColored({1, 0.6f, 0.3f, 1}, "Last run ended unexpectedly: defaults loaded, path boxes kept.");
     // Above the sections, so that it is always at hand.
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("Highlight changes:");

@@ -141,6 +141,7 @@ int run(const Options& options) {
     const bool recovered = marker.previousRunCrashed();
     viewer::Settings active = viewer::startupSettings(saved, recovered ? factory : defaults, recovered);
     viewer::Settings draft = active;
+    viewer::Settings kept = active;  // as last written to the file
 
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
@@ -1265,6 +1266,9 @@ int run(const Options& options) {
             active.openSections = draft.openSections;
             viewer::saveSettings(saved, active);
         }
+        // Written as soon as it is changed, so that it does not depend on how the run ends. Not
+        // while a slider is held.
+        if (active != kept && !ImGui::IsAnyItemActive() && viewer::saveSettings(saved, active)) kept = active;
         if (command) simulation->queue(*command);
         if (choice != RiftChoice::None) {
             if (choice == RiftChoice::TakeBack) simulation->takeBack(rifts.state().cause);
