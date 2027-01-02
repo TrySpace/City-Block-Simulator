@@ -98,6 +98,7 @@ Simulation::Simulation(const SimConfig& config, std::shared_ptr<const Taxonomy> 
 void Simulation::layOut() {
     const MapData& data = *map();
     nav_ = std::make_shared<Nav>(data, *types_);
+    solids_ = std::make_shared<Solids>(data, *types_);
     const std::int32_t edge = config_.mapSizeMetres * 1000, middle = edge / 2;
     for (const MapThing& thing : data.things) {
         const TypeInfo& type = (*types_)[thing.type];

@@ -32,6 +32,8 @@ struct Options {
     int hoverStop = -1;        // an itinerary row to hover
     bool follow = false;       // the camera stays on the followed one
     bool followPlayer = false;  // the camera stays on you
+    int followEcho = 0;         // the Echo followed, by its number; 0 for none
+    bool zoomSweep = false;     // the wheel turns by itself, in and out, to time it
 };
 
 // SDL hands out UTF-8 paths; std::filesystem needs to be told so.
@@ -65,6 +67,8 @@ Options parseOptions(int argc, char** argv) {
         else if (key == "--legend-end") options.legendEnd = std::strtol(argv[i + 1], nullptr, 10) != 0;
         else if (key == "--event") options.event = static_cast<int>(std::strtol(argv[i + 1], nullptr, 10));
         else if (key == "--hover-event") options.hoverEvent = static_cast<int>(std::strtol(argv[i + 1], nullptr, 10));
+        else if (key == "--zoom-sweep") options.zoomSweep = std::strtol(argv[i + 1], nullptr, 10) != 0;
+        else if (key == "--follow-echo") options.followEcho = static_cast<int>(std::strtol(argv[i + 1], nullptr, 10));
         else if (key == "--follow-player") options.followPlayer = std::strtol(argv[i + 1], nullptr, 10) != 0;
         else if (key == "--follow") options.follow = std::strtol(argv[i + 1], nullptr, 10) != 0;
         else if (key == "--happened") options.happened = std::strtol(argv[i + 1], nullptr, 10) != 0;

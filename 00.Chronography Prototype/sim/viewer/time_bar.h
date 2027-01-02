@@ -45,12 +45,83 @@ struct Transport {
     std::optional<std::uint32_t> seek;
     bool restart = false;
     int event = -1;  // the incident whose mark is under the mouse
+    int echo = -1;   // the Echo whose line was clicked
 };
+
+constexpr std::size_t kEchoRows = 4;  // on show; the rest scroll
+constexpr float kEchoRow = 15;
+
+// How much taller the bar is for the Echoes' own lines.
+float echoLinesHeight(const sim::Simulation& sim) {
+    const std::size_t rows = std::min(sim.echoTracks().size(), kEchoRows);
+    return rows ? ui(kEchoRow) * static_cast<float>(rows) + ui(6) : 0;
+}
+
+// When an Echo was done: the last thing it did, if after that it only stood; the end of its
+// loop if it was walking to the last.
+std::uint32_t endOf(const sim::Track& track) {
+    if (track.commands.empty()) return 0;
+    const sim::Command& last = track.commands.back();
+    const bool walking = last.type == sim::CommandType::Move && (last.moveX || last.moveY);
+    return walking ? track.length : last.tick;
+}
+
+constexpr ImU32 kEndMark = IM_COL32(255, 77, 230, 255);
+
+// A line for each Echo under the bar, on the same scale; a click follows that Echo.
+int echoLines(const sim::Simulation& sim, int followed, float left, float width, std::uint32_t total) {
+    const auto tracks = sim.echoTracks();
+    if (tracks.empty()) return -1;
+    int clicked = -1;
+    ImGui::SetCursorScreenPos({left, ImGui::GetCursorScreenPos().y + ui(4)});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
+    const float height = ui(kEchoRow) * static_cast<float>(std::min(tracks.size(), kEchoRows));
+    // The scroll bar takes room on the right; the lines keep the scale of the bar above.
+    ImGui::BeginChild("echoes", {width + ImGui::GetStyle().ScrollbarSize, height});
+    const auto xAt = [&](std::uint32_t tick) {
+        return left + width * static_cast<float>(tick) / static_cast<float>(total);
+    };
+    ImGuiListClipper clipper;
+    clipper.Begin(static_cast<int>(tracks.size()), ui(kEchoRow));
+    while (clipper.Step()) {
+        for (int e = clipper.DisplayStart; e < clipper.DisplayEnd; ++e) {
+            const sim::Track& track = tracks[static_cast<std::size_t>(e)];
+            const ImVec2 at = ImGui::GetCursorScreenPos();
+            ImGui::PushID(e);
+            if (ImGui::InvisibleButton("echo", {width, ui(kEchoRow)})) clicked = e;
+            ImGui::PopID();
+            const bool on = e == followed, over = ImGui::IsItemHovered();
+            ImDrawList* draw = ImGui::GetWindowDrawList();
+            const float top = at.y + ui(2), bottom = at.y + ui(kEchoRow) - ui(1), end = xAt(endOf(track));
+            draw->AddRectFilled({left, top}, {left + width, bottom}, IM_COL32(45, 50, 60, over ? 255 : 170));
+            draw->AddRectFilled({left, top}, {end, bottom}, IM_COL32(150, 110, 220, on ? 230 : over ? 170 : 110));
+            if (on) draw->AddRect({left, top}, {left + width, bottom}, IM_COL32(255, 255, 255, 230));
+            for (const sim::Command& command : track.commands) {
+                if (!command.touchesWorld()) continue;
+                const float px = xAt(command.tick);
+                draw->AddLine({px, top}, {px, bottom}, IM_COL32(255, 90, 90, 255), ui(2));
+            }
+            draw->AddRectFilled({end - ui(2), at.y}, {end + ui(2), at.y + ui(kEchoRow)}, kEndMark);
+            draw->AddLine({xAt(sim.tick()), at.y}, {xAt(sim.tick()), at.y + ui(kEchoRow)}, IM_COL32(255, 255, 255, 200));
+            char name[24];
+            std::snprintf(name, sizeof name, "Echo %d", e + 1);
+            draw->AddText(ImGui::GetFont(), ImGui::GetFontSize() * 0.85f, {left + ui(4), top}, IM_COL32(245, 240, 255, 255), name);
+            if (over) {
+                ImGui::SetTooltip("%s: done at %.2f s. Click to %s.", name,
+                                  static_cast<double>(endOf(track)) / sim::kTicksPerSecond, on ? "let go" : "follow");
+            }
+        }
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleVar(2);
+    return clicked;
+}
 
 // The player under the map: transport buttons and playback speed, then the loop as a bar
 // with seconds above, ticks below and red marks where a player changed the world.
 Transport timeBar(const sim::Simulation& sim, bool& paused, float& speed, float x, float width, float top,
-                  int hoverEvent) {
+                  int hoverEvent, int followedEcho) {
     Transport result;
     std::optional<std::uint32_t>& target = result.seek;
     ImGui::SetNextWindowPos({x, top});
@@ -98,7 +169,8 @@ Transport timeBar(const sim::Simulation& sim, bool& paused, float& speed, float 
     ImGui::Text("%.2f / %u s    tick %u / %u    loop %u", static_cast<double>(now) / kSecond, allSeconds, now, total,
                 sim.loopsCompleted() + 1);
     const ImVec2 at = ImGui::GetCursorScreenPos();
-    const ImVec2 size{std::max(ui(50), ImGui::GetContentRegionAvail().x), ui(54)};
+    const float scrollRoom = sim.echoTracks().size() > kEchoRows ? ImGui::GetStyle().ScrollbarSize : 0;
+    const ImVec2 size{std::max(ui(50), ImGui::GetContentRegionAvail().x - scrollRoom), ui(54)};
     ImGui::InvisibleButton("bar", size);
     const auto tickAt = [&](float mouseX) {
         const float part = std::clamp((mouseX - at.x) / size.x, 0.0f, 1.0f);
@@ -192,7 +264,16 @@ Transport timeBar(const sim::Simulation& sim, bool& paused, float& speed, float 
                           after.c_str());
     }
 
+    // Pink: where each Echo was done.
+    for (const sim::Track& track : sim.echoTracks()) {
+        const float px = xAt(endOf(track));
+        draw->AddLine({px, barTop}, {px, barBottom}, kEndMark, ui(2));
+        draw->AddQuadFilled({px, barTop - ui(1)}, {px + ui(4), barTop + ui(4)}, {px, barTop + ui(9)},
+                            {px - ui(4), barTop + ui(4)}, kEndMark);
+    }
     draw->AddLine({xAt(now), barTop - ui(2)}, {xAt(now), barBottom + ui(2)}, IM_COL32(255, 255, 255, 255), ui(2));
+    ImGui::SetCursorScreenPos({at.x, at.y + size.y});
+    result.echo = echoLines(sim, followedEcho, at.x, size.x, total);
     ImGui::End();
     return result;
 }

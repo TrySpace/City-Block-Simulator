@@ -2,7 +2,7 @@
 # Targets: sim_core (library), sim_settings (JSON settings), sim_tests, sim_bench, sim_viewer.
 cmake_minimum_required(VERSION 3.28)
 # One version per build handed over (see IMPLEMENTATION.md). Raise it before making the next one.
-project(chronography_sim VERSION 0.48 LANGUAGES C CXX)
+project(chronography_sim VERSION 0.49 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -45,7 +45,7 @@ file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/builtin_maps.h
   CONTENT "// Generated from data/maps. Do not edit.\nstatic const unsigned char kBuiltinMaps[] = {@maps_bytes@0x00};\n" @ONLY)
 
 # The simulation itself. No UI, graphics, engine or file dependencies.
-add_library(sim_core STATIC core/src/simulation.cpp core/src/behaviour.cpp core/src/records.cpp core/src/rifts.cpp core/src/obstacles.cpp core/src/possession.cpp core/src/play.cpp core/src/incidents.cpp core/src/jobs.cpp core/src/interiors.cpp
+add_library(sim_core STATIC core/src/simulation.cpp core/src/behaviour.cpp core/src/records.cpp core/src/rifts.cpp core/src/obstacles.cpp core/src/possession.cpp core/src/play.cpp core/src/solids.cpp core/src/incidents.cpp core/src/jobs.cpp core/src/interiors.cpp
     core/src/routes.cpp core/src/player.cpp core/src/taxonomy.cpp core/src/nav.cpp core/src/mapgen.cpp)
 target_include_directories(sim_core PUBLIC core/include)
 target_include_directories(sim_core PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)

@@ -53,23 +53,8 @@ void Simulation::walkBody(Avatar& avatar) {
     Avatar step = avatar;
     step.speed = static_cast<std::uint16_t>(std::max(1, avatar.sprint ? std::max(type.catchUp, type.fastest) : pace));
     walk(config_, step);
-    // A house is solid to the way-finding, but people are in and out of it all day.
-    const auto building = [&](const Vec3i& p) {
-        return std::any_of(rooms_.begin(), rooms_.end(), [&](const Room& room) {
-            constexpr std::int32_t kShell = 1'500;  // from a room's edge to its outer side
-            return room.walled && floorOf(room.centre) == floorOf(p) &&
-                   std::abs(p.x - room.centre.x) <= room.halfX + kShell &&
-                   std::abs(p.y - room.centre.y) <= room.halfY + kShell;
-        });
-    };
-    const auto free = [&](const Vec3i& p) {
-        const bool solid = nav_ && nav_->blocked(p) && !building(p) && !nav_->blocked(avatar.position);
-        return !solid && !(!obstacles_.empty() && obstructed(p) && !obstructed(avatar.position));
-    };
-    if (play()) avatar.position = throughWalls(avatar.position, step.position);
-    const Vec3i to = play() ? avatar.position : step.position;
-    if (!play()) avatar.position = slide(avatar.position, to, free);
-    else if (!obstacles_.empty() && obstructed(avatar.position) && !obstructed(positions_[id])) avatar.position = positions_[id];
+    avatar.position = throughWalls(avatar.position, step.position);
+    if (!obstacles_.empty() && obstructed(avatar.position) && !obstructed(positions_[id])) avatar.position = positions_[id];
     positions_[id] = avatar.position;
     motions_[id] = {{tick_, avatar.position}, {tick_, avatar.position}};
 }

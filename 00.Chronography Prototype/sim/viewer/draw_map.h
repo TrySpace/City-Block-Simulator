@@ -194,14 +194,26 @@ void drawPath(SDL_Renderer* renderer, const MapView& view, const sim::Simulation
 class PathLayer {
 public:
     std::uint32_t drawnTo = 0;  // the tick up to which it is drawn
+    // Set by begin(): the view has moved on and the old picture is shown moved and sized to it,
+    // so nothing is to be drawn into it this frame.
+    bool stale = false;
 
     // True if it is empty and has to be drawn in full: at once for another `key`, but for other
     // `shades` of the same lines only now and then where drawing takes long, as in
     // a cascade they change with every frame.
-    bool begin(SDL_Renderer* renderer, std::uint64_t key, std::uint64_t shades, std::uint32_t now) {
+    // `origin` and `unit` are where two fixed points of the map are on screen, and so the view.
+    bool begin(SDL_Renderer* renderer, std::uint64_t key, std::uint64_t shades, std::uint32_t now, SDL_FPoint origin,
+               SDL_FPoint unit) {
         int width = 0, height = 0;
         SDL_GetCurrentRenderOutputSize(renderer, &width, &height);
         bool anew = key != key_ || now < drawnTo || (shades != shades_ && SDL_GetTicksNS() - drawnAt_ >= wait());
+        const bool moved = origin.x != origin_.x || origin.y != origin_.y || unit.x != unit_.x || unit.y != unit_.y;
+        // While zooming or panning a picture that takes long is not drawn for every step.
+        stale = moved && !anew && texture_ && width == width_ && height == height_ && renderer == owner_ &&
+                cost_ >= kSlow && SDL_GetTicksNS() - drawnAt_ < std::max(kRedraw, 5 * cost_);
+        now_ = {origin, unit};
+        if (stale) return false;
+        anew = anew || moved;
         if (!texture_ || width != width_ || height != height_ || renderer != owner_) {
             if (texture_ && renderer == owner_) SDL_DestroyTexture(texture_);
             texture_ = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, width, height);
@@ -210,7 +222,7 @@ public:
             anew = true;
         }
         key_ = key;
-        if (anew) shades_ = shades;
+        if (anew) shades_ = shades, origin_ = origin, unit_ = unit;
         SDL_GetRenderClipRect(renderer, &clip_);
         before_ = SDL_GetRenderTarget(renderer);
         SDL_SetRenderTarget(renderer, texture_);
@@ -224,20 +236,31 @@ public:
         return anew;
     }
     // Nothing for a picture that is quickly drawn; else so long that it is under 1 frame in 100.
-    std::uint64_t wait() const { return cost_ < 8'000'000 ? 0 : 300 * cost_; }
+    std::uint64_t wait() const { return cost_ < kSlow ? 0 : 300 * cost_; }
     void took(std::uint64_t nanoseconds) { cost_ = nanoseconds, drawnAt_ = SDL_GetTicksNS(); }
     // `strength` fades the picture as a whole: lines drawn into it at full strength then do not
     // add up where they cross.
     void end(SDL_Renderer* renderer, int strength = 255) {
-        SDL_SetRenderTarget(renderer, before_);
-        SDL_SetRenderClipRect(renderer, SDL_RectEmpty(&clip_) ? nullptr : &clip_);
+        if (!stale) {
+            SDL_SetRenderTarget(renderer, before_);
+            SDL_SetRenderClipRect(renderer, SDL_RectEmpty(&clip_) ? nullptr : &clip_);
+        }
         const auto faded = static_cast<Uint8>(strength);
         SDL_SetTextureColorMod(texture_, faded, faded, faded);  // premultiplied, so both
         SDL_SetTextureAlphaMod(texture_, faded);
-        SDL_RenderTexture(renderer, texture_, nullptr, nullptr);
+        const float scale = stale ? (now_.unit.x - now_.origin.x) / (unit_.x - origin_.x) : 1.0f;
+        const SDL_FRect at{stale ? now_.origin.x - origin_.x * scale : 0, stale ? now_.origin.y - origin_.y * scale : 0,
+                           static_cast<float>(width_) * scale, static_cast<float>(height_) * scale};
+        SDL_RenderTexture(renderer, texture_, nullptr, &at);
     }
 
 private:
+    static constexpr std::uint64_t kSlow = 8'000'000, kRedraw = 150'000'000;  // nanoseconds
+    struct View {
+        SDL_FPoint origin, unit;
+    };
+    SDL_FPoint origin_{}, unit_{};  // the view the picture was drawn for
+    View now_{};
     SDL_Texture* texture_ = nullptr;
     SDL_Texture* before_ = nullptr;
     SDL_Renderer* owner_ = nullptr;
@@ -371,6 +394,8 @@ struct Paths {
     bool whole = false;  // paths to their end, not only as far as walked
     bool highlightWhole = false;  // those of what stands out to their end, the rest of the way fainter
     float trail = 0;  // width of the way your present self has walked this loop; 0: not drawn
+    int echo = -1;        // the Echo being followed: its path stands out
+    bool echoOnly = false;  // Echo paths are switched off, so only that one is drawn
 };
 
 // Who gets to the selected place next, and who only after somewhere else.
@@ -582,7 +607,7 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
         std::uint64_t key = 1469598103934665603ull;
         const auto note = [&](std::uint64_t value) { key = (key ^ value) * 1099511628211ull; };
         const SDL_FPoint origin = view.toScreen({0, 0, 0}), unit = view.toScreen({100'000, 100'000, 0});
-        for (const float value : {origin.x, origin.y, unit.x, unit.y, paths.width}) note(std::bit_cast<std::uint32_t>(value));
+        note(std::bit_cast<std::uint32_t>(paths.width));
         const sim::SimConfig& config = sim.config();
         for (const std::uint64_t value : {std::uint64_t{config.seed}, std::uint64_t{config.map}, std::uint64_t{config.entityCount},
                                           std::uint64_t{config.loopSeconds}, std::uint64_t{config.days},
@@ -621,9 +646,9 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
             kept.draw(renderer);
         };
         {
-            const bool anew = layer.begin(renderer, key, 0, now);
+            const bool anew = layer.begin(renderer, key, 0, now, origin, unit);
             const std::uint64_t started = SDL_GetTicksNS();
-            if (anew || now > layer.drawnTo) {
+            if (!layer.stale && (anew || now > layer.drawnTo)) {
                 const std::uint32_t since = anew ? 0 : layer.drawnTo;
                 walked([&](std::size_t) { return std::optional<std::uint32_t>{since}; });
                 layer.drawnTo = now;
@@ -640,10 +665,11 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
             bool again = drawnKey != key || now < strong.drawnTo;
             for (std::size_t i = 0; i < inside.size() && !again; ++i) again = inside[i] && faded(i);
             if (again) ++redrawn, drawnKey = key;
-            const bool anew = strong.begin(renderer, key ^ (redrawn * 1099511628211ull), 0, now);
+            const bool anew = strong.begin(renderer, key ^ (redrawn * 1099511628211ull), 0, now, origin, unit);
+            const std::uint64_t started = SDL_GetTicksNS();
             if (anew) std::fill(inside.begin(), inside.end(), char{0});
             const std::uint32_t since = strong.drawnTo;
-            walked([&](std::size_t i) -> std::optional<std::uint32_t> {
+            if (!strong.stale) walked([&](std::size_t i) -> std::optional<std::uint32_t> {
                 if (faded(i)) return std::nullopt;
                 if (!inside[i]) {
                     inside[i] = 1;
@@ -652,7 +678,8 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
                 if (now > since) return since;
                 return std::nullopt;
             });
-            strong.drawnTo = now;
+            if (!strong.stale) strong.drawnTo = now;
+            if (anew) strong.took(SDL_GetTicksNS() - started);
             strong.end(renderer, std::min(255, alpha * 4));
         }
         // A small pick from the legend also shows where it is still going; a large one would
@@ -688,9 +715,13 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
             const Path& path = (*paths.echoes)[echo];
             // A legend pick fades every path but that of a picked Echo.
             const bool dim = paths.filter.active() && !paths.filter.has({By::Avatar, static_cast<int>(echo)});
-            const SDL_Color colour{190, 140, 255, static_cast<Uint8>(dim ? 45 : selected ? 90 : 255)};
+            const bool chosen = static_cast<int>(echo) == paths.echo;
+            if (paths.echoOnly && !chosen) continue;
+            const SDL_Color colour{190, 140, 255,
+                                   static_cast<Uint8>(chosen ? 255 : dim ? 45 : selected || paths.echo >= 0 ? 90 : 255)};
             for (std::size_t p = 1; p < path.size(); ++p) {
-                lines.add(view.toScreen(path[p - 1]), view.toScreen(path[p]), paths.echoWidth, colour);
+                lines.add(view.toScreen(path[p - 1]), view.toScreen(path[p]), paths.echoWidth * (chosen ? 2 : 1),
+                          colour);
             }
         }
     }
@@ -1014,6 +1045,10 @@ void drawMap(SDL_Renderer* renderer, SDL_Texture* disc, const MapView& view, con
                 ImGui::ColorConvertFloat4ToU32({colour.r, colour.g, colour.b, colour.a}));
         } else {
             drawDiamond(renderer, at, reach, colour);
+        }
+        if (static_cast<int>(i) == paths.echo) {
+            ImGui::GetBackgroundDrawList()->AddCircle({at.x, at.y}, reach * 2.2f, IM_COL32(255, 255, 255, 235), 0,
+                                                      mapPx(2.5f));
         }
     }
     ImGui::GetBackgroundDrawList()->PopClipRect();

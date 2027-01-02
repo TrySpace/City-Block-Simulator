@@ -356,6 +356,18 @@ Snapshots grow faster than the time played, because hurt and dead entities pile 
 ## The icon (0.48)
 - `sim/data/icon/make_icon.py` draws it (needs Pillow) into `app.ico`, 16 to 256 px, each size drawn for itself; `app.rc` puts it in the program, and SDL gives it to the window and the taskbar.
 
+## Echo lines (0.49)
+- Under the time bar each Echo has a line on the same scale (four on show, the rest scroll): filled up to when it was done (its last doing, after which it stood; the whole loop if it walked to the last), with its world-touching actions in red. The same moments are pink marks on the bar.
+- Clicking a line, or an Echo's row in the All tab of the entity list, follows that Echo: camera, a ring round it, its path thick. Esc, the button over the map or following anything else lets go.
+
+## Solid things (0.49)
+- `core/src/solids.cpp` keeps the exact shapes you and a possessed body cannot go through, on every map: lines (walls, fences, hedges), water away from bridges, trees and other circles, and buildings (those to go into have walls with doorways; the rest are solid whole). Bucketed by place, so a step costs the same on a large map. Rules version 12.
+- NPC ways use the coarser grid in `nav.cpp`; a test holds that none goes through a wall, fence, hedge or water. They do go into buildings that have no inside.
+- The end of the road and the dummy stations are places, not structures (`"solid": false`).
+
+## Zooming (0.49)
+- A path picture that takes over 8 ms to draw is moved and sized to the new view while zooming or panning, and drawn properly every 150 ms or so. 1000 entities with whole paths, zooming: 14 ms a frame before, 1.1 ms after.
+
 ## Levels you play (0.47)
 - A level file may have `play`: `doors` (opened by `plates` all pressed at once, with `stays`, or by `body`: while someone is in that one and within 3 m), `carry` (an object picked up by walking within 1.2 m and the socket it belongs in), `exit` (finishes the level; dead until what is carried is in its socket), `hints` and `solution`. `button` gives it a button under the map list.
 - In such a level walls, water away from a bridge and closed doors stop you (`core/src/play.cpp`): the distance to a line's centre against half its width plus 0.4 m, in integers, taken in pieces so nothing is jumped over. Other maps are as before.

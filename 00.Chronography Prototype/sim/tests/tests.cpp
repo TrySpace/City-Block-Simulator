@@ -1134,6 +1134,67 @@ void cabinHasHeights() {
     CHECK(s.liftOf(owl) == was);
 }
 
+// Walls stop the one you steer on every map, and nobody's own way goes through one: walls,
+// fences, hedges and water are the things written as lines. (Buildings without an inside are gone
+// into as a whole, and a rounded corner may clip a tree.)
+void wallsAreSolid() {
+    std::vector<std::string> texts;
+    for (const auto& entry : std::filesystem::directory_iterator(LEVELS_DIR)) {
+        std::ifstream in(entry.path(), std::ios::binary);
+        texts.emplace_back(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    std::string error;
+    const auto types = sim::Taxonomy::withLevels(*sim::Taxonomy::builtin(), texts, error);
+    for (std::uint32_t map = 1; map <= types->maps().size(); ++map) {
+        const sim::MapData& level = types->maps()[map - 1];
+        sim::SimConfig config;
+        config.map = map;
+        config.mapSizeMetres = level.sizeMetres;
+        config.entityCount = std::max<std::uint32_t>(level.entities, 100);
+        config.loopSeconds = level.daySeconds ? level.daySeconds : 120;
+        sim::Simulation s(config, types);
+        sim::MapData lines = level;
+        std::erase_if(lines.things, [](const sim::MapThing& t) { return t.shape != sim::Shape::Line; });
+        const sim::Solids walls(lines, *types);
+        int through = 0;
+        for (std::size_t i = 0; i < s.entities().size(); ++i) {
+            if (s.entities()[i].kind != sim::EntityKind::Npc) continue;
+            const auto route = s.routeOf(i);
+            for (std::size_t w = 1; w < route.size(); ++w) {
+                const sim::Vec3i a = route[w - 1].position, b = route[w].position;
+                if (a == b || a.z != b.z) continue;
+                const int pieces = static_cast<int>(sim::distance(a, b) / 100) + 1;
+                for (int n = 0; n <= pieces; ++n) {
+                    const sim::Vec3i p{a.x + static_cast<int>(static_cast<std::int64_t>(b.x - a.x) * n / pieces),
+                                       a.y + static_cast<int>(static_cast<std::int64_t>(b.y - a.y) * n / pieces), a.z};
+                    if (!walls.at(p, 0)) continue;
+                    ++through;
+                    break;
+                }
+            }
+        }
+        CHECK(through == 0);
+    }
+
+    // Steered straight at the cabin's west wall, you stop outside it.
+    std::uint32_t cabin = 1;
+    while (cabin < types->maps().size() && types->maps()[cabin - 1].button != "Cabin") ++cabin;
+    sim::SimConfig config;
+    config.map = cabin;
+    config.mapSizeMetres = types->maps()[cabin - 1].sizeMetres;
+    config.entityCount = types->maps()[cabin - 1].entities;
+    config.loopSeconds = types->maps()[cabin - 1].daySeconds;
+    sim::Simulation s(config, types);
+    const auto go = [&](int x, int y, int ticks) {
+        s.queue(sim::Command::move(x, y, 200));
+        for (int n = 0; n < ticks; ++n) s.step();
+    };
+    s.queue(sim::Command::place(60'000, 72'000));
+    go(1, 0, 60);
+    const sim::Vec3i at = s.avatars().back().position;
+    CHECK(at.x > 62'000 && at.x < 64'000);
+}
+
 void knownChecksum() {
     sim::Simulation s({100, 10, 1, 200});
     stepTo(s, 30);
@@ -1816,6 +1877,7 @@ int main() {
     possessionWorks();
     tutorialsCanBeFinished();
     cabinHasHeights();
+    wallsAreSolid();
     rocksAreWalkedRound();
     for (const std::uint32_t map : {0u, 5u, 7u, 11u}) nobodyWalksIntoRocks(map);
     inspectionWorks();

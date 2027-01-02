@@ -12,6 +12,8 @@
 //   --screenshot <file>    with --frames: save the last frame as a BMP
 //   --select <index>       start with this entity selected
 //   --demo 1               feed a fixed script of player commands; 2: only one big blast
+//   --zoom-sweep 1         zoom in and out all the time, for what that costs
+//   --follow-echo 1        follow that Echo once there is one
 //   --autoplay 1           play the level by itself, as its button does
 //   --map-only 1           a benchmark window: only the map, labelled, not taking the keyboard
 //   --panels-hidden 1      a benchmark window with its panels, placed off the screen
@@ -199,6 +201,9 @@ int run(const Options& options) {
     bool follow = options.follow, followed = false;
     // The camera on your own player: the C key or the button over the map.
     bool followPlayer = options.followPlayer, followedPlayer = false;
+    std::optional<std::size_t> ghost, ghostWas, selectedWas;  // the Echo followed
+    bool ghostCamera = false;
+    bool ghostAsked = options.followEcho > 0;  // from the command line, once there is one
     std::optional<viewer::Pickable> lastPicked;
 
     // Player input bookkeeping.
@@ -257,6 +262,7 @@ int run(const Options& options) {
     Glide glide;
     const auto forget = [&] {
         glide.clear();
+        ghost.reset();
         affected.assign(simulation->entities().size(), 0);
         echoPaths.clear();
         echoWalks.clear();
@@ -411,6 +417,7 @@ int run(const Options& options) {
             if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE && !event.key.repeat &&
                 !ImGui::GetIO().WantTextInput) {
                 if (object || selectedSite >= 0) object.reset(), selectedSite = -1;
+                else if (ghost) ghost.reset();
                 else selected.reset();
             }
             if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP) {
@@ -522,6 +529,7 @@ int run(const Options& options) {
             scaledTo = scale;
             if (options.mapOnly) kListWidth = kPanelWidth = kTimeBarHeight = 0;  // the map has it all
         }
+        if (!options.mapOnly) kTimeBarHeight = ui(108) + echoLinesHeight(*simulation);
         gMap = monitorScale();
         const int floors = simulation->map() ? simulation->map()->floors() : 1;
         const int lowest = simulation->map() ? simulation->map()->lowest() : 0;
@@ -546,6 +554,10 @@ int run(const Options& options) {
                          ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove);
             if (ImGui::Button(followPlayer ? "Camera: on you (C)" : "Camera: follow you (C)")) followPlayer = !followPlayer;
             ImGui::SetItemTooltip("Keeps your player in the middle. The wheel still zooms; dragging the map lets go.");
+            if (ghost) {
+                const std::string text = "Following Echo " + std::to_string(*ghost + 1) + "  (x)";
+                if (ImGui::Button(text.c_str())) ghost.reset();
+            }
             if (floors > 1) {
                 ImGui::SetNextItemWidth(ui(160));
                 ImGui::SliderInt("##level", &viewFloor, lowest, lowest + floors - 1,
@@ -564,9 +576,25 @@ int run(const Options& options) {
             camera.x -= dragX / (view.size * camera.zoom);
             camera.y -= dragY / (view.size * camera.zoom);
             camera.clamp();
-            if (dragX != 0 || dragY != 0) follow = followPlayer = false;
+            if (dragX != 0 || dragY != 0) follow = followPlayer = ghostCamera = false;
             view = fit();
         }
+        if (ghostAsked && static_cast<std::size_t>(options.followEcho) < simulation->avatars().size()) {
+            ghost = static_cast<std::size_t>(options.followEcho - 1);
+            ghostAsked = false;
+        }
+        // One thing is followed at a time: an Echo, someone, or you.
+        if (ghost && *ghost + 1 >= simulation->avatars().size()) ghost.reset();
+        if (ghost != ghostWas && ghost) {
+            selected.reset();
+            follow = followPlayer = false;
+            ghostCamera = true;
+            if (camera.zoom < 3) camera.zoom = 3, camera.clamp();
+        } else if ((selected && selected != selectedWas) || followPlayer) {
+            ghost.reset();
+        }
+        ghostWas = ghost;
+        selectedWas = selected;
         // Going into a body brings the camera close and keeps it on you; a level you play is small
         // enough to keep seeing whole.
         const bool inBody = you(*simulation).body != sim::kNoBody;
@@ -601,6 +629,20 @@ int run(const Options& options) {
             view = fit();
         }
         followedPlayer = followPlayer;
+        if (ghost && *ghost + 1 < simulation->avatars().size() && ghostCamera) {
+            const float mapMm = static_cast<float>(simulation->config().mapSizeMetres) * 1000.0f;
+            const sim::Vec3i p = view.avatar(*simulation, *ghost);
+            camera.x = static_cast<float>(p.x) / mapMm;
+            camera.y = static_cast<float>(p.y) / mapMm;
+            camera.clamp();
+            if (floors > 1) viewFloor = std::clamp(sim::floorOf(p), lowest, lowest + floors - 1);
+            view = fit();
+        }
+        if (options.zoomSweep) {  // 40 frames in, 40 out, as a wheel turned steadily
+            camera.zoom = std::max(1.0f, camera.zoom * (frame / 40 % 2 ? 1 / 1.03f : 1.03f));
+            camera.clamp();
+            view = fit();
+        }
         const auto toMm = [&](float pixels) { return static_cast<std::int64_t>(pixels / view.pixelsPerMillimetre); };
         const bool onMap = view.contains(clickX, clickY) && !ImGui::GetIO().WantCaptureMouse;
         // A new world has other buildings.
@@ -778,14 +820,19 @@ int run(const Options& options) {
             }
         }
         const bool stood = paused;
-        auto [seek, restartClicked, markedEvent] =
+        auto [seek, restartClicked, markedEvent, markedEcho] =
             options.mapOnly ? Transport{}
                             : timeBar(*simulation, paused, draft.speed, kListWidth,
                                       static_cast<float>(width) - kListWidth - kPanelWidth,
-                                      static_cast<float>(height) - kTimeBarHeight, options.hoverEvent);
+                                      static_cast<float>(height) - kTimeBarHeight, options.hoverEvent,
+                                      ghost ? static_cast<int>(*ghost) : -1);
         if (stood && !paused && finished()) playAgain = true;
+        if (markedEcho >= 0) {
+            const auto e = static_cast<std::size_t>(markedEcho);
+            ghost = ghost == e ? std::nullopt : std::optional<std::size_t>(e);
+        }
         if (!options.mapOnly) {
-            entityList(*simulation, list, picked, selected, object, selectedSite, hovered, static_cast<float>(height));
+            entityList(*simulation, list, picked, selected, object, selectedSite, hovered, static_cast<float>(height), ghost);
         }
         // A pick in the legend shows its group.
         const Filter before = picked;
@@ -866,7 +913,7 @@ int run(const Options& options) {
 
         SDL_SetRenderDrawColor(renderer, 18, 20, 24, 255);
         SDL_RenderClear(renderer);
-        if (active.echoPaths) {
+        if (active.echoPaths || ghost) {
             const auto tracks = simulation->echoTracks();
             while (echoWalks.size() < tracks.size()) {
                 // Where it really got to, rocks and all, if it has been played.
@@ -910,7 +957,7 @@ int run(const Options& options) {
         const bool symbols = active.mapIcons && gFonts.symbols;
         drawMap(renderer, disc, view, *simulation, mapPx(static_cast<float>(active.dotRadiusPixels)) * growth, selected,
                 hovered,
-                {active.allPaths, active.echoPaths ? &echoPaths : nullptr, mapPx(static_cast<float>(active.pathWidth)),
+                {active.allPaths, active.echoPaths || ghost ? &echoPaths : nullptr, mapPx(static_cast<float>(active.pathWidth)),
                  mapPx(static_cast<float>(active.echoPathWidth)),
                  showHappened || (active.fadeOthers && anyAffected) ? &affected : nullptr,
                  showHappened ? Filter{} : picked, active.creaturePaths,
@@ -920,7 +967,8 @@ int run(const Options& options) {
                  symbols && camera.zoom > 1.01f && view.pixelsPerMillimetre * 1000 >= mapPx(kIconScale) ? &icons : nullptr,
                  symbols ? &icons : nullptr, growth, object, active.relatedBuildings, active.relatedLines,
                  active.wholePaths, active.highlightWhole,
-                 active.ownTrail ? mapPx(static_cast<float>(active.focusPathWidth)) : 0.0f});
+                 active.ownTrail ? mapPx(static_cast<float>(active.focusPathWidth)) : 0.0f,
+                 ghost ? static_cast<int>(*ghost) : -1, !active.echoPaths});
         if (chargeStart != 0) {
             SDL_SetRenderDrawColor(renderer, 255, 90, 90, 255);
             drawCircle(renderer, view.toScreen(chargeAt), static_cast<float>(charge) * view.pixelsPerMillimetre);

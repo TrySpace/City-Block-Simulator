@@ -42,43 +42,36 @@ const Play* Simulation::play() const {
     return level && level->play ? &*level->play : nullptr;
 }
 
-// Whether a player cannot be there: in a wall, in water away from a bridge, or in a closed door.
-bool Simulation::shut(const Vec3i& p) const {
+// Whether one steered step by step cannot be there: within `margin` of something solid, or of a
+// closed door.
+bool Simulation::shut(const Vec3i& p, std::int32_t margin) const {
+    if (!solids_) return false;
+    if (solids_->at(p, margin)) return true;
     const Play* level = play();
     if (!level) return false;
     const auto& things = map()->things;
-    bool wet = false, bridged = false;
-    for (const MapThing& thing : things) {
-        if (thing.shape != Shape::Line || floorOf(thing.at) != floorOf(p)) continue;
-        const TypeInfo& type = (*types_)[thing.type];
-        if (type.over) {
-            bridged = bridged || nearLine(thing, p, thing.radius);
-        } else if (type.solid && nearLine(thing, p, thing.radius + kBodyRadius)) {
-            if (type.layer != 1) return true;  // layer 1 is water, which a bridge carries you over
-            wet = true;
-        }
-    }
-    if (wet && !bridged) return true;
     for (std::size_t g = 0; g < level->gates.size(); ++g) {
         const MapThing& door = things[static_cast<std::size_t>(level->gates[g].thing)];
-        if (!(playState_.open >> g & 1) && nearLine(door, p, door.radius + kBodyRadius)) return true;
+        if (!(playState_.open >> g & 1) && nearLine(door, p, door.radius + margin)) return true;
     }
     return false;
 }
 
-// Where a step gets to in a level: taken a piece at a time, so that no wall is jumped over, and
-// along a wall whichever way is open. One already inside, as when a door shuts, may walk out.
+// Where a step gets to: taken a piece at a time, so that no wall is jumped over, and along a
+// wall whichever way is open. One closer to a wall than a body is wide, as a possessed one may
+// have been, still cannot go into it; one inside it, as when a door shuts, may walk out.
 Vec3i Simulation::throughWalls(const Vec3i& from, const Vec3i& to) const {
-    if (!play()) return to;
+    if (!solids_) return to;
     const std::int32_t far = std::max(std::abs(to.x - from.x), std::abs(to.y - from.y));
     const std::int32_t pieces = far / kBodyRadius + 1;
     Vec3i at = from;
     for (std::int32_t n = 1; n <= pieces; ++n) {
-        const Vec3i next{at.x + (from.x + (to.x - from.x) * n / pieces) - (from.x + (to.x - from.x) * (n - 1) / pieces),
-                         at.y + (from.y + (to.y - from.y) * n / pieces) - (from.y + (to.y - from.y) * (n - 1) / pieces),
-                         at.z};
-        const bool inside = shut(at);
-        at = slide(at, next, [&](const Vec3i& p) { return inside || !shut(p); });
+        const Vec3i next{at.x + (to.x - from.x) * n / pieces - (to.x - from.x) * (n - 1) / pieces,
+                         at.y + (to.y - from.y) * n / pieces - (to.y - from.y) * (n - 1) / pieces, at.z};
+        const bool inside = shut(at, 0), close = !inside && shut(at, kBodyRadius);
+        at = slide(at, next, [&](const Vec3i& p) {
+            return inside || !shut(p, kBodyRadius) || (close && !shut(p, 0));
+        });
     }
     return at;
 }

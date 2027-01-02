@@ -14,6 +14,7 @@
 #include "sim/nav.h"
 #include "sim/player.h"
 #include "sim/rifts.h"
+#include "sim/solids.h"
 #include "sim/routes.h"
 #include "sim/taxonomy.h"
 #include "sim/types.h"
@@ -22,7 +23,7 @@ namespace sim {
 
 // The version of the rules. A saved session replays its inputs, so raise this whenever the
 // same inputs can give a different result (the reference checksum test shows when).
-inline constexpr std::uint32_t kRulesVersion = 11;
+inline constexpr std::uint32_t kRulesVersion = 12;
 
 inline constexpr std::uint32_t kSnapshotInterval = 5 * kTicksPerSecond;
 inline constexpr std::uint32_t kKnockTicks = kTicksPerSecond / 2;  // flight after an explosion
@@ -249,7 +250,7 @@ private:
     void walkBody(Avatar& avatar);
     void judge(std::size_t track, std::uint32_t command, ActionResult result);  // rifts.cpp
     void forgetFuture(std::uint32_t from);
-    bool shut(const Vec3i& at) const;  // play.cpp, as are the next two
+    bool shut(const Vec3i& at, std::int32_t margin) const;  // play.cpp, as are the next two
     Vec3i throughWalls(const Vec3i& from, const Vec3i& to) const;
     void updatePlay();
     bool obstructed(const Vec3i& at) const;  // obstacles.cpp, as are the next ones
@@ -338,6 +339,7 @@ private:
     std::vector<std::optional<Job>> jobs_;
     std::shared_ptr<const MapData> generated_;  // of a random map
     std::shared_ptr<Nav> nav_;       // only on a map; a copy of the world shares it
+    std::shared_ptr<const Solids> solids_;  // likewise
     std::vector<int> anchors_, homes_, sights_;
     std::vector<std::uint32_t> residents_;
     std::vector<Room> rooms_;            // per place; empty with the stress routine

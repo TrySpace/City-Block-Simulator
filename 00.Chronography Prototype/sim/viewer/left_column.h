@@ -364,7 +364,7 @@ std::string statusText(const sim::Simulation& sim, std::size_t i) {
 
 void entityList(const sim::Simulation& sim, ListView& view, const Filter& picked,
                 std::optional<std::size_t>& selected, std::optional<std::size_t>& object, int& site,
-                std::optional<std::size_t>& hovered, float height) {
+                std::optional<std::size_t>& hovered, float height, std::optional<std::size_t>& echo) {
     beginPanel("Entities", 0, kListWidth, listHeight(height), legendHeight(height));
 
     // A new pick in the legend brings up the Selection tab; dropping the last goes back.
@@ -435,6 +435,27 @@ void entityList(const sim::Simulation& sim, ListView& view, const Filter& picked
             sortRows(sim, view);
             view.stale = false;
             view.builtAt = now;
+        }
+
+        // Your Echoes first; they are not entities, so they are not sorted among them.
+        const auto avatars = sim.avatars();
+        for (std::size_t e = 0; tab == ListTab::All && e + 1 < avatars.size(); ++e) {
+            const sim::Vec3i p = avatars[e].position;
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            const std::string name = "Echo " + std::to_string(e + 1);
+            ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(190, 140, 255, 255));
+            if (ImGui::Selectable(name.c_str(), echo == e, ImGuiSelectableFlags_SpanAllColumns)) {
+                echo = echo == e ? std::nullopt : std::optional<std::size_t>(e);
+            }
+            ImGui::PopStyleColor();
+            ImGui::TableNextColumn();
+            ImGui::Text("%.1f", p.x / 1000.0);
+            ImGui::TableNextColumn();
+            ImGui::Text("%.1f", p.y / 1000.0);
+            ImGui::TableNextColumn();
+            ImGui::Text("%.1f", p.z / 1000.0);
+            ImGui::TableNextColumn();
         }
 
         ImGuiListClipper clipper;  // only the visible rows are built, so the list stays cheap
