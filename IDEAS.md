@@ -35,3 +35,19 @@ These should be some clear examples of what is meant by "Feedback Generator"
 
 # The Stranded Time Guardian
 A time guardian is stranded and has been looping the same night for years. They have left a logbook of what they saw and tried, which the player can find and learn from.
+
+
+# The First Loop in the Cabin
+- The first loop has to be played in full, so you explore first. Ending a loop yourself unlocks after that (the tutorials allow it). 12 minutes may be too long.
+- Suggestion (Claude's): the uncle's experiment is what ends that first loop.
+
+# Echoes
+- Slightly transparent, with a soft glow from the collar, a different colour per loop. Only you see that light; it doesn't affect the world.
+- Suggestion (Claude's): the glow also shows on a borrowed body.
+- As little UI as possible. Maybe a quick timeline overview on the wrist.
+
+# Seeing a Conflict Before It Becomes a Rift
+- No permanent bubble around Echoes, only when you're about to interfere. Walking in front of an Echo is not interfering.
+- When you put something on an Echo's path, a focus view fades the world and highlights that Echo, even far away, with its whole path and bubble. A few blinks, then it stays highlighted.
+- Around the spot, a small radius shows a 1-2 s replay of the Echo passing there as it first did.
+- Suggestions (Claude's): loop that replay while the conflict lasts, fade the obstacle inside it, show only the first conflict, and blink an object an Echo needs later.
