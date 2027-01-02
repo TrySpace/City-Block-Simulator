@@ -32,6 +32,7 @@ NPC properties (relationships, home, work, safe spaces and more) will grow into 
 - `sim/data`: `types.json` and `maps/*.json`, built into the core.
 - `sim/viewer`: SDL + ImGui application, built as one file in parts by subject, each including the one before: `style.h`, `options.h`, `filter.h`, `draw_map.h`, `left_column.h`, `inspect_panel.h`, `side_panel.h`, `time_bar.h`, then `main.cpp` (loading and the main loop). Beside them settings and crash marker (`settings.*`), click picking (`pick.h`), and what benchmarks need (`measure.*`, `demo.h`).
 - `sim/tests`: `sim_tests` (determinism, interference, rewind, settings, picking) and `sim_bench` (core timings), both without a window.
+- `sim_timeline` (`tests/timeline.cpp`, also in ctest): rules the timeline must keep, over scripted and seeded random sequences of rewinds, rifts, resolving and blasts. Rules now broken are listed in it as known; `--strict` fails on them too, `--world <tutorial3|open> --seed <n>` repeats one.
 - `sim/config/defaults.json`: default settings, copied next to the viewer when it is built.
 
 ## Time

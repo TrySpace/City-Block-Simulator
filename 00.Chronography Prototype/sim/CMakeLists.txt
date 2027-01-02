@@ -66,6 +66,13 @@ target_compile_definitions(sim_tests PRIVATE LEVELS_DIR="${CMAKE_CURRENT_SOURCE_
 target_compile_options(sim_tests PRIVATE ${SIM_WARNINGS})
 add_test(NAME determinism COMMAND sim_tests)
 
+# Rules the timeline must keep through rewinds, rifts and conflicts (tests/timeline.cpp).
+add_executable(sim_timeline tests/timeline.cpp)
+target_link_libraries(sim_timeline PRIVATE sim_core sim_settings)
+target_compile_definitions(sim_timeline PRIVATE LEVELS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data/levels")
+target_compile_options(sim_timeline PRIVATE ${SIM_WARNINGS})
+add_test(NAME timeline COMMAND sim_timeline)
+
 add_executable(sim_bench tests/bench.cpp)
 target_link_libraries(sim_bench PRIVATE sim_core sim_settings)
 target_compile_options(sim_bench PRIVATE ${SIM_WARNINGS})
