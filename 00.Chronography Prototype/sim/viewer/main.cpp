@@ -12,6 +12,7 @@
 //   --screenshot <file>    with --frames: save the last frame as a BMP
 //   --select <index>       start with this entity selected
 //   --demo 1               feed a fixed script of player commands; 2: only one big blast
+//   --autoplay 1           play the level by itself, as its button does
 //   --map-only 1           a benchmark window: only the map, labelled, not taking the keyboard
 //   --panels-hidden 1      a benchmark window with its panels, placed off the screen
 //   --paced 1              at normal speed and 60 frames a second, for what the CPU is asked for
@@ -19,7 +20,7 @@
 //   --hover <index>        show this entity as if the mouse were over it
 //   --zoom <factor>        start zoomed in on the middle of the map
 
-#include "rift_notice.h"
+#include "level_play.h"
 
 namespace {
 
@@ -249,6 +250,9 @@ int run(const Options& options) {
     camera.zoom = options.zoom;
     camera.clamp();
 
+    PlayProgress progress;  // of a level you play
+    viewer::Autoplay autoplay;  // while it plays one by itself
+
     // Forgets everything collected about the world so far.
     const auto forget = [&] {
         affected.assign(simulation->entities().size(), 0);
@@ -257,6 +261,8 @@ int run(const Options& options) {
         shownAt.reset();
     };
     forget();
+    // Not for a run from the command line, which is for checking or measuring something.
+    autoplay.on = options.autoplay || (options.frames == 0 && active.autoplay);
     const auto rebuild = [&](const sim::SimConfig& config) {
         simulation.reset();  // free the old one first, large runs need the memory
         simulation = buildWorld(window, renderer, config, types);
@@ -269,6 +275,8 @@ int run(const Options& options) {
         rifts.reset();
         riftNote.clear();
         pickedEvent = -1;
+        progress = {};
+        autoplay = {};
     };
     // A restart: nothing scripted carries over.
     const auto restart = [&](const sim::SimConfig& config) {
@@ -280,7 +288,7 @@ int run(const Options& options) {
     std::future<std::optional<std::size_t>> saving;
     viewer::CpuMeter cpu;
     Uint64 frameDue = SDL_GetTicksNS();  // of a paced run
-    const auto advance = [&] {
+    const auto tick = [&] {
         scenario.beforeStep(*simulation);
         if (options.demo == 1) viewer::demoCommands(*simulation, selected);
         if (options.demo == 2) viewer::bigBombCommands(*simulation);
@@ -291,6 +299,7 @@ int run(const Options& options) {
             }
         }
         simulation->step();
+        progress.note(*simulation);
         if (simulation->tick() == 0) std::fill(affected.begin(), affected.end(), 0);
         for (std::size_t i = 0; i < affected.size(); ++i) {
             const sim::Entity& e = simulation->entities()[i];
@@ -299,6 +308,18 @@ int run(const Options& options) {
                 affected[i] = simulation->tick();
             }
         }
+    };
+    // One tick, with what autoplay does before it.
+    const auto advance = [&] {
+        switch (autoplay.on ? autoplay.drive(*simulation) : viewer::Autoplay::Next::Step) {
+            case viewer::Autoplay::Next::Step: break;
+            case viewer::Autoplay::Next::EndLoop:
+                viewer::endLoop(*simulation, 0, tick);
+                break;
+            case viewer::Autoplay::Next::Done: break;
+        }
+        tick();
+        if (progress.won) autoplay.on = false;
     };
     // Looks for a time rift; true while one is open, which stops the clock.
     const auto riftOpen = [&] {
@@ -419,7 +440,11 @@ int run(const Options& options) {
         const std::int32_t step =
             active.playerSpeed * 100 / static_cast<int>(sim::kTicksPerSecond) * (sprint ? 2 : 1);
         const bool speedChanged = step != sentStep && move != std::pair{0, 0};
-        if (!paused && (move != sentMove || speedChanged)) {
+        if (autoplay.on && move != std::pair{0, 0}) {
+            autoplay.on = false;
+            sentMove.reset();
+        }
+        if (!paused && !autoplay.on && (move != sentMove || speedChanged)) {
             simulation->queue(sim::Command::move(move.first, move.second, step, sprint));
             sentMove = move;
             sentStep = step;
@@ -433,13 +458,19 @@ int run(const Options& options) {
             // Not counting the start. A paced run waits between frames, so its work is timed below.
             if (frame > 10 && options.frames > 0 && !options.paced) frameTimes.push_back(frameMs);
         }
-        const auto speed = static_cast<Uint64>(active.speed);
+        // Anything else you do also takes over from autoplay. (What it queues itself is stepped at once.)
+        if (autoplay.on && simulation->hasQueuedCommands()) {
+            autoplay.on = false;
+            sentMove.reset();
+        }
+        const auto speed = static_cast<Uint64>(autoplay.on ? autoplay.speed : active.speed);
         if (!paused) owed += options.fixedStep ? kTickNs * speed : (now - previous) * speed;
         previous = now;
         owed = std::min<Uint64>(owed, kTickNs * kMaxTicksPerFrame * speed);
         for (; owed >= kTickNs; owed -= kTickNs) {
             const Uint64 start = SDL_GetTicksNS();
             const bool was = simulation->resolving() != nullptr;
+            const bool won = progress.won, clashed = progress.clash;
             advance();
             const double ms = static_cast<double>(SDL_GetTicksNS() - start) / 1e6;
             Timings::smooth(timings.stepMs, ms);
@@ -454,6 +485,12 @@ int run(const Options& options) {
                 break;
             }
             if (!paused) riftNote.clear();
+            // Getting out, and taking what an Echo needed, stop the clock for their prompts.
+            if ((progress.won && !won) || (progress.clash && !clashed)) {
+                paused = true;
+                owed = 0;
+                break;
+            }
             if (riftOpen()) {
                 owed = 0;
                 break;
@@ -512,9 +549,10 @@ int run(const Options& options) {
             if (dragX != 0 || dragY != 0) follow = followPlayer = false;
             view = fit();
         }
-        // Going into a body brings the camera close and keeps it on you.
+        // Going into a body brings the camera close and keeps it on you; a level you play is small
+        // enough to keep seeing whole.
         const bool inBody = you(*simulation).body != sim::kNoBody;
-        if (inBody && !wasInBody) {
+        if (inBody && !wasInBody && !simulation->play()) {
             followPlayer = true;
             camera.zoom = std::max(camera.zoom, 6.0f);
             camera.clamp();
@@ -721,9 +759,9 @@ int run(const Options& options) {
                 ImGui::SetTooltip("%s", name.c_str());
             }
         }
-        const auto [seek, restartClicked, markedEvent] =
+        auto [seek, restartClicked, markedEvent] =
             options.mapOnly ? Transport{}
-                            : timeBar(*simulation, paused, draft.speed, kListWidth,
+                            : timeBar(*simulation, paused, autoplay.on ? autoplay.speed : draft.speed, kListWidth,
                                       static_cast<float>(width) - kListWidth - kPanelWidth,
                                       static_cast<float>(height) - kTimeBarHeight, options.hoverEvent);
         if (!options.mapOnly) {
@@ -775,7 +813,7 @@ int run(const Options& options) {
                            simulation->types(), comers,       draft,      pickedEvent,
                            listedEvent, markedEvent, showHappened, affected, options.hoverStop,
                            options.hoverList, &hoverComing};
-        const PanelResult panel =
+        PanelResult panel =
             options.mapOnly ? PanelResult{}
                             : sidePanel(*simulation, draft, active, defaults, look, regulars, reveal, timings, recovered,
                                         camera.zoom, sessionNote, static_cast<float>(width) - kPanelWidth,
@@ -877,6 +915,8 @@ int run(const Options& options) {
                                 IM_COL32(150, 40, 40, 235), ui(6));
             over->AddText(ImGui::GetFont(), size, at, IM_COL32_WHITE, label);
         }
+        markPlay(*simulation, view);
+        const PlayChoice asked = options.mapOnly ? PlayChoice::None : playNotice(*simulation, progress, autoplay.on, view);
         const RiftChoice choice = riftNotice(*simulation, rifts.state(), riftNote, view, view.top + ui(50));
         ImGui::Render();
         ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), renderer);
@@ -907,6 +947,10 @@ int run(const Options& options) {
         active.playerSpeed = draft.playerSpeed;
         active.timeRifts = draft.timeRifts;
         active.ownTrail = draft.ownTrail;
+        if (active.autoplay != draft.autoplay) {
+            active.autoplay = draft.autoplay;
+            viewer::saveSettings(saved, active);
+        }
         // Rules of play apply to the running world; nothing of it has to be built again.
         if (active.sim.sameSpot != draft.sim.sameSpot || active.sim.possessReach != draft.sim.possessReach) {
             active.sim.sameSpot = draft.sim.sameSpot;
@@ -970,6 +1014,7 @@ int run(const Options& options) {
         }
         if (const auto wanted = panel.seek ? panel.seek : seek;
             wanted && *wanted != simulation->tick() && !simulation->resolving()) {
+            autoplay.on = false;  // its steps are for the time it was at
             // Not past a blast that is still waiting its turn.
             simulation->jumpTowards(std::min(*wanted, scenario.nextTick(*simulation) - 1));
             while (simulation->tick() < *wanted) advance();
@@ -978,6 +1023,37 @@ int run(const Options& options) {
             sentMove = move;  // only a change of keys may overwrite the recording
             sentStep = step;
             timings.worstMs = 0;
+        }
+
+        if (asked == PlayChoice::Restart) restartClicked = true;
+        std::uint32_t loaded = panel.level;  // a level to load from its start
+        if (asked == PlayChoice::Autoplay) loaded = simulation->config().map;
+        for (const sim::Command& c : panel.commands) simulation->queue(c);
+        if (asked == PlayChoice::StopAutoplay) {
+            autoplay.on = false;
+            sentMove.reset();
+        }
+        if (asked == PlayChoice::Continue) {
+            loaded = nextLevel(*simulation);
+            chooseMap(draft, *simulation, defaults, loaded);
+            panel.apply = true;
+        }
+        if (asked == PlayChoice::EndLoop && !simulation->resolving()) {
+            // Stand still, and let the rest of the loop happen: what you did becomes an Echo.
+            viewer::endLoop(*simulation, step, tick);
+            forgetLater();
+            sentMove = std::pair{0, 0};
+            paused = false;
+            owed = 0;
+            previous = SDL_GetTicksNS();
+        }
+        if (asked == PlayChoice::Rewind) {
+            constexpr std::uint32_t kBack = 3 * sim::kTicksPerSecond;
+            simulation->takeBack(simulation->tick() > kBack ? simulation->tick() - kBack : 1);
+            progress.clash = false;
+            forgetLater();
+            sentMove.reset();  // whatever is held now speaks
+            paused = true;
         }
 
         // Settings changes are applied between frames, and saved before they are used,
@@ -1005,6 +1081,11 @@ int run(const Options& options) {
                 next.sim.events != old.sim.events || next.sim.days != old.sim.days ||
                 next.sim.searchesPerTick != old.sim.searchesPerTick) {
                 if (!(next.sim == old.sim)) {
+                    if (next.sim.map != old.sim.map) {  // another place: seen whole again
+                        camera = {};
+                        follow = followPlayer = false;
+                        selected.reset();
+                    }
                     restart(active.sim);
                     restarted = true;
                 }
@@ -1085,6 +1166,12 @@ int run(const Options& options) {
             } else {
                 sessionNote = "Could not load: " + error + ".";
             }
+        }
+        if (loaded) {
+            if (!restarted) restart(active.sim);
+            restarted = true;
+            autoplay.on = active.autoplay || asked == PlayChoice::Autoplay;
+            paused = false;
         }
         if (restarted || panel.scenario) {
             sessionNote.clear();

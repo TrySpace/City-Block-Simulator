@@ -11,6 +11,7 @@
 #include <initializer_list>
 #include <vector>
 
+#include "autoplay.h"
 #include "inspect.h"
 #include "pick.h"
 #include "reshape.h"
@@ -989,6 +990,112 @@ void mapsWork() {
 
 // Same numbers on every machine and build type. If this fails after an intended change
 // to routes, rules or hashing, update the value; otherwise determinism is broken.
+// Walks you to a spot (metres) as the keys would; false if something holds you back.
+bool walkTo(sim::Simulation& s, double x, double y) {
+    const auto sign = [](std::int32_t v) { return v > 150 ? 1 : v < -150 ? -1 : 0; };
+    std::pair<int, int> sent{9, 9};
+    for (int n = 0; n < 600; ++n) {
+        const sim::Vec3i at = s.avatars().back().position;
+        const std::pair<int, int> move{sign(static_cast<std::int32_t>(x * 1000) - at.x),
+                                       sign(static_cast<std::int32_t>(y * 1000) - at.y)};
+        if (move != sent) s.queue(sim::Command::move(move.first, move.second));
+        sent = move;
+        s.step();
+        if (move == std::pair{0, 0}) return true;
+    }
+    return false;
+}
+
+void endLoop(sim::Simulation& s) {
+    const std::uint32_t loop = s.loopsCompleted();
+    s.queue(sim::Command::move(0, 0));
+    while (s.loopsCompleted() == loop) s.step();
+}
+
+// Every tutorial can be finished by its inputs, and not without doing what it teaches.
+void tutorialsCanBeFinished() {
+    std::vector<std::string> texts;
+    std::vector<std::filesystem::path> files;
+    for (const auto& entry : std::filesystem::directory_iterator(LEVELS_DIR)) files.push_back(entry.path());
+    std::sort(files.begin(), files.end());
+    for (const auto& file : files) {
+        std::ifstream in(file, std::ios::binary);
+        texts.emplace_back(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    std::string error;
+    const auto types = sim::Taxonomy::withLevels(*sim::Taxonomy::builtin(), texts, error);
+    const auto open = [&](const std::string& button) {
+        std::uint32_t map = 1;
+        while (map < types->maps().size() && types->maps()[map - 1].button != button) ++map;
+        const sim::MapData& level = types->maps()[map - 1];
+        sim::SimConfig config;
+        config.map = map;
+        config.mapSizeMetres = level.sizeMetres;
+        config.entityCount = level.entities;
+        config.loopSeconds = level.daySeconds;
+        config.startX = level.start->x;
+        config.startY = level.start->y;
+        return sim::Simulation(config, types);
+    };
+    // Each hint's goal has been met at some point of the run, checked at its end.
+    const auto thing = [](const sim::Simulation& s, const std::string& id) {
+        const auto& things = s.map()->things;
+        for (std::size_t t = 0; t < things.size(); ++t) {
+            if (things[t].id == id) return static_cast<int>(t);
+        }
+        return -1;
+    };
+
+    // Autoplay, which the viewer uses too, finishes each one by its inputs, the same every time.
+    for (const char* button : {"Tutorial 1", "Tutorial 2", "Tutorial 3"}) {
+        std::uint64_t first = 0;
+        for (int run = 0; run < 2; ++run) {
+            sim::Simulation s = open(button);
+            viewer::Autoplay autoplay;
+            autoplay.on = true;
+            while (!s.playState().completed) {
+                const auto next = autoplay.drive(s);
+                if (next == viewer::Autoplay::Next::Done) break;
+                if (next == viewer::Autoplay::Next::EndLoop) viewer::endLoop(s, 0, [&] { s.step(); });
+                s.step();
+            }
+            CHECK(s.playState().completed && !s.playState().clash && s.mismatches() == 0);
+            if (run == 0) first = s.stateChecksum();
+            CHECK(s.stateChecksum() == first);
+            // Going back and forth in time comes out the same.
+            const std::uint32_t at = s.tick();
+            s.seekTo(30);
+            CHECK(!s.playState().completed);
+            s.seekTo(at);
+            CHECK(s.playState().completed && s.stateChecksum() == first);
+        }
+    }
+
+    // And not without doing what each one teaches.
+    sim::Simulation one = open("Tutorial 1");
+    CHECK(one.play() && one.play()->hints.size() == 4);
+    CHECK(!walkTo(one, 34, 20) && one.avatars().back().position.x < 28'000);  // the door
+    one = open("Tutorial 1");
+    CHECK(walkTo(one, 14, 8) && one.pressed(thing(one, "plateA")) && !one.isOpen(thing(one, "door1")));
+
+    sim::Simulation two = open("Tutorial 2");
+    CHECK(walkTo(two, 10, 28) && two.isOpen(thing(two, "shutter")));
+    CHECK(!walkTo(two, 24, 18) && two.avatars().back().position.x < 20'000);  // it shuts behind you
+    two = open("Tutorial 2");
+    CHECK(walkTo(two, 10, 28));
+    endLoop(two);
+    CHECK(walkTo(two, 8, 20) && walkTo(two, 16, 18) && walkTo(two, 23, 18));
+    CHECK(!walkTo(two, 34, 18) && two.avatars().back().position.x < 27'500);  // the water
+    // Taking what an Echo was still going to is a rift.
+    two = open("Tutorial 2");
+    CHECK(walkTo(two, 10, 28) && walkTo(two, 8, 20) && two.playState().carrier == 0);
+    endLoop(two);
+    CHECK(walkTo(two, 8, 20) && two.playState().clash);
+
+    sim::Simulation three = open("Tutorial 3");
+    CHECK(!walkTo(three, 34, 20) && three.avatars().back().position.x < 28'000);  // staff only
+}
+
 void knownChecksum() {
     sim::Simulation s({100, 10, 1, 200});
     stepTo(s, 30);
@@ -1669,6 +1776,7 @@ int main() {
     resolvingWorks();
     obstaclesWork();
     possessionWorks();
+    tutorialsCanBeFinished();
     rocksAreWalkedRound();
     for (const std::uint32_t map : {0u, 5u, 7u, 11u}) nobodyWalksIntoRocks(map);
     inspectionWorks();

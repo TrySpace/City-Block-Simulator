@@ -257,7 +257,7 @@ First version (`core/src/possession.cpp`), following stage seven of `PLAN 0.md`.
 - The lines to someone's buildings are dotted, and their labels grow with the panels' text and the zoom.
 - A level can say where players begin (`start`); otherwise the middle of the map.
 - A loop is `days` (1 to 3) in-game days, each `loopSeconds` long; changing either restarts the world. Each day starts and ends at home and is drawn anew; the first is the same as a one-day loop. Levels write `day`, `day2`, `day3` per person and `"day": 2` on events; a day not written is like the first.
-- A level may give `daySeconds`, `clock` ("17:00") and `hours`: picking it sets the day length, and the time bar shows clock time. From 15:00 on the day begins and ends in the living room instead of the bedroom. The three tutorial levels use chamber pieces that only stand and look the part: plates, doors, vents and triggers do nothing yet.
+- A level may give `daySeconds`, `clock` ("17:00") and `hours`: picking it sets the day length, and the time bar shows clock time. From 15:00 on the day begins and ends in the living room instead of the bedroom. The three tutorial levels can be played (below); vents and the other chamber pieces not named there only stand and look the part.
 - With 2 or 3 days, rest ends: the hurt and ill are off the next day too and return the one after, healed; those with bad news return the next morning; the dead do not. With one day nothing changes.
 - The followed one's plan lists what set in (`changesOf`, for showing only, not state) and marks the items it cancels or changes, with the reason.
 - Picking another map starts it playing. "Set as default" (Session) keeps the settings in `my-defaults.json` beside `settings.json`, and the Reset buttons return to them; "Restore original defaults" renames that file to `my-defaults.previous.json`.
@@ -348,3 +348,14 @@ Snapshots grow faster than the time played, because hurt and dead entities pile 
 ## Benchmarks
 - `sim/stress.ps1` runs everything for a build: all of it at once (the run kept since 0.9), then on their own path finding, a blast that changes everyone's day (open ground, then where ways must go round things) and the morning after (`sim_bench --suite`), then the window. It adds the run to `BENCHMARKS.md`.
 - `sim/report.ps1` reads every run in `BENCHMARKS.md` into `benchmarks/history.csv` and `history.js` and opens `benchmarks/report.html`: maxes, what moved since the last run, and each case over the versions.
+
+## Levels you play (0.47)
+- A level file may have `play`: `doors` (opened by `plates` all pressed at once, with `stays`, or by `body`: while someone is in that one and within 3 m), `carry` (an object picked up by walking within 1.2 m and the socket it belongs in), `exit` (finishes the level; dead until what is carried is in its socket), `hints` and `solution`. `button` gives it a button under the map list.
+- In such a level walls, water away from a bridge and closed doors stop you (`core/src/play.cpp`): the distance to a line's centre against half its width plus 0.4 m, in integers, taken in pieces so nothing is jumped over. Other maps are as before.
+- Doors, what is carried and completion are state (`PlayState`): in snapshots, saves (format 16) and the checksum. Rules version 11.
+- Walking is a doing in these levels, so a loop need not repeat the one before it.
+- A hint stays until its goal, or a later one's, is reached, however that happens.
+- Taking what an Echo was going to pick up later is a rift of its own kind: rewind 3 s or reset the level. It cannot be resolved by being the Echo.
+- Keys: Q ends the loop (you stand still to its end), F5 resets the level, Enter goes on from a finished one.
+- Autoplay (`viewer/autoplay.h`) plays the `solution` steps (go, loop, take) by ordinary commands; the tests use it too. It starts when a level is picked or open at the start (a setting), at 2x with its own speed. Any doing of yours (a movement key, E, R, a click that acts, an interaction button, dragging time) takes over from where it is.
+- Interactions (their own section): scenarios, random blasts, and blasts at you or at the busiest spot, rocks, holding and releasing, going into someone. Player speed, body reach, same spot and time rifts are under Controls.

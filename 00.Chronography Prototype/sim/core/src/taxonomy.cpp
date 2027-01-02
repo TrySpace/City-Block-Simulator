@@ -149,6 +149,85 @@ bool readCast(const json& file, const Taxonomy& types, MapData& map, std::string
     return true;
 }
 
+// How a level is played: its doors, what is carried, the way out and the messages.
+bool readPlay(const json& file, MapData& map, std::string& error) {
+    map.button = file.value("button", std::string());
+    if (!file.contains("play")) return true;
+    const json& said = file.at("play");
+    bool good = true;
+    const auto fail = [&](const std::string& what) {
+        error = "map \"" + map.name + "\": " + what;
+        good = false;
+        return -1;
+    };
+    const auto thing = [&](const json& id) {
+        const std::string name = id.get<std::string>();
+        for (std::size_t t = 0; t < map.things.size(); ++t) {
+            if (map.things[t].id == name) return static_cast<int>(t);
+        }
+        return fail("no thing \"" + name + "\"");
+    };
+    const auto one = [&](const json& id) {
+        const std::string name = id.get<std::string>();
+        for (std::size_t i = 0; i < map.cast.size(); ++i) {
+            if (map.cast[i].name == name) return static_cast<int>(i);
+        }
+        return fail("no one called \"" + name + "\"");
+    };
+    Play play;
+    for (const json& entry : said.value("doors", json::array())) {
+        Gate gate;
+        gate.thing = thing(entry.at("id"));
+        for (const json& plate : entry.value("plates", json::array())) gate.plates.push_back(thing(plate));
+        gate.stays = entry.value("stays", false);
+        if (entry.contains("body")) gate.body = one(entry.at("body"));
+        if (good && map.things[static_cast<std::size_t>(gate.thing)].points.size() < 2) fail("a door is a line");
+        play.gates.push_back(std::move(gate));
+    }
+    if (play.gates.size() > 32) fail("more than 32 doors");
+    if (said.contains("carry")) {
+        play.core = one(said.at("carry").at("object"));
+        play.socket = thing(said.at("carry").at("to"));
+    }
+    if (said.contains("exit")) play.exit = thing(said.at("exit"));
+    static constexpr const char* kGoals[] = {"pressed", "echoOn", "open", "delivered", "inBody", "near", "completed"};
+    for (const json& entry : said.value("hints", json::array())) {
+        Hint hint;
+        hint.say = entry.at("say").get<std::string>();
+        bool known = false;
+        for (std::size_t k = 0; k < std::size(kGoals) && !known; ++k) {
+            const json& until = entry.at("until");
+            if (!until.contains(kGoals[k])) continue;
+            known = true;
+            hint.until.kind = static_cast<Goal::Kind>(k);
+            if (hint.until.kind == Goal::Kind::InBody) {
+                hint.until.target = one(until.at(kGoals[k]));
+            } else if (hint.until.kind != Goal::Kind::Delivered && hint.until.kind != Goal::Kind::Completed) {
+                hint.until.target = thing(until.at(kGoals[k]));
+            }
+            if (until.contains("metres")) hint.until.reach = millimetres(until.at("metres"));
+        }
+        if (!known) fail("a hint waits for nothing known");
+        play.hints.push_back(std::move(hint));
+    }
+    for (const json& entry : said.value("solution", json::array())) {
+        SolutionStep step;
+        if (entry.contains("go")) {
+            step.to = point(entry.at("go"));
+        } else if (entry.contains("take")) {
+            step.kind = SolutionStep::Kind::Take;
+            step.who = one(entry.at("take"));
+        } else if (entry.contains("loop")) {
+            step.kind = SolutionStep::Kind::Loop;
+        } else {
+            fail("a step of the solution does nothing known");
+        }
+        play.solution.push_back(step);
+    }
+    if (good) map.play = std::move(play);
+    return good;
+}
+
 }  // namespace
 
 std::shared_ptr<const Taxonomy> Taxonomy::withLevels(const Taxonomy& base, const std::vector<std::string>& levels,
@@ -215,7 +294,7 @@ bool Taxonomy::addMap(std::string_view text, std::string& error, bool hashed) {
             map.clockStart = std::clamp(std::atoi(clock.c_str()) * 60 + std::atoi(clock.c_str() + colon + 1), 0, 24 * 60 - 1);
             map.clockMinutes = std::clamp(static_cast<int>(file.value("hours", 24.0) * 60), 1, 24 * 60);
         }
-        if (!readCast(file, *this, map, error)) return false;
+        if (!readCast(file, *this, map, error) || !readPlay(file, map, error)) return false;
         maps_.push_back(std::move(map));
     } catch (const json::exception& problem) {
         error = problem.what();

@@ -13,6 +13,7 @@ struct Options {
     long frames = 0;
     std::optional<std::size_t> select;
     int demo = 0;
+    bool autoplay = false;  // play the level by itself, as its button does
     bool mapOnly = false, offScreen = false, paced = false;  // benchmark windows
     bool fixedStep = false;
     std::optional<std::size_t> hover;
@@ -51,6 +52,7 @@ Options parseOptions(int argc, char** argv) {
         else if (key == "--frames") options.frames = std::strtol(argv[i + 1], nullptr, 10);
         else if (key == "--select") options.select = std::strtoull(argv[i + 1], nullptr, 10);
         else if (key == "--fixed-step") options.fixedStep = std::strtol(argv[i + 1], nullptr, 10) != 0;
+        else if (key == "--autoplay") options.autoplay = std::strtol(argv[i + 1], nullptr, 10) != 0;
         else if (key == "--demo") options.demo = static_cast<int>(std::strtol(argv[i + 1], nullptr, 10));
         else if (key == "--map-only") options.mapOnly = std::strtol(argv[i + 1], nullptr, 10) != 0;
         else if (key == "--panels-hidden") options.offScreen = std::strtol(argv[i + 1], nullptr, 10) != 0;

@@ -41,6 +41,7 @@ struct Track {
     std::uint32_t length = 0;        // ticks recorded; 0 while still being recorded
     std::vector<ActionResult> results;  // of its actions, as first played; by command number
     std::vector<Vec3i> walked;          // where it got to, every kWalkSample ticks, as first played
+    std::uint32_t took = 0;             // in a level: when it picked up what is carried, 0 if never
 };
 
 inline constexpr std::uint32_t kNoBody = 0xFFFFFFFF;
@@ -57,6 +58,15 @@ struct Avatar {
 
 // Where every version of the player starts: the middle of the map.
 Vec3i spawnPoint(const SimConfig& config);
+
+// Where a step gets to where only some spots are `free`: along a wall, whichever way is open.
+template <typename Free>
+Vec3i slide(const Vec3i& from, const Vec3i& to, Free free) {
+    if (free(to)) return to;
+    const Vec3i alongX{to.x, from.y, to.z}, alongY{from.x, to.y, to.z};
+    if (free(alongX)) return alongX;
+    return free(alongY) ? alongY : from;
+}
 
 // Takes over direction and speed from a Move command, or the spot from a Place command.
 void steer(Avatar& avatar, const Command& command);

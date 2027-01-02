@@ -68,6 +68,41 @@ constexpr int floorOf(const Vec3i& p) {
     return up >= 0 ? up / kFloorHeight : -((kFloorHeight - 1 - up) / kFloorHeight);
 }
 
+// What a level you play has on top of its cast: what opens what, what is carried where, the way
+// out, and what to tell the player. Things are numbers into MapData::things, people into the cast.
+struct Gate {
+    int thing = -1;           // the door
+    std::vector<int> plates;  // all pressed at once opens it
+    bool stays = false;       // and then it stays open
+    int body = -1;            // or: open while someone is in this one, near it
+};
+struct Goal {
+    enum class Kind : std::uint8_t { Pressed, EchoOn, Open, Delivered, InBody, Near, Completed };
+    Kind kind = Kind::Completed;
+    int target = -1;         // a thing, or for InBody one of the cast
+    std::int32_t reach = 0;  // Near: how close, mm
+};
+// A message that stays until its goal, or a later one's, is reached.
+struct Hint {
+    std::string say;
+    Goal until;
+};
+// A step of the way a level is meant to be solved, for playing it by itself.
+struct SolutionStep {
+    enum class Kind : std::uint8_t { Go, Loop, Take };  // walk there, end the loop, borrow a body
+    Kind kind = Kind::Go;
+    Vec3i to;
+    int who = -1;  // one of the cast
+};
+struct Play {
+    std::vector<Gate> gates;
+    int core = -1;    // one of the cast, picked up by walking over it
+    int socket = -1;  // where it has to go before the exit counts
+    int exit = -1;
+    std::vector<Hint> hints;
+    std::vector<SolutionStep> solution;
+};
+
 struct MapData {
     std::string name;
     std::int32_t sizeMetres = 100;
@@ -76,6 +111,8 @@ struct MapData {
     // A level: who is there and what happens, written out. Empty for a plain map.
     std::vector<CastMember> cast;
     std::vector<LevelEvent> events;
+    std::optional<Play> play;  // walls stop the player, and there is a way to finish
+    std::string button;        // the label of its button for picking it; none if empty
     std::optional<Vec3i> start;  // where players begin; the middle of the map if not said
     // A level may say how long its day lasts, and what the clock shows over it.
     std::uint32_t daySeconds = 0;  // 0: as long as is set

@@ -3,6 +3,19 @@
  "size": 40,
  "seed": 103,
  "start": [6, 20],
+ "button": "Tutorial 3",
+ "daySeconds": 60,
+ "play": {
+  "doors": [{"id": "staffdoor", "body": "Guard"}],
+  "exit": "exit",
+  "solution": [{"go": [12, 19.5]}, {"go": [17, 19.5]}, {"take": "Guard"}, {"go": [26, 20]}, {"go": [34, 20]}],
+  "hints": [
+   {"say": "The staff door on the far side only opens for staff. Go and look.", "until": {"near": "staffdoor", "metres": 4}},
+   {"say": "Walk up to the Guard and press E to borrow the body.", "until": {"inBody": "Guard"}},
+   {"say": "Walk through the staff door.", "until": {"near": "exit", "metres": 4.5}},
+   {"say": "Go to the exit.", "until": {"completed": true}}
+  ]
+ },
  "things": [
   {"type": "chamberfloor", "at": [20, 20], "box": [40, 40]},
   {"type": "chamberwall", "line": [[2, 2], [38, 2]], "width": 0.6},

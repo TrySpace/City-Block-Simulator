@@ -7,6 +7,23 @@
 
 namespace {
 
+// Sets a map in the settings, with what it brings: its size, the number it was laid out for and
+// perhaps a day length of its own, which leaving it gives back.
+void chooseMap(viewer::Settings& draft, const sim::Simulation& sim, const viewer::Settings& defaults, std::uint32_t m) {
+    const auto& maps = sim.types().maps();
+    draft.sim.map = m;
+    const auto before = sim.config().map;
+    if (before > 0 && before <= maps.size() && maps[before - 1].daySeconds) {
+        draft.sim.loopSeconds = defaults.sim.loopSeconds;
+    }
+    if (m == 0 || m > maps.size()) return;
+    draft.sim.mapSizeMetres = maps[m - 1].sizeMetres;
+    draft.sim.entityCount = maps[m - 1].entities;
+    if (maps[m - 1].daySeconds) draft.sim.loopSeconds = maps[m - 1].daySeconds;
+}
+
+// The right-hand panel, one column: the debug controls, and under them what is looked into.
+// `reveal` opens the inspector; the panel is not scrolled.
 // What the side panel asks the main loop to do.
 struct PanelResult {
     std::optional<std::uint32_t> seek;  // go to this tick
@@ -18,6 +35,8 @@ struct PanelResult {
     int blasts = 0;           // random explosions asked for
     bool largeBlasts = false;
     bool save = false, load = false;
+    std::uint32_t level = 0;     // a map picked to be loaded anew, as a map number
+    std::vector<sim::Command> commands;  // interactions to carry out
 };
 
 // A row of buttons with ready values. True if one was clicked.
@@ -45,6 +64,90 @@ bool section(const char* name, viewer::Section which, viewer::Settings& draft) {
     const bool open = ImGui::CollapsingHeader(name);
     draft.openSections = (draft.openSections & ~(1 << which)) | (open ? 1 << which : 0);
     return open;
+}
+
+// Things to do to the world at a click. Each is a command like any other of yours, so it is
+// part of your Echo.
+void interactionButtons(const sim::Simulation& sim, std::vector<sim::Command>& out) {
+    const auto positions = sim.positions();
+    const auto entities = sim.entities();
+    const sim::Avatar& you = sim.avatars().back();
+    const std::int32_t edge = sim.config().mapSizeMetres * 1000;
+    const std::int32_t blast = viewer::smallBlast(sim.config());
+    const auto alive = [&](std::size_t i) {
+        return sim.types()[entities[i].type].living && entities[i].condition != sim::Condition::Dead;
+    };
+    // Up to `most` of those that fit, picked at random.
+    const auto some = [&](std::size_t most, auto fits) {
+        std::vector<std::uint32_t> all;
+        for (std::size_t i = 0; i < entities.size(); ++i) {
+            if (fits(i)) all.push_back(static_cast<std::uint32_t>(i));
+        }
+        for (std::size_t n = 0; n < all.size() && n < most; ++n) {
+            std::swap(all[n], all[n + static_cast<std::size_t>(SDL_rand(static_cast<Sint32>(all.size() - n)))]);
+        }
+        all.resize(std::min(all.size(), most));
+        return all;
+    };
+    const ImVec2 wide{ui(178), 0};
+
+    ImGui::TextDisabled("More:");
+    if (ImGui::Button("Blast around you", wide)) {
+        out.push_back(sim::Command::explode(you.position.x, you.position.y, blast, sim::floorOf(you.position)));
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Blast the busiest spot", wide)) {
+        // Of a few hundred of them, the one with the most others close by.
+        const auto candidates = some(300, alive);
+        std::size_t best = 0, most = 0;
+        for (const std::uint32_t c : candidates) {
+            std::size_t near = 0;
+            for (std::size_t i = 0; i < entities.size(); ++i) {
+                near += alive(i) && sim::distance(positions[i], positions[c]) <= blast;
+            }
+            if (near > most) most = near, best = c;
+        }
+        if (most) {
+            out.push_back(sim::Command::explode(positions[best].x, positions[best].y, blast, sim::floorOf(positions[best])));
+        }
+    }
+    if (ImGui::Button("Drop 5 rocks", wide)) {
+        for (int n = 0; n < 5; ++n) {
+            out.push_back(sim::Command::drop(SDL_rand(edge), SDL_rand(edge), sim::kRockRadius,
+                                             sim::floorOf(you.position)));
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Pick up all rocks", wide)) {
+        for (const sim::Obstacle& o : sim.obstacles()) {
+            out.push_back(sim::Command::lift(o.at.x, o.at.y, sim::floorOf(o.at)));
+        }
+    }
+    if (ImGui::Button("Hold 5 at random", wide)) {
+        for (const std::uint32_t id : some(5, alive)) out.push_back(sim::Command::hold(id));
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Let everyone go", wide)) {
+        for (std::size_t i = 0; i < entities.size(); ++i) {
+            if (entities[i].state == sim::EntityState::Held) {
+                out.push_back(sim::Command::release(static_cast<std::uint32_t>(i)));
+            }
+        }
+    }
+    if (ImGui::Button("Into someone random", wide)) {
+        const auto free = [&](std::size_t i) {
+            return alive(i) && sim.types()[entities[i].type].possessable && entities[i].state == sim::EntityState::Neutral;
+        };
+        for (const std::uint32_t id : some(1, free)) {
+            if (you.body != sim::kNoBody) out.push_back(sim::Command::leave());
+            out.push_back(sim::Command::place(positions[id].x, positions[id].y));
+            out.push_back(sim::Command::possess(id));
+        }
+    }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(you.body == sim::kNoBody);
+    if (ImGui::Button("Leave the body", wide)) out.push_back(sim::Command::leave());
+    ImGui::EndDisabled();
 }
 
 // The sections above the inspector.
@@ -78,6 +181,34 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
         ImGui::Text("Wheel: zoom (%.1fx). %s drag: move.", zoom, pan);
         ImGui::Checkbox("Move with the right button", &draft.swapMouse);
         ImGui::SetItemTooltip("Swaps the two: right drag moves the map, holding the middle button makes an explosion.");
+        if (ImGui::TreeNodeEx("Speed and distances", ImGuiTreeNodeFlags_DefaultOpen)) {
+            ImGui::PushItemWidth(ui(170));
+            float playerSpeed = static_cast<float>(draft.playerSpeed) / 10;
+            if (ImGui::SliderFloat("Player m/s", &playerSpeed, 1, 15, "%.1f")) {
+                draft.playerSpeed = static_cast<int>(playerSpeed * 10 + 0.5f);
+            }
+            const auto metres = [](const char* label, std::int32_t& mm, std::int32_t low, std::int32_t high) {
+                float value = static_cast<float>(mm) / 1000;
+                if (ImGui::SliderFloat(label, &value, static_cast<float>(low) / 1000, static_cast<float>(high) / 1000, "%.1f m",
+                                       ImGuiSliderFlags_AlwaysClamp)) {
+                    mm = static_cast<std::int32_t>(value * 10 + 0.5f) * 100;
+                }
+            };
+            metres("Body reach", draft.sim.possessReach, sim::kMinPossessReach, sim::kMaxPossessReach);
+            ImGui::SetItemTooltip("How close you have to be to someone to take them over");
+            metres("Same spot", draft.sim.sameSpot, sim::kMinSameSpot, sim::kMaxSameSpot);
+            ImGui::SetItemTooltip("How far off what an Echo does may be and still be the same, before it is a time rift");
+            ImGui::PopItemWidth();
+            ImGui::Checkbox("Time rifts", &draft.timeRifts);
+            ImGui::SetItemTooltip("Says when what you do changes what an Echo did, and stops the clock for a rift.");
+            if (ImGui::Button("Reset to defaults##speeds")) {
+                draft.playerSpeed = defaults.playerSpeed;
+                draft.timeRifts = defaults.timeRifts;
+                draft.sim.possessReach = defaults.sim.possessReach;
+                draft.sim.sameSpot = defaults.sim.sameSpot;
+            }
+            ImGui::TreePop();
+        }
     }
     if (section("Performance and determinism", viewer::kPerformance, draft)) {
         ImGui::Text("Time %s / %s   loop %u   Echoes %zu", clockText(sim.tick()).c_str(),
@@ -156,6 +287,11 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
                                                   ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false));
     };
     if (section("World and map", viewer::kWorld, draft)) {
+        const auto pick = [&](std::uint32_t m) {
+            chooseMap(draft, sim, defaults, m);
+            result.level = m;
+            entered = true;
+        };
         ImGui::PushItemWidth(ui(210));
         const auto& maps = sim.types().maps();
         const char* current = draft.sim.map == sim::kRandomMap                    ? "Random layout (from the seed)"
@@ -164,21 +300,7 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
         if (ImGui::BeginCombo("Map", current)) {
             for (std::uint32_t m = 0; m <= maps.size(); ++m) {
                 const char* name = m == 0 ? "Open ground (random places)" : maps[m - 1].name.c_str();
-                if (ImGui::Selectable(name, draft.sim.map == m) && draft.sim.map != m) {
-                    // A map brings its size and the number it was laid out for; used at once.
-                    draft.sim.map = m;
-                    // A level may have a day length of its own; leaving it gives back the usual one.
-                    const auto before = sim.config().map;
-                    if (before > 0 && before <= maps.size() && maps[before - 1].daySeconds) {
-                        draft.sim.loopSeconds = defaults.sim.loopSeconds;
-                    }
-                    if (m > 0) {
-                        draft.sim.mapSizeMetres = maps[m - 1].sizeMetres;
-                        draft.sim.entityCount = maps[m - 1].entities;
-                        if (maps[m - 1].daySeconds) draft.sim.loopSeconds = maps[m - 1].daySeconds;
-                    }
-                    entered = true;
-                }
+                if (ImGui::Selectable(name, draft.sim.map == m) && draft.sim.map != m) pick(m);
             }
             if (ImGui::Selectable("Random layout (from the seed)", draft.sim.map == sim::kRandomMap) &&
                 draft.sim.map != sim::kRandomMap) {
@@ -187,6 +309,16 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
             }
             ImGui::EndCombo();
         }
+        // The levels to play, a click away.
+        bool first = true;
+        for (std::uint32_t m = 1; m <= maps.size(); ++m) {
+            if (maps[m - 1].button.empty()) continue;
+            if (!first) ImGui::SameLine();
+            first = false;
+            if (ImGui::Button(maps[m - 1].button.c_str())) pick(m);
+        }
+        ImGui::Checkbox("Autoplay a level when picked", &draft.autoplay);
+        ImGui::SetItemTooltip("Also the one open when the viewer starts. A movement key takes over.");
         // A level says who is there and brings its own seed.
         const bool level = draft.sim.map > 0 && draft.sim.map <= maps.size() && !maps[draft.sim.map - 1].cast.empty();
         if (level) ImGui::TextDisabled("A level: people and seed are in its file.");
@@ -263,32 +395,7 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
     }
     result.apply |= entered && !(draft.sim == active.sim);
 
-    if (section("Interaction templates", viewer::kTemplates, draft)) {
-        ImGui::PushItemWidth(ui(170));
-        float playerSpeed = static_cast<float>(draft.playerSpeed) / 10;
-        if (ImGui::SliderFloat("Player m/s", &playerSpeed, 1, 15, "%.1f")) {
-            draft.playerSpeed = static_cast<int>(playerSpeed * 10 + 0.5f);
-        }
-        const auto metres = [](const char* label, std::int32_t& mm, std::int32_t low, std::int32_t high) {
-            float value = static_cast<float>(mm) / 1000;
-            if (ImGui::SliderFloat(label, &value, static_cast<float>(low) / 1000, static_cast<float>(high) / 1000, "%.1f m",
-                                   ImGuiSliderFlags_AlwaysClamp)) {
-                mm = static_cast<std::int32_t>(value * 10 + 0.5f) * 100;
-            }
-        };
-        metres("Body reach", draft.sim.possessReach, sim::kMinPossessReach, sim::kMaxPossessReach);
-        ImGui::SetItemTooltip("How close you have to be to someone to take them over");
-        metres("Same spot", draft.sim.sameSpot, sim::kMinSameSpot, sim::kMaxSameSpot);
-        ImGui::SetItemTooltip("How far off what an Echo does may be and still be the same, before it is a time rift");
-        ImGui::PopItemWidth();
-        ImGui::Checkbox("Time rifts", &draft.timeRifts);
-        ImGui::SetItemTooltip("Says when what you do changes what an Echo did, and stops the clock for a rift.");
-        if (ImGui::Button("Reset to defaults##templates")) {
-            draft.playerSpeed = defaults.playerSpeed;
-            draft.timeRifts = defaults.timeRifts;
-            draft.sim.possessReach = defaults.sim.possessReach;
-            draft.sim.sameSpot = defaults.sim.sameSpot;
-        }
+    if (section("Interactions", viewer::kTemplates, draft)) {
         ImGui::TextDisabled("Scenarios (restart the world):");
         for (int i = 0; i < viewer::kScenarioCount; ++i) {
             if (i % 2 != 0) ImGui::SameLine();
@@ -301,6 +408,7 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
         if (ImGui::Button("One large")) result.blasts = 1, result.largeBlasts = true;
         ImGui::SameLine();
         if (ImGui::Button("Eight in a row")) result.blasts = 8;
+        interactionButtons(sim, result.commands);
     }
 
 }
@@ -371,8 +479,6 @@ void eventList(const sim::Simulation& sim, const Inspect& look, viewer::Settings
     entityLinks(sim, look, std::vector<std::size_t>(people.begin(), people.end()));
 }
 
-// The right-hand panel, one column: the debug controls, and under them what is looked into.
-// `reveal` opens the inspector; the panel is not scrolled.
 PanelResult sidePanel(const sim::Simulation& sim, viewer::Settings& draft, const viewer::Settings& active,
                       const viewer::Settings& defaults,
                       const Inspect& look, SiteRegulars& regulars, bool reveal, const Timings& timings,

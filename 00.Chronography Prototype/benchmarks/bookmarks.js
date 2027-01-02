@@ -33,4 +33,5 @@ window.BOOKMARKS = [
   { v: "0.44", kind: "new feature", text: "Possession of people and large animals, first version." },
   { v: "0.45", kind: "new feature", text: "Way-finding goes round dropped rocks; a blocked doorway keeps people out." },
   { v: "0.46", kind: "new feature", text: "Your own trail, NPC and creature tabs, body reach and rift tolerance as settings." },
+  { v: "0.47", kind: "new feature", text: "Playable tutorials with walls, plates, doors and messages, autoplay, and more interactions." },
 ];

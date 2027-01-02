@@ -3,6 +3,19 @@
  "size": 40,
  "seed": 101,
  "start": [6, 20],
+ "button": "Tutorial 1",
+ "daySeconds": 30,
+ "play": {
+  "doors": [{"id": "door1", "plates": ["plateA", "plateB"], "stays": true}],
+  "exit": "exit",
+  "solution": [{"go": [14, 8]}, {"loop": true}, {"go": [14, 32]}, {"go": [26, 20]}, {"go": [34, 20]}],
+  "hints": [
+   {"say": "Stand on Plate A.", "until": {"pressed": "plateA"}},
+   {"say": "Stay on it and end the loop (Q). Your Echo will repeat you.", "until": {"echoOn": "plateA"}},
+   {"say": "Your Echo holds A. Stand on Plate B.", "until": {"open": "door1"}},
+   {"say": "The door is open. Go to the exit.", "until": {"completed": true}}
+  ]
+ },
  "things": [
   {"type": "chamberfloor", "at": [20, 20], "box": [40, 40]},
   {"type": "chamberwall", "line": [[2, 2], [38, 2]], "width": 0.6},
@@ -16,7 +29,7 @@
   {"type": "plate", "at": [14, 32], "box": [3, 3], "id": "plateB", "name": "Plate B"},
   {"type": "exitpad", "at": [34, 20], "box": [4, 4], "id": "exit", "name": "Exit"},
   {"type": "roadend", "at": [7, 33], "box": [3, 3], "id": "dock", "name": "Dummy dock"},
-  {"type": "pod", "at": [33, 6], "box": [3, 3], "id": "watch", "name": "Observation station"}
+  {"type": "pod", "at": [24, 6], "box": [3, 3], "id": "watch", "name": "Observation station"}
  ],
  "people": [
   {"name": "Observer", "type": "dummy", "home": "dock", "day": [{"at": 0.5, "to": "watch"}, {"at": 0.8, "to": "home"}]}

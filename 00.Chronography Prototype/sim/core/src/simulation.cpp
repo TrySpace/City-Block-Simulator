@@ -284,6 +284,7 @@ Vec3i Simulation::plannedPosition(std::size_t index, std::uint32_t tick) const {
 
 void Simulation::resetToStart() {
     obstacles_.clear();
+    playState_ = {};
     tick_ = 0;
     trace_ = kHashStart;
     for (std::size_t i = 0; i < entities_.size(); ++i) {
@@ -307,7 +308,7 @@ void Simulation::load(std::vector<Track> echoes, Track live, std::uint32_t loops
             return c.type == CommandType::Drop || c.type == CommandType::Possess;
         });
     };
-    const bool rocks = std::any_of(echoes_.begin(), echoes_.end(), drops) || drops(live_);
+    const bool rocks = play() || std::any_of(echoes_.begin(), echoes_.end(), drops) || drops(live_);
     for (Track& track : echoes_) {
         if (track.pathHash != 0 || rocks) continue;
         const auto path = trackPath(config_, track, loopTicks_, 1);
@@ -391,6 +392,7 @@ void Simulation::step() {
         walkAvatar(avatar);
         avatar.pathHash = mix(avatar.pathHash, avatar.position);
     }
+    updatePlay();
     if (tick_ % kWalkSample == 0) {
         for (std::size_t t = 0; t < avatars_.size(); ++t) noteWalk(t);
     }
@@ -404,8 +406,9 @@ void Simulation::step() {
 
 void Simulation::finishLoop() {
     // A loop without new interference must repeat the previous loop exactly.
-    const bool interfered = std::any_of(live_.commands.begin(), live_.commands.end(),
-                                        [](const Command& c) { return c.touchesWorld(); });
+    // In a level you play, walking about changes the world too: plates, doors, what is carried.
+    const bool interfered = play() || std::any_of(live_.commands.begin(), live_.commands.end(),
+                                                  [](const Command& c) { return c.touchesWorld(); });
     if (!interfered && lastLoop_ && *lastLoop_ != trace_) ++mismatches_;
     lastLoop_ = trace_;
     // A new doing of yours, such as a rock, may rightly move an Echo a little.
@@ -440,7 +443,7 @@ auto snapshotAt(const std::vector<std::shared_ptr<const Simulation::Snapshot>>& 
 void Simulation::takeSnapshot() {
     const auto at = snapshotAt(snapshots_, tick_);
     if (at != snapshots_.end() && (*at)->tick == tick_) return;  // played before, and unchanged
-    auto snapshot = std::make_shared<Snapshot>(Snapshot{tick_, trace_, {}, avatars_, obstacles_});
+    auto snapshot = std::make_shared<Snapshot>(Snapshot{tick_, trace_, {}, avatars_, obstacles_, playState_});
     for (std::size_t i = 0; i < entities_.size(); ++i) {
         if (disturbed(i)) {
             snapshot->disturbed.push_back({static_cast<std::uint32_t>(i), entities_[i].state, entities_[i].condition,
@@ -473,6 +476,7 @@ void Simulation::restore(const Snapshot& snapshot) {
     trace_ = snapshot.trace;
     avatars_ = snapshot.avatars;
     obstacles_ = snapshot.obstacles;
+    playState_ = snapshot.play;
     for (std::size_t i = 0; i < entities_.size(); ++i) {
         const auto route = routeOf(i);
         cursors_[i] = segmentAt(route, tick_);
@@ -550,6 +554,11 @@ std::uint64_t Simulation::stateChecksum() const {
     }
     for (const Avatar& avatar : avatars_) hash = mix(hash, avatar.position);
     for (const Obstacle& o : obstacles_) hash = mix(mix(hash, o.at), static_cast<std::uint32_t>(o.radius));
+    if (play()) {
+        const PlayState& p = playState_;
+        hash = mix(mix(hash, p.open), p.carrier);
+        hash = mix(hash, static_cast<std::uint32_t>(p.delivered + 2 * p.completed + 4 * p.clash));
+    }
     return hash;
 }
 

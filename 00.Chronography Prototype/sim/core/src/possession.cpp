@@ -66,12 +66,10 @@ void Simulation::walkBody(Avatar& avatar) {
         const bool solid = nav_ && nav_->blocked(p) && !building(p) && !nav_->blocked(avatar.position);
         return !solid && !(!obstacles_.empty() && obstructed(p) && !obstructed(avatar.position));
     };
-    // Against a wall, whichever way along it is open.
-    const Vec3i both = step.position;
-    const Vec3i alongX{both.x, avatar.position.y, both.z}, alongY{avatar.position.x, both.y, both.z};
-    if (free(both)) avatar.position = both;
-    else if (free(alongX)) avatar.position = alongX;
-    else if (free(alongY)) avatar.position = alongY;
+    if (play()) avatar.position = throughWalls(avatar.position, step.position);
+    const Vec3i to = play() ? avatar.position : step.position;
+    if (!play()) avatar.position = slide(avatar.position, to, free);
+    else if (!obstacles_.empty() && obstructed(avatar.position) && !obstructed(positions_[id])) avatar.position = positions_[id];
     positions_[id] = avatar.position;
     motions_[id] = {{tick_, avatar.position}, {tick_, avatar.position}};
 }

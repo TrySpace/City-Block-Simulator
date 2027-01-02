@@ -22,7 +22,7 @@ namespace sim {
 
 // The version of the rules. A saved session replays its inputs, so raise this whenever the
 // same inputs can give a different result (the reference checksum test shows when).
-inline constexpr std::uint32_t kRulesVersion = 10;
+inline constexpr std::uint32_t kRulesVersion = 11;
 
 inline constexpr std::uint32_t kSnapshotInterval = 5 * kTicksPerSecond;
 inline constexpr std::uint32_t kKnockTicks = kTicksPerSecond / 2;  // flight after an explosion
@@ -45,6 +45,15 @@ struct Incident {
     std::vector<std::uint32_t> involved;  // whom the plan has in it
 };
 
+// How far a level you play has got in this loop.
+struct PlayState {
+    std::uint32_t open = 0;               // one bit per door of Play::gates
+    std::uint32_t carrier = kNobody;      // the avatar that has what is carried
+    bool delivered = false;               // it is where it belongs
+    bool completed = false;               // you got out
+    bool clash = false;                   // you took what an Echo was still going to
+};
+
 class Simulation {
 public:
     // Generates all places and routes and puts every entity at tick 0. The config is clamped
@@ -58,6 +67,13 @@ public:
     // Advances one tick: commands, entities, players. On reaching the end of the loop the
     // live input log becomes an Echo and the simulation is back at tick 0.
     void step();
+
+    // The level you play, or null: walls stop you, and it can be finished.
+    const Play* play() const;
+    const PlayState& playState() const { return playState_; }
+    bool pressed(int thing) const;  // someone stands on it
+    bool isOpen(int thing) const;   // a door
+    bool met(const Goal&) const;    // a hint's goal
 
     // What has been dropped in this loop and lies there now.
     std::span<const Obstacle> obstacles() const { return obstacles_; }
@@ -99,6 +115,7 @@ public:
         std::vector<Disturbed> disturbed;
         std::vector<Avatar> avatars;
         std::vector<Obstacle> obstacles;
+        PlayState play;
     };
 
     // Goes to another tick of the current loop: from the nearest snapshot, then by replaying
@@ -229,6 +246,9 @@ private:
     void walkBody(Avatar& avatar);
     void judge(std::size_t track, std::uint32_t command, ActionResult result);  // rifts.cpp
     void forgetFuture(std::uint32_t from);
+    bool shut(const Vec3i& at) const;  // play.cpp, as are the next two
+    Vec3i throughWalls(const Vec3i& from, const Vec3i& to) const;
+    void updatePlay();
     bool obstructed(const Vec3i& at) const;  // obstacles.cpp, as are the next ones
     void reroute(std::size_t index);         // an entity with something in its way looks for another
     void stopAtRocks(std::size_t index, const Vec3i& was);  // none walks into what is dropped
@@ -352,6 +372,7 @@ private:
     std::vector<std::shared_ptr<const Snapshot>> snapshots_;  // of the current loop, in tick order
 
     std::vector<Obstacle> obstacles_;
+    PlayState playState_;
     std::vector<Rift> rifts_;             // of this loop; not state
     std::optional<Resolution> resolution_;
     bool forecasting_ = false;            // a copy looking ahead: no loop ends

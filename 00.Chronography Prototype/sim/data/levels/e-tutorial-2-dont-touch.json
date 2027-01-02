@@ -3,6 +3,20 @@
  "size": 40,
  "seed": 102,
  "start": [6, 20],
+ "button": "Tutorial 2",
+ "daySeconds": 60,
+ "play": {
+  "doors": [{"id": "shutter", "plates": ["plateS"]}],
+  "carry": {"object": "Power core", "to": "socket"},
+  "exit": "exit",
+  "solution": [{"go": [10, 28]}, {"loop": true}, {"go": [8, 20]}, {"go": [16, 18]}, {"go": [23, 18]}, {"go": [26, 30]}, {"go": [32, 30]}, {"go": [34, 18]}, {"go": [34, 34]}],
+  "hints": [
+   {"say": "Stand on the plate to hold the shutter open.", "until": {"pressed": "plateS"}},
+   {"say": "Stay on it and end the loop (Q). Your Echo will hold it for you.", "until": {"echoOn": "plateS"}},
+   {"say": "Walk over the power core and carry it to the socket. Cross the water at the ramp.", "until": {"delivered": true}},
+   {"say": "The exit has power. Go to it.", "until": {"completed": true}}
+  ]
+ },
  "things": [
   {"type": "chamberfloor", "at": [20, 20], "box": [40, 40]},
   {"type": "chamberwall", "line": [[2, 2], [38, 2]], "width": 0.6},
@@ -15,6 +29,7 @@
   {"type": "water", "line": [[29, 2], [29, 38]], "width": 3},
   {"type": "bridge", "line": [[27, 30], [31, 30]], "width": 3, "id": "ramp", "name": "Ramp"},
   {"type": "socket", "at": [34, 18], "box": [2.5, 2.5], "id": "socket", "name": "Core socket"},
+  {"type": "plate", "at": [10, 28], "box": [3, 3], "id": "plateS", "name": "Plate"},
   {"type": "exitpad", "at": [34, 34], "box": [4, 4], "id": "exit", "name": "Exit"},
   {"type": "roadend", "at": [7, 6], "box": [3, 3], "id": "dock", "name": "Dummy dock"},
   {"type": "pod", "at": [16, 6], "box": [3, 3], "id": "stationA", "name": "Station A"},

@@ -19,6 +19,7 @@ struct Settings {
     int playerSpeed = 40;  // tenths of a metre per second, 10..150
     bool timeRifts = true;  // say when what you do changes something for an Echo
     bool ownTrail = true;   // draw where your present self has been this loop
+    bool autoplay = true;   // a level that is picked, or open at the start, plays itself
     int speed = 1;  // simulation speed multiplier, 1..32
     bool echoPaths = false;  // draw where every Echo walks
     bool allPaths = false;   // draw every NPC's planned route

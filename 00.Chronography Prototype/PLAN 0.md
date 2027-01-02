@@ -154,6 +154,9 @@ The two states look different: in your etherial form the physical world looks a 
 ### Mechanics
 In the tutorial, you might move around etherial objects because we are in the etherial realm, but later when you switch between ether and physical reality you might have to possess NPCs to grab physical objects.
 
+### Optional: the map unlock
+A late upgrade that unlocks a map and minimap for the player: the top-down view of the simulation, drawn properly in Unreal.
+
 
 # Levels
 Make levels to create and test different puzzle levels, solve abstract problems, and later more complex situations

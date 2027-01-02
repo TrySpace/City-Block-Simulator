@@ -81,6 +81,7 @@ void Simulation::forgetFuture(std::uint32_t from) {
     next_[controlled()] = std::min(next_[controlled()], commands);
     while (!track.results.empty() && track.results.back().command >= commands) track.results.pop_back();
     track.walked.resize(std::min<std::size_t>(track.walked.size(), from > 0 ? (from - 1) / kWalkSample : 0));
+    if (track.took >= from) track.took = 0;
     while (!snapshots_.empty() && snapshots_.back()->tick >= from) snapshots_.pop_back();
     forgetRecords(from);
 }

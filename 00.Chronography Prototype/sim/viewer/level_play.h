@@ -1,0 +1,143 @@
+// A level you play: what is lit, open and labelled on the map, the message for what to do
+// next, and the prompts for a rift and for having got out.
+// Part of the viewer, which is built as one file: main.cpp includes the last of these parts,
+// and each part the one before it.
+#include "autoplay.h"
+#include "rift_notice.h"
+
+namespace {
+
+// How far the messages have got, and whether you are out. Kept across loops.
+struct PlayProgress {
+    std::size_t hint = 0;
+    bool won = false, clash = false;
+
+    // After every tick: a message goes once its goal, or a later one's, is reached.
+    void note(const sim::Simulation& sim) {
+        const sim::Play* play = sim.play();
+        if (!play) return;
+        for (std::size_t k = play->hints.size(); k-- > hint;) {
+            if (sim.met(play->hints[k].until)) {
+                hint = k + 1;
+                break;
+            }
+        }
+        won = won || sim.playState().completed;
+        clash = sim.playState().clash;
+    }
+};
+
+// The level after this one that has a button, as a number of SimConfig::map; 0 if none.
+std::uint32_t nextLevel(const sim::Simulation& sim) {
+    const auto& maps = sim.types().maps();
+    for (std::uint32_t m = sim.config().map + 1; m <= maps.size(); ++m) {
+        if (!maps[m - 1].button.empty()) return m;
+    }
+    return 0;
+}
+
+void markPlay(const sim::Simulation& sim, const MapView& view) {
+    const sim::Play* play = sim.play();
+    if (!play || view.floor != 0) return;
+    const auto& things = sim.map()->things;
+    const auto& ground = sim.types()[things.front().type].colour;
+    ImDrawList* draw = ImGui::GetBackgroundDrawList();
+    const auto at = [&](const sim::Vec3i& p) {
+        const SDL_FPoint s = view.toScreen(p);
+        return ImVec2{s.x, s.y};
+    };
+    const auto corner = [&](const sim::MapThing& thing, int side) {
+        return at({thing.at.x + side * thing.half.x, thing.at.y + side * thing.half.y, thing.at.z});
+    };
+    const auto label = [&](const ImVec2& middle, const std::string& text) {
+        const ImVec2 size = ImGui::CalcTextSize(text.c_str());
+        const ImVec2 from{middle.x - size.x / 2, middle.y - size.y / 2};
+        draw->AddRectFilled({from.x - ui(3), from.y - ui(1)}, {from.x + size.x + ui(3), from.y + size.y + ui(1)},
+                            IM_COL32(10, 12, 18, 190), ui(3));
+        draw->AddText(from, IM_COL32(235, 240, 250, 255), text.c_str());
+    };
+    // A surface of the level: lit when `on`, darkened when `off`.
+    const auto surface = [&](int number, bool on, bool off, const std::string& note) {
+        if (number < 0) return;
+        const sim::MapThing& thing = things[static_cast<std::size_t>(number)];
+        const ImVec2 a = corner(thing, -1), b = corner(thing, 1);
+        if (off) draw->AddRectFilled(a, b, IM_COL32(15, 16, 24, 180));
+        if (on) {
+            draw->AddRectFilled(a, b, IM_COL32(255, 235, 120, 130));
+            draw->AddRect(a, b, IM_COL32(255, 245, 170, 255), 0, 0, ui(3));
+        }
+        label({(a.x + b.x) / 2, a.y - ui(10)}, thing.name + note);
+    };
+
+    for (const sim::Gate& gate : play->gates) {
+        const sim::MapThing& door = things[static_cast<std::size_t>(gate.thing)];
+        const ImVec2 a = at(door.points.front()), b = at(door.points.back());
+        const bool open = sim.isOpen(gate.thing);
+        if (open) {  // the floor shows where it stood, between its two posts
+            const float width = 2 * static_cast<float>(door.radius) * view.pixelsPerMillimetre + 2;
+            draw->AddLine(a, b, IM_COL32(ground[0], ground[1], ground[2], 255), width);
+            draw->AddCircleFilled(a, width * 0.6f, IM_COL32(240, 140, 60, 255));
+            draw->AddCircleFilled(b, width * 0.6f, IM_COL32(240, 140, 60, 255));
+        }
+        label({(a.x + b.x) / 2, (a.y + b.y) / 2}, door.name + (open ? " (open)" : " (closed)"));
+        for (const int plate : gate.plates) surface(plate, sim.pressed(plate), false, "");
+    }
+    const bool delivered = sim.playState().delivered;
+    surface(play->socket, delivered, false, delivered ? " (filled)" : "");
+    const bool dark = play->core >= 0 && !delivered;
+    surface(play->exit, false, dark, dark ? " (no power)" : "");
+}
+
+enum class PlayChoice : std::uint8_t { None, EndLoop, Restart, Rewind, Continue, Autoplay, StopAutoplay };
+
+PlayChoice playNotice(const sim::Simulation& sim, const PlayProgress& progress, bool playing, const MapView& view) {
+    const sim::Play* play = sim.play();
+    if (!play) return PlayChoice::None;
+    const float middle = view.left + view.size / 2;
+    constexpr ImGuiWindowFlags kFlags =
+        ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove;
+    PlayChoice choice = PlayChoice::None;
+    if (progress.won) {
+        ImGui::SetNextWindowPos({middle, view.top + view.size / 2}, ImGuiCond_Always, {0.5f, 0.5f});
+        ImGui::Begin("##won", nullptr, kFlags);
+        ImGui::TextColored({0.5f, 0.95f, 0.6f, 1}, "Level complete");
+        if (const std::uint32_t next = nextLevel(sim)) {
+            const std::string text = "Continue to " + sim.types().maps()[next - 1].button + " (Enter)";
+            if (ImGui::Button(text.c_str()) || riftKey(ImGuiKey_Enter)) choice = PlayChoice::Continue;
+            ImGui::SameLine();
+        }
+        if (ImGui::Button("Play it again (F5)") || riftKey(ImGuiKey_F5)) choice = PlayChoice::Restart;
+        ImGui::End();
+        return choice;
+    }
+    ImGui::SetNextWindowPos({middle, view.top + view.size - ui(14)}, ImGuiCond_Always, {0.5f, 1});
+    ImGui::Begin("##play", nullptr, kFlags);
+    if (progress.clash) {
+        ImGui::TextColored({1, 0.45f, 0.4f, 1}, "TIME RIFT: your Echo needed that.");
+        if (ImGui::Button("Rewind 3 s (Backspace)") || riftKey(ImGuiKey_Backspace)) choice = PlayChoice::Rewind;
+        ImGui::SameLine();
+    } else {
+        if (progress.hint < play->hints.size()) {
+            ImGui::TextDisabled("Step %zu of %zu", progress.hint + 1, play->hints.size());
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ui(420));
+            ImGui::TextUnformatted(play->hints[progress.hint].say.c_str());
+            ImGui::PopTextWrapPos();
+        }
+        if (playing) {
+            if (ImGui::Button("Stop autoplay")) choice = PlayChoice::StopAutoplay;
+        } else {
+            if (ImGui::Button("End the loop (Q)") || riftKey(ImGuiKey_Q)) choice = PlayChoice::EndLoop;
+        }
+        ImGui::SameLine();
+    }
+    if (ImGui::Button("Reset the level (F5)") || riftKey(ImGuiKey_F5)) choice = PlayChoice::Restart;
+    if (!playing && !play->solution.empty()) {
+        ImGui::SameLine();
+        if (ImGui::Button("Autoplay")) choice = PlayChoice::Autoplay;
+        ImGui::SetItemTooltip("Loads the level from its start and plays it to the end, at 2x. A movement key takes over.");
+    }
+    ImGui::End();
+    return choice;
+}
+
+}  // namespace
