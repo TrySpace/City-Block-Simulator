@@ -90,7 +90,7 @@ public:
         sim_ = &sim;
         ImGui::SetNextWindowPos({0, top});
         ImGui::SetNextWindowSize({kListWidth, height});
-        ImGui::Begin("Legend (click to highlight)", nullptr,
+        ImGui::Begin("Entities list", nullptr,
                      ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
         const Counts counts = countAll(sim, filter);
         const sim::Taxonomy& types = sim.types();
@@ -106,10 +106,28 @@ public:
         ImGui::EndChild();
         if (hideEmpty) ImGui::Checkbox("Hide rows with 0", hideEmpty);
         ImGui::Separator();
-        // The kinds of thing, and under them, apart, what a selection can be narrowed by.
-        ImGui::BeginChild("tree", {0, ImGui::GetContentRegionAvail().y * 0.52f});
+        // The kinds of thing, and under them, apart, what a selection can be narrowed by: only
+        // where there is more than one to tell apart.
+        std::size_t living = 0;
+        for (const sim::Entity& e : sim.entities()) living += types[e.type].living;
+        const bool narrowing = living > 1 || std::any_of(filter.picks.begin(), filter.picks.end(), [](const Pick& p) {
+                                   return p.by != By::Type && p.by != By::Variant && p.by != By::Avatar;
+                               });
+        ImGui::BeginChild("tree", {0, ImGui::GetContentRegionAvail().y * (narrowing ? 0.52f : 1.0f)});
 
-        if (branch("You", "You and your Echoes", filter, std::nullopt, true)) {
+        // Dynamic: what can change place by itself, and you. Fixed: what stays where it is.
+        std::vector<std::uint8_t> dynamic, fixed;
+        const auto moves = [&](std::uint8_t t) {
+            return types[t].simulated && types[t].kind != sim::EntityKind::StaticObject;
+        };
+        for (const std::uint8_t child : types[0].children) {
+            const auto& under = types[child].children;
+            if (moves(child)) dynamic.push_back(child);
+            else if (std::none_of(under.begin(), under.end(), moves)) fixed.push_back(child);
+            else for (const std::uint8_t c : under) (moves(c) ? dynamic : fixed).push_back(c);
+        }
+        const bool dynamicOpen = branch("dynamic", "Dynamic", filter, std::nullopt, true);
+        if (dynamicOpen && branch("You", "You and your Echoes", filter, std::nullopt, true)) {
             const auto avatars = sim.avatars().size();
             const ImU32 live = IM_COL32(255, 77, 230, 255), echo = IM_COL32(190, 140, 255, 190);
             leaf("Present you", filter, {By::Avatar, static_cast<int>(avatars) - 1}, DiamondMark{live}, 1);
@@ -119,9 +137,20 @@ public:
             }
             ImGui::TreePop();
         }
-        for (const std::uint8_t child : types[0].children) typeNode(types, counts, child, filter, true);
+        if (dynamicOpen) {
+            for (const std::uint8_t t : dynamic) typeNode(types, counts, t, filter, true);
+            ImGui::TreePop();
+        }
+        if (branch("fixed", "Fixed", filter, std::nullopt, true)) {
+            for (const std::uint8_t t : fixed) typeNode(types, counts, t, filter, true);
+            ImGui::TreePop();
+        }
         if (toEnd) ImGui::SetScrollHereY(1);
         ImGui::EndChild();
+        if (!narrowing) {
+            ImGui::End();
+            return reset;
+        }
 
         ImGui::SeparatorText("Narrow it down");
         ImGui::BeginChild("narrow");

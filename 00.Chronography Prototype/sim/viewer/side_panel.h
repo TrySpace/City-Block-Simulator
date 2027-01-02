@@ -23,7 +23,7 @@ void chooseMap(viewer::Settings& draft, const sim::Simulation& sim, const viewer
 }
 
 // The right-hand panel, one column: the debug controls, and under them what is looked into.
-// `reveal` opens the inspector; the panel is not scrolled.
+// The inspector has a panel of its own under this one.
 // What the side panel asks the main loop to do.
 struct PanelResult {
     std::optional<std::uint32_t> seek;  // go to this tick
@@ -317,8 +317,6 @@ void debugSections(const sim::Simulation& sim, viewer::Settings& draft, const vi
             first = false;
             if (ImGui::Button(maps[m - 1].button.c_str())) pick(m);
         }
-        ImGui::Checkbox("Autoplay a level when picked", &draft.autoplay);
-        ImGui::SetItemTooltip("Also the one open when the viewer starts. A movement key takes over.");
         // A level says who is there and brings its own seed.
         const bool level = draft.sim.map > 0 && draft.sim.map <= maps.size() && !maps[draft.sim.map - 1].cast.empty();
         if (level) ImGui::TextDisabled("A level: people and seed are in its file.");
@@ -481,9 +479,8 @@ void eventList(const sim::Simulation& sim, const Inspect& look, viewer::Settings
 
 PanelResult sidePanel(const sim::Simulation& sim, viewer::Settings& draft, const viewer::Settings& active,
                       const viewer::Settings& defaults,
-                      const Inspect& look, SiteRegulars& regulars, bool reveal, const Timings& timings,
-                      bool recovered, float zoom, const std::string& sessionNote, float x, float height,
-                      const std::vector<std::string>& icons) {
+                      const Inspect& look, const Timings& timings,
+                      bool recovered, float zoom, const std::string& sessionNote, float x, float height) {
     PanelResult result;
     beginPanel("Panel", x, kPanelWidth, height);
     ImGui::TextColored({0.4f, 1, 0.5f, 1}, "Version %s  -  %s build", CHRONO_VERSION, CHRONO_BUILD);
@@ -499,8 +496,6 @@ PanelResult sidePanel(const sim::Simulation& sim, viewer::Settings& draft, const
     ImGui::SetItemTooltip("Rings every event so far this loop and everyone changed, by it or by you");
     debugSections(sim, draft, active, defaults, timings, zoom, sessionNote, result);
     eventList(sim, look, draft, result);
-    if (reveal) draft.openSections |= 1 << viewer::kInspect;
-    if (section("Inspect", viewer::kInspect, draft)) inspectTab(sim, look, regulars, icons);
     // The panel never scrolls by itself: where the content got shorter than what is in view,
     // blank space makes up for it.
     const float keep = ImGui::GetScrollY() + ImGui::GetWindowHeight() - ImGui::GetCursorPosY() -

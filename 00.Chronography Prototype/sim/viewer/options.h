@@ -23,6 +23,7 @@ struct Options {
     int floor = 0;  // the floor looked at, for screenshots
     std::optional<int> site;   // a building to select, for screenshots
     std::string group;         // a type to pick in the legend
+    std::string clicks;        // "x,y;x,y": left clicks at these pixels, one every 20 frames from frame 40
     bool debugTab = false;     // keep the panel at the top whatever is selected
     bool hoverList = false;    // as if the first list of entities were hovered
     bool legendEnd = false;    // the legend scrolled to its end
@@ -75,6 +76,7 @@ Options parseOptions(int argc, char** argv) {
         else if (key == "--follow") options.follow = std::strtol(argv[i + 1], nullptr, 10) != 0;
         else if (key == "--happened") options.happened = std::strtol(argv[i + 1], nullptr, 10) != 0;
         else if (key == "--hover-list") options.hoverList = std::strtol(argv[i + 1], nullptr, 10) != 0;
+        else if (key == "--click") options.clicks = argv[i + 1];
         else if (key == "--debug-tab") options.debugTab = std::strtol(argv[i + 1], nullptr, 10) != 0;
         else if (key == "--hover-stop") options.hoverStop = static_cast<int>(std::strtol(argv[i + 1], nullptr, 10));
     }

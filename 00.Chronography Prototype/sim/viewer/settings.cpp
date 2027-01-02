@@ -77,6 +77,7 @@ Settings loadSettings(const std::filesystem::path& file, const Settings& fallbac
     readFlag("timeRifts", settings.timeRifts);
     readFlag("ownTrail", settings.ownTrail);
     readFlag("autoplay", settings.autoplay);
+    readFlag("autoZoom", settings.autoZoom);
     readFlag("wholePaths", settings.wholePaths);
     readFlag("comingLater", settings.comingLater);
     return settings;
@@ -100,6 +101,7 @@ bool saveSettings(const std::filesystem::path& file, const Settings& settings) {
         {"relatedLines", settings.relatedLines}, {"hideEmpty", settings.hideEmpty}, {"pathHover", settings.pathHover}, {"highlightWhole", settings.highlightWhole},
         {"wholePaths", settings.wholePaths},
         {"timeRifts", settings.timeRifts}, {"ownTrail", settings.ownTrail}, {"autoplay", settings.autoplay},
+        {"autoZoom", settings.autoZoom},
         {"sameSpot", settings.sim.sameSpot},        {"possessReach", settings.sim.possessReach}};
 
     // Write beside the target, then swap in, so a crash cannot leave half a file.

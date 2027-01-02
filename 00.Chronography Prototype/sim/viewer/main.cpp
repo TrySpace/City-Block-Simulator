@@ -206,16 +206,24 @@ int run(const Options& options) {
     bool ghostCamera = false;
     bool ghostAsked = options.followEcho > 0;  // from the command line, once there is one
     std::optional<viewer::Pickable> lastPicked;
+    bool selectedYou = false, youWas = false;  // your own player, selected
+    std::vector<std::pair<float, float>> clicks;  // from the command line
+    for (std::size_t at = 0; at < options.clicks.size();) {
+        const std::size_t end = std::min(options.clicks.find(';', at), options.clicks.size());
+        const std::string pair = options.clicks.substr(at, end - at);
+        char* rest = nullptr;
+        const float x = std::strtof(pair.c_str(), &rest);
+        if (*rest == ',') clicks.push_back({x, std::strtof(rest + 1, nullptr)});
+        at = end + 1;
+    }
 
     // Player input bookkeeping.
     std::optional<std::pair<int, int>> sentMove = std::pair{0, 0};  // last direction sent
     int viewFloor = options.floor;
-    int selectedSite = options.site.value_or(-1), litSite = -1, shownSite = -1;
-    std::optional<std::size_t> shown;
+    int selectedSite = options.site.value_or(-1), litSite = -1;
     float lastClickX = -100, lastClickY = -100;
     sim::SimConfig siteWorld = simulation->config();
     SiteRegulars regulars;
-    int revealFrames = 0;
     std::vector<std::vector<viewer::Visit>> plans;
     sim::SimConfig plansOf;
     viewer::Comers comers;
@@ -264,6 +272,7 @@ int run(const Options& options) {
     const auto forget = [&] {
         glide.clear();
         ghost.reset();
+        selectedYou = false;
         affected.assign(simulation->entities().size(), 0);
         echoPaths.clear();
         echoWalks.clear();
@@ -369,7 +378,8 @@ int run(const Options& options) {
 
     constexpr Uint64 kTickNs = SDL_NS_PER_SECOND / sim::kTicksPerSecond;
     Uint64 previous = SDL_GetTicksNS(), owed = 0;
-    bool running = true, paused = false;
+    bool running = true;
+    bool paused = options.frames == 0 && !active.autoplay;
     long frame = 0;
     Timings timings;
     double frameTotalMs = 0, stepTotalMs = 0, stepMaxMs = 0;
@@ -386,6 +396,25 @@ int run(const Options& options) {
         float wheel = 0, wheelX = 0, wheelY = 0, dragX = 0, dragY = 0;
         bool playAgain = false;  // play pressed on a finished level
         const auto finished = [&] { return simulation->play() && simulation->playState().completed; };
+        if (const long n = (frame - 40) / 20; frame >= 40 && n < static_cast<long>(clicks.size())) {
+            const long step = (frame - 40) % 20;
+            SDL_Event made{};
+            if (step == 0) {
+                made.type = SDL_EVENT_MOUSE_MOTION;
+                made.motion.windowID = SDL_GetWindowID(window);
+                made.motion.x = clicks[n].first;
+                made.motion.y = clicks[n].second;
+                SDL_PushEvent(&made);
+            } else if (step == 2 || step == 4) {
+                made.type = step == 2 ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+                made.button.windowID = SDL_GetWindowID(window);
+                made.button.button = SDL_BUTTON_LEFT;
+                made.button.down = step == 2;
+                made.button.x = clicks[n].first;
+                made.button.y = clicks[n].second;
+                SDL_PushEvent(&made);
+            }
+        }
         while (SDL_PollEvent(&event)) {
             ImGui_ImplSDL3_ProcessEvent(&event);
             if (event.type == SDL_EVENT_QUIT) running = false;
@@ -422,6 +451,7 @@ int run(const Options& options) {
                 !ImGui::GetIO().WantTextInput) {
                 if (object || selectedSite >= 0) object.reset(), selectedSite = -1;
                 else if (ghost) ghost.reset();
+                else if (selectedYou) selectedYou = false;
                 else selected.reset();
             }
             if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP) {
@@ -561,6 +591,9 @@ int run(const Options& options) {
                          ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove);
             if (ImGui::Button(followPlayer ? "Camera: on you (C)" : "Camera: follow you (C)")) followPlayer = !followPlayer;
             ImGui::SetItemTooltip("Keeps your player in the middle. The wheel still zooms; dragging the map lets go.");
+            ImGui::SameLine();
+            ImGui::Checkbox("auto zoom", &draft.autoZoom);
+            ImGui::SetItemTooltip("Also zooms in when you select or follow someone. Off: the zoom stays as you set it.");
             if (ghost) {
                 const std::string text = "Following Echo " + std::to_string(*ghost + 1) + "  (x)";
                 if (ImGui::Button(text.c_str())) ghost.reset();
@@ -594,12 +627,20 @@ int run(const Options& options) {
         if (ghost && *ghost + 1 >= simulation->avatars().size()) ghost.reset();
         if (ghost != ghostWas && ghost) {
             selected.reset();
+            selectedYou = false;
             follow = followPlayer = false;
             ghostCamera = true;
-            if (camera.zoom < 3) camera.zoom = 3, camera.clamp();
-        } else if ((selected && selected != selectedWas) || followPlayer) {
+            if (active.autoZoom && camera.zoom < 3) camera.zoom = 3, camera.clamp();
+        } else if (selectedYou && !youWas) {
+            selected.reset();
+            ghost.reset();
+        } else if (selected && selected != selectedWas) {
+            ghost.reset();
+            selectedYou = false;
+        } else if (followPlayer) {
             ghost.reset();
         }
+        youWas = selectedYou;
         ghostWas = ghost;
         selectedWas = selected;
         // Going into a body brings the camera close and keeps it on you; a level you play is small
@@ -607,7 +648,7 @@ int run(const Options& options) {
         const bool inBody = you(*simulation).body != sim::kNoBody;
         if (inBody && !wasInBody && !simulation->play()) {
             followPlayer = true;
-            camera.zoom = std::max(camera.zoom, 6.0f);
+            if (active.autoZoom) camera.zoom = std::max(camera.zoom, 6.0f);
             camera.clamp();
         }
         wasInBody = inBody;
@@ -615,7 +656,7 @@ int run(const Options& options) {
             const float mapMm = static_cast<float>(simulation->config().mapSizeMetres) * 1000.0f;
             const sim::Vec3i p = view.entity(*simulation, *selected);
             // Close enough to have somewhere to go, when it is switched on; the wheel stays free.
-            if (!followed && camera.zoom < 3) camera.zoom = 3;
+            if (active.autoZoom && !followed && camera.zoom < 3) camera.zoom = 3;
             camera.x = static_cast<float>(p.x) / mapMm;
             camera.y = static_cast<float>(p.y) / mapMm;
             camera.clamp();
@@ -628,7 +669,7 @@ int run(const Options& options) {
             const float mapMetres = static_cast<float>(simulation->config().mapSizeMetres);
             const sim::Resolution* redo = simulation->resolving();
             const sim::Vec3i p = view.avatar(*simulation, redo ? redo->track : simulation->avatars().size() - 1);
-            if (!followedPlayer) camera.zoom = std::max(camera.zoom, std::clamp(mapMetres / 30, 2.0f, 20.0f));
+            if (active.autoZoom && !followedPlayer) camera.zoom = std::max(camera.zoom, std::clamp(mapMetres / 30, 2.0f, 20.0f));
             camera.x = static_cast<float>(p.x) / (mapMetres * 1000);
             camera.y = static_cast<float>(p.y) / (mapMetres * 1000);
             camera.clamp();
@@ -669,7 +710,23 @@ int run(const Options& options) {
             const bool sameSpot = SDL_fabsf(clickX - lastClickX) < 6 && SDL_fabsf(clickY - lastClickY) < 6;
             const auto pick = viewer::nextPick(under(clickX, clickY), lastPicked, sameSpot);
             lastPicked = pick;
-            if (pick && pick->entity && followable(*simulation, static_cast<std::size_t>(pick->index))) {
+            // One of you, unless something that moves lies there too; a second click goes past.
+            std::optional<std::size_t> one;
+            if (!sameSpot && !(pick && pick->entity && followable(*simulation, static_cast<std::size_t>(pick->index)))) {
+                const sim::Vec3i at = view.toMap(clickX, clickY);
+                const std::int64_t reach = toMm(mapPx(static_cast<float>(active.dotRadiusPixels)) *
+                                                    growthOf(view.pixelsPerMillimetre) + mapPx(5));
+                const auto avatars = simulation->avatars();
+                for (std::size_t a = 0; a < avatars.size(); ++a) {
+                    const sim::Vec3i p = avatars[a].position;
+                    const std::int64_t dx = p.x - at.x, dy = p.y - at.y;
+                    if (dx * dx + dy * dy <= reach * reach) one = a;  // the last is the present you
+                }
+            }
+            if (one) {
+                if (*one + 1 == simulation->avatars().size()) selectedYou = true;
+                else ghost = *one;
+            } else if (pick && pick->entity && followable(*simulation, static_cast<std::size_t>(pick->index))) {
                 selected = static_cast<std::size_t>(pick->index);
             } else {
                 object.reset();
@@ -829,7 +886,7 @@ int run(const Options& options) {
         const bool stood = paused;
         auto [seek, restartClicked, markedEvent, markedEcho] =
             options.mapOnly ? Transport{}
-                            : timeBar(*simulation, paused, draft.speed, kListWidth,
+                            : timeBar(*simulation, paused, draft.speed, draft.autoplay, kListWidth,
                                       static_cast<float>(width) - kListWidth - kPanelWidth,
                                       static_cast<float>(height) - kTimeBarHeight, options.hoverEvent,
                                       ghost ? static_cast<int>(*ghost) : -1);
@@ -857,16 +914,20 @@ int run(const Options& options) {
         if (regrouped) {
             object.reset();
             selectedSite = -1;
+            // A row that stands for one that moves selects it.
+            if (picked.picks.size() == 1 && picked.picks.front().by == By::Avatar) {
+                const auto a = static_cast<std::size_t>(picked.picks.front().value);
+                if (a + 1 == simulation->avatars().size()) selectedYou = true;
+                else ghost = a;
+            } else {
+                std::optional<std::size_t> only;
+                std::size_t moving = 0;
+                for (std::size_t i = 0; i < simulation->entities().size() && moving < 2; ++i) {
+                    if (followable(*simulation, i) && matches(*simulation, i, picked)) only = i, ++moving;
+                }
+                if (moving == 1) selected = only, ghost.reset(), selectedYou = false;
+            }
         }
-        // The panel scrolls to the inspector when something new is looked at, and once more
-        // when its height is known.
-        if (regrouped || (object && object != shown) || (selectedSite >= 0 && selectedSite != shownSite)) {
-            revealFrames = 3;
-        }
-        const bool reveal = !options.debugTab && revealFrames > 0;
-        if (revealFrames > 0) --revealFrames;
-        shown = object;
-        shownSite = selectedSite;
         std::optional<sim::Command> command;
         // Who is on the way to the selected place. The plans are gone through once a world.
         comers = {};
@@ -887,14 +948,20 @@ int run(const Options& options) {
                            simulation->types(), comers,       draft,      pickedEvent,
                            listedEvent, markedEvent, showHappened, affected, options.hoverStop,
                            options.hoverList, &hoverComing};
+        const float inspectHeight = std::max(ui(240), static_cast<float>(height) * 0.28f);
         PanelResult panel =
             options.mapOnly ? PanelResult{}
-                            : sidePanel(*simulation, draft, active, defaults, look, regulars, reveal, timings, recovered,
+                            : sidePanel(*simulation, draft, active, defaults, look, timings, recovered,
                                         camera.zoom, sessionNote, static_cast<float>(width) - kPanelWidth,
-                                        static_cast<float>(height), icons);
+                                        static_cast<float>(height) - inspectHeight);
+        if (!options.mapOnly) {
+            inspectPanel(*simulation, look, regulars, icons, static_cast<float>(width) - kPanelWidth, kPanelWidth,
+                         static_cast<float>(height) - inspectHeight, inspectHeight);
+        }
         const bool wasFollowing = follow;
         if (!options.mapOnly) {
-            followedPanel(*simulation, look, icons, history, follow, static_cast<float>(height));
+            selectedPanel(*simulation, look, icons, history, follow, static_cast<float>(height), ghost, ghostCamera,
+                          selectedYou, followPlayer);
         }
         if (follow && !wasFollowing) followPlayer = false;
         if (followPlayer) follow = false;
@@ -1022,9 +1089,17 @@ int run(const Options& options) {
         active.playerSpeed = draft.playerSpeed;
         active.timeRifts = draft.timeRifts;
         active.ownTrail = draft.ownTrail;
+        if (active.autoZoom != draft.autoZoom) {
+            active.autoZoom = draft.autoZoom;
+            viewer::saveSettings(saved, active);
+        }
         if (active.autoplay != draft.autoplay) {
             active.autoplay = draft.autoplay;
             viewer::saveSettings(saved, active);
+            if (!active.autoplay && autoplay.on) {
+                autoplay.on = false;
+                sentMove.reset();
+            }
         }
         // Rules of play apply to the running world; nothing of it has to be built again.
         if (active.sim.sameSpot != draft.sim.sameSpot || active.sim.possessReach != draft.sim.possessReach) {
@@ -1159,7 +1234,6 @@ int run(const Options& options) {
             active = draft = next;
             viewer::saveSettings(saved, active);
             SDL_SetRenderVSync(renderer, active.vsync ? 1 : 0);
-            if (next.sim.map != old.sim.map) paused = false;  // a newly picked map starts playing
             if (reset || next.sim.seed != old.sim.seed || next.sim.mapSizeMetres != old.sim.mapSizeMetres ||
                 next.sim.map != old.sim.map || next.sim.routine != old.sim.routine ||
                 next.sim.events != old.sim.events || next.sim.days != old.sim.days ||
@@ -1187,6 +1261,7 @@ int run(const Options& options) {
                 list.stale = true;
                 forget();
                 while (simulation->tick() < target) advance();
+                paused = !active.autoplay;
                 timings.worstMs = 0;
                 owed = 0;
                 previous = SDL_GetTicksNS();
@@ -1244,18 +1319,22 @@ int run(const Options& options) {
                                   : "Loaded, but the replay differs from the save.";
                 seenLoop = session->loopsCompleted;
                 sentMove = std::pair{0, 0};
-                paused = true;
+                paused = !active.autoplay;
                 owed = 0;
                 previous = SDL_GetTicksNS();
             } else {
                 sessionNote = "Could not load: " + error + ".";
             }
         }
-        if (loaded) {
-            if (!restarted) restart(active.sim);
+        if (loaded && !restarted) {
+            restart(active.sim);
             restarted = true;
+        }
+        // Whatever loaded the world again follows the autoplay toggle. Play and the level's own
+        // Autoplay button ask for it to run either way.
+        if (restarted) {
             autoplay.on = active.autoplay || asked == PlayChoice::Autoplay;
-            paused = false;
+            paused = !(autoplay.on || playAgain);
         }
         if (restarted || panel.scenario) {
             sessionNote.clear();

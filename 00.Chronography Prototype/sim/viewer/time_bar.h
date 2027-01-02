@@ -119,7 +119,7 @@ int echoLines(const sim::Simulation& sim, int followed, float left, float width,
 
 // The player under the map: transport buttons and playback speed, then the loop as a bar
 // with seconds above, ticks below and red marks where a player changed the world.
-Transport timeBar(const sim::Simulation& sim, bool& paused, float& speed, float x, float width, float top,
+Transport timeBar(const sim::Simulation& sim, bool& paused, float& speed, bool& autoplay, float x, float width, float top,
                   int hoverEvent, int followedEcho) {
     Transport result;
     std::optional<std::uint32_t>& target = result.seek;
@@ -144,6 +144,9 @@ Transport timeBar(const sim::Simulation& sim, bool& paused, float& speed, float 
     ImGui::SetNextItemWidth(ui(90));
     ImGui::SliderFloat("##speed", &speed, 0.5f, 32, speed < 1 ? "speed 0.5x" : "speed %.0fx", ImGuiSliderFlags_Logarithmic);
     speed = viewer::playbackSpeed(speed);
+    ImGui::SameLine(0, ui(12));
+    ImGui::Checkbox("autoplay", &autoplay);
+    ImGui::SetItemTooltip("Whatever loads the world again (opening, picking a level, F5, restart, changed settings) runs on by itself,\nplaying a level's solution where it has one. Off: it loads paused.");
     ImGui::SameLine(0, ui(16));
     const std::uint32_t days = sim.config().days, allSeconds = sim.config().loopSeconds * days;
     if (days > 1) {  // first, so that a narrow window does not cut it off

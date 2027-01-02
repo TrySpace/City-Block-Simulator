@@ -364,6 +364,13 @@ Snapshots grow faster than the time played, because hurt and dead entities pile 
 - Skipping in the timeline: after half a minute of play, to the start, on, to the middle, a minute ahead and back (`viewer/demo.h`). Headless in `sim_bench --headless`; in a window with the map only by `--skip-sweep 1`, timing each skip with the drawing of where it got to.
 - The graphs in `benchmarks/report.html`: pointing shows the version, its numbers and bookmarks; dragging zooms in on versions, a click makes one wide, double click or "all versions" goes back.
 
+## Selecting (0.51)
+- The "Entities list" (top left) has two groups: Dynamic (you and your Echoes, and the types that move by themselves) and Fixed (the rest), split by the type's kind. "Narrow it down" shows only with two or more living beings.
+- "Selected" (bottom left) shows whatever moves and is selected: someone, a creature, a moving thing, an Echo or the present you; by the map, the list, the legend (a row standing for one) or the Echo lines. Following it with the camera is a button there.
+- "Inspect" (bottom right, fixed height) shows buildings and things that stay put.
+- The camera never zooms by itself unless "auto zoom" (over the map) is on.
+- `--click "x,y;x,y"` clicks at pixels in a command line run, for checking this.
+
 ## Solid things (0.49)
 - `core/src/solids.cpp` keeps the exact shapes you and a possessed body cannot go through, on every map: lines (walls, fences, hedges), water away from bridges, trees and other circles, and buildings (those to go into have walls with doorways; the rest are solid whole). Bucketed by place, so a step costs the same on a large map. Rules version 12.
 - NPC ways use the coarser grid in `nav.cpp`; a test holds that none goes through a wall, fence, hedge or water. They do go into buildings that have no inside.
@@ -380,5 +387,5 @@ Snapshots grow faster than the time played, because hurt and dead entities pile 
 - A hint stays until its goal, or a later one's, is reached, however that happens.
 - Taking what an Echo was going to pick up later is a rift of its own kind: rewind 3 s or reset the level. It cannot be resolved by being the Echo.
 - Keys: Q ends the loop (you stand still to its end), F5 resets the level, Enter goes on from a finished one.
-- Autoplay (`viewer/autoplay.h`) plays the `solution` steps (go, loop, take) by ordinary commands; the tests use it too. It starts when a level is picked or open at the start (a setting), at your playback speed. Playing a finished level again loads it from the start, and autoplays if the setting is on. Any doing of yours (a movement key, E, R, a click that acts, an interaction button, dragging time) takes over from where it is.
+- Autoplay (`viewer/autoplay.h`) plays the `solution` steps (go, loop, take) by ordinary commands; the tests use it too. One toggle in the timeline says whether anything that loads the world again (opening the viewer, picking a level, F5, Restart, Play again, changed world settings) runs on by itself, playing the level's solution at your playback speed; off, it loads paused, except on pressing play on a finished level. A loaded session follows it too, without the solution. Any doing of yours (a movement key, E, R, a click that acts, an interaction button, dragging time) takes over from where it is.
 - Interactions (their own section): scenarios, random blasts, and blasts at you or at the busiest spot, rocks, holding and releasing, going into someone. Player speed, body reach, same spot and time rifts are under Controls.

@@ -521,30 +521,77 @@ void inspectTab(const sim::Simulation& sim, const Inspect& look, SiteRegulars& r
         const std::uint8_t type = viewer::siteType(sim, look.site);
         profileTitle(viewer::siteName(sim, look.site), icons[type], sim.types()[type]);
         siteProfile(sim, look, regulars, look.site);
-    } else if (look.picked.active()) {
+    } else if (look.picked.active() && std::none_of(look.picked.picks.begin(), look.picked.picks.end(),
+                                                    [](const Pick& p) { return p.by == By::Avatar; })) {  // you are no group
         groupList(sim, look);
     } else {
-        ImGui::TextWrapped("Click a building or a thing to inspect it here. A person or creature is followed, "
+        ImGui::TextWrapped("Click a building or a thing to inspect it here. What moves is selected "
                            "at the bottom left, and stays there while you inspect. Clicking the same spot again "
                            "picks what lies under it. A legend row lists its whole group here.");
     }
 }
 
-// The followed one, always in the same place at the bottom left.
-void followedPanel(const sim::Simulation& sim, const Inspect& look, const std::vector<std::string>& icons,
-                   const std::vector<std::size_t>& history, bool& follow, float height) {
+// Buildings and things, in a place of their own at the bottom right, so nothing above them moves.
+void inspectPanel(const sim::Simulation& sim, const Inspect& look, SiteRegulars& regulars,
+                  const std::vector<std::string>& icons, float x, float width, float top, float height) {
+    static std::optional<std::size_t> seen;
+    static int seenSite = -1;
+    if (seen != look.object || seenSite != look.site) ImGui::SetNextWindowScroll({0, 0});
+    seen = look.object;
+    seenSite = look.site;
+    beginPanel("Inspect (buildings and things)", x, width, height, top);
+    inspectTab(sim, look, regulars, icons);
+    ImGui::End();
+}
+
+// One of you, selected: where they are, what body they are in, and the camera on them.
+void avatarProfile(const sim::Simulation& sim, std::size_t number, bool& camera) {
+    const auto avatars = sim.avatars();
+    const bool present = number + 1 == avatars.size();
+    const sim::Avatar& avatar = avatars[number];
+    const std::string name = present ? "Present you" : "Echo " + std::to_string(number + 1);
+    ImGui::TextColored({0.85f, 0.6f, 1, 1}, "%s", name.c_str());
+    ImGui::Text("At %.1f, %.1f m, %.1f m up", avatar.position.x / 1000.0, avatar.position.y / 1000.0,
+                avatar.position.z / 1000.0);
+    if (avatar.body != sim::kNoBody) ImGui::Text("In the body of %s", sim.nameOf(avatar.body).c_str());
+    if (!present && number < sim.echoTracks().size()) {
+        const sim::Track& track = sim.echoTracks()[number];
+        std::uint32_t end = track.length;
+        for (const sim::Command& command : track.commands) {
+            if (command.type == sim::CommandType::EndLoop) end = command.tick;
+        }
+        ImGui::Text("Ended its loop at %.2f s", static_cast<double>(end) / sim::kTicksPerSecond);
+    }
+    if (ImGui::Button(camera ? "Camera: following" : "Camera: follow")) camera = !camera;
+}
+
+// The selected one of those that move (someone, a creature, a thing that moves, or one of you),
+// always in the same place at the bottom left. Following it with the camera is a button in it.
+void selectedPanel(const sim::Simulation& sim, const Inspect& look, const std::vector<std::string>& icons,
+                   const std::vector<std::size_t>& history, bool& follow, float height,
+                   std::optional<std::size_t>& echo, bool& ghostCamera, bool& selectedYou, bool& followPlayer) {
     const float top = legendHeight(height) + listHeight(height);
     // A new one is read from the top.
     static std::optional<std::size_t> seen;
     const bool changed = seen != look.selected;
     seen = look.selected;
     if (changed) ImGui::SetNextWindowScroll({0, 0});
-    beginPanel("Followed", 0, kListWidth, height - top, top);
+    beginPanel("Selected", 0, kListWidth, height - top, top);
     // In the corner whatever is scrolled to, and first, so that nothing else takes its clicks.
+    const bool avatar = (echo && *echo + 1 < sim.avatars().size()) || selectedYou;
+    if (avatar && !look.selected) {
+        const ImVec2 at = ImGui::GetCursorPos();
+        if (closeCross("Let go (Esc)")) echo.reset(), selectedYou = false;
+        ImGui::SetCursorPos(at);
+        if (echo) avatarProfile(sim, *echo, ghostCamera);
+        else if (selectedYou) avatarProfile(sim, sim.avatars().size() - 1, followPlayer);
+        ImGui::End();
+        return;
+    }
     if (look.selected) {
         const ImVec2 at = ImGui::GetCursorPos();
         ImGui::SetCursorPosY(at.y + ImGui::GetScrollY());
-        if (closeCross("Stop following (Esc, once nothing else is inspected)")) look.selected.reset();
+        if (closeCross("Let go (Esc, once nothing else is inspected)")) look.selected.reset();
         ImGui::SetCursorPos(at);
     }
     const float crossWide = look.selected ? ui(30) + ImGui::GetStyle().ItemSpacing.x : 0;
@@ -566,7 +613,14 @@ void followedPanel(const sim::Simulation& sim, const Inspect& look, const std::v
         any = true;
     }
     if (!look.selected) {
-        ImGui::TextWrapped("Nobody followed. Click a person, a creature or anything else that moves.");
+        std::size_t moving = 0, still = 0;
+        for (std::size_t i = 0; look.picked.active() && i < sim.entities().size(); ++i) {
+            if (!matches(sim, i, look.picked)) continue;
+            ++(followable(sim, i) ? moving : still);
+        }
+        if (moving > 1) ImGui::TextWrapped("%zu in this group move: pick one in the list above.", moving);
+        else if (still && !moving) ImGui::TextWrapped("Nothing in this group moves: see Inspect at the bottom right.");
+        else ImGui::TextWrapped("Nothing selected. Click a person, a creature, anything else that moves, or one of you.");
         ImGui::End();
         return;
     }
@@ -620,9 +674,6 @@ void followedPanel(const sim::Simulation& sim, const Inspect& look, const std::v
 
     if (ImGui::Button(follow ? "Camera: following" : "Camera: follow")) follow = !follow;
     ImGui::SetItemTooltip("Keeps the view on them. Dragging the map lets go.");
-    ImGui::SameLine();
-    if (ImGui::Button("Stop")) look.selected.reset();
-    ImGui::SetItemTooltip("Stop following (Esc, once nothing else is inspected)");
     if (look.selected) entityProfile(sim, look, i);
     // As on the right: content getting shorter does not move what is in view.
     const float keep = ImGui::GetScrollY() + ImGui::GetWindowHeight() - ImGui::GetCursorPosY() -
